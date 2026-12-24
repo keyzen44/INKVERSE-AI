@@ -9,6 +9,9 @@
     "build": "vite build",
     "typecheck": "tsc --noEmit",
     "test": "node --test",
+    "seed:originals": "node scripts/seed-originals.mjs",
+    "validate:originals": "node scripts/seed-originals.mjs --validate",
+    "test:originals:ui": "node scripts/originals-qa.mjs",
     "test:ui": "node scripts/smoke.mjs && node scripts/design-qa.mjs after --axe",
     "test:design": "node scripts/design-qa.mjs after --axe"
   },

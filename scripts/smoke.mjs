@@ -40,9 +40,9 @@ await page.getByText('The forest went quiet when he crossed the boundary.', { ex
 await page.getByRole('button', { name: 'Secrets', exact: true }).click();
 await page.getByText('Fictional sample: Lyra suspects', { exact: false }).waitFor();
 await page.getByRole('button', { name: 'Mystery', exact: true }).click();
-await page.getByRole('button', { name: 'The Quiet Hours', exact: false }).click();
-await page.getByRole('dialog', { name: 'The Quiet Hours', exact: true }).waitFor();
-await page.getByRole('button', { name: 'Close sample book', exact: true }).click();
+await page.getByRole('button', { name: 'The Thirteenth Hour', exact: false }).click();
+await page.getByRole('dialog', { name: 'The Thirteenth Hour', exact: true }).waitFor();
+await page.getByRole('button', { name: 'Close original story', exact: true }).click();
 await page.getByRole('button', { name: 'Explore Stories', exact: true }).click();
 await page.getByRole('heading', { name: 'Discover stories', exact: true }).waitFor();
 await page.getByRole('button', { name: 'Workspace', exact: true }).click();
