@@ -9,6 +9,7 @@ import { EventEditor } from './Timeline';
 import { BranchDetails } from './Branches';
 import type { Entity, Relationship } from './types';
 import Publishing from './Publishing';
+import GettingStarted from './GettingStarted';
 
 const entityTypes = ['Character','Location','Event','Object','Organization','Relationship','Secret','Plot thread','Historical event','World rule','Ability','Mystery'];
 
@@ -100,6 +101,7 @@ export default function Modals({ type, payload, onClose }: { type: string; paylo
   if (type === 'preview') return <Preview onClose={onClose}/>;
   if (type === 'suggestions') return <Suggestions onClose={onClose}/>;
   if (type === 'help') return <Help onClose={onClose}/>;
+  if (type === 'guide') return <Modal title="Your workspace guide" subtitle="Start small. Every detail can grow with your story." onClose={onClose} wide><div className="modal-content"><GettingStarted/></div><div className="modal-footer"><Button onClick={onClose}>Close</Button></div></Modal>;
   if (type === 'publishing') return <Modal title="Publish your story" subtitle="You decide what readers can see." onClose={onClose} wide><div className="modal-content"><Publishing/></div><div className="modal-footer"><Button onClick={onClose}>Close</Button></div></Modal>;
   return null;
 }
