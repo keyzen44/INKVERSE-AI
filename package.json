@@ -5,28 +5,42 @@
   "type": "module",
   "scripts": {
     "dev": "node server/index.js",
-    "start": "NODE_ENV=production node server/index.js",
+    "start": "node server/start.js",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/*.test.js",
-    "test:ui": "node scripts/smoke.mjs"
+    "test": "node --test",
+    "seed:originals": "node scripts/seed-originals.mjs",
+    "validate:originals": "node scripts/seed-originals.mjs --validate",
+    "test:originals:ui": "node scripts/originals-qa.mjs",
+    "test:ui": "node scripts/smoke.mjs && node scripts/design-qa.mjs after --axe",
+    "test:design": "node scripts/design-qa.mjs after --axe"
   },
   "dependencies": {
     "@fontsource/inter": "^5.2.6",
     "@fontsource/manrope": "^5.2.6",
+    "@fontsource/noto-sans": "^5.3.1",
+    "@pdf-lib/fontkit": "^1.1.1",
+    "docx": "^9.20.0",
     "express": "^4.21.2",
+    "fflate": "^0.8.4",
     "lucide-react": "^0.468.0",
+    "nodemailer": "^11.1.0",
+    "pdf-lib": "^1.17.1",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.1",
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
     "@sparticuz/chromium": "^158.0.1",
     "@types/express": "^4.17.21",
     "@types/node": "^22.10.2",
+    "@types/nodemailer": "^8.0.2",
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.5",
+    "@types/three": "^0.188.0",
     "@vitejs/plugin-react": "^4.3.4",
+    "axe-core": "^4.14.1",
     "typescript": "^5.7.2",
     "vite": "^6.0.5"
   }

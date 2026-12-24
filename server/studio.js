@@ -1,0 +1,59 @@
+import { randomUUID } from 'node:crypto';
+import { PDFDocument, rgb } from 'pdf-lib';
+import fontkit from '@pdf-lib/fontkit';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import { Document, Packer, Paragraph, TextRun, HeadingLevel } from 'docx';
+import { zipSync, strToU8 } from 'fflate';
+import { fail } from './security.js';
+
+const require = createRequire(import.meta.url);
+const fontBytes = (subset, weight = 400) => fs.readFileSync(require.resolve(`@fontsource/noto-sans/files/noto-sans-${subset}-${weight}-normal.woff`));
+const id = () => randomUUID();
+const text = (value, max = 200000) => typeof value === 'string' && value.length <= max && !/[\u0000-\u0008]/.test(value);
+const find = (items, value, label) => { const item = items.find(i => i.id === value); if (!item) throw fail(404, `${label} not found.`); return item; };
+const branch = (store, req) => { const novel = store.novel(req.params.id); return { novel, branch: store.branch(novel, req.body?.branchId || req.query.branchId) }; };
+const touch = (store, novel) => { novel.updated = new Date().toISOString(); store.save(); };
+const filename = title => title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 90) || 'story';
+const escape = value => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const plain = value => String(value || '').replace(/<br\s*\/?\s*>/gi,'\n').replace(/<\/(?:p|div|li|h[1-6]|blockquote)>/gi,'\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+const route = fn => (req, res, next) => Promise.resolve().then(() => fn(req, res)).catch(next);
+const fields = (body, allowed) => { if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(k => !allowed.includes(k))) throw fail(400, 'Invalid request fields.'); };
+const paragraph = value => new Paragraph({ children: [new TextRun({ text: String(value), size: 24 })], spacing: { after: 180 } });
+
+async function exportManuscript(novel, data, format) {
+  const chapters = [...data.chapters].sort((a, b) => a.number - b.number);
+  const name = filename(novel.title);
+  if (format === 'txt' || format === 'md') {
+    const output = format === 'md' ? `# ${novel.title}\n\n${chapters.map(c => `## Chapter ${c.number}: ${c.title}\n\n${plain(c.content)}`).join('\n\n')}` : `${novel.title}\n\n${chapters.map(c => `CHAPTER ${c.number}: ${c.title}\n\n${plain(c.content)}`).join('\n\n—\n\n')}`;
+    return { name: `${name}.${format}`, type: format === 'md' ? 'text/markdown; charset=utf-8' : 'text/plain; charset=utf-8', data: Buffer.from(output) };
+  }
+  if (format === 'docx') {
+    const document = new Document({ creator: 'Inkverse AI', title: novel.title, sections: [{ children: [new Paragraph({ text: novel.title, heading: HeadingLevel.TITLE }), ...chapters.flatMap(c => [new Paragraph({ text: `Chapter ${c.number}: ${c.title}`, heading: HeadingLevel.HEADING_1 }), ...plain(c.content).split(/\n+/).map(paragraph)])] }] });
+    return { name: `${name}.docx`, type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', data: await Packer.toBuffer(document) };
+  }
+  if (format === 'pdf') {
+    const pdf = await PDFDocument.create(); pdf.registerFontkit(fontkit); const fonts = {}; for (const subset of ['latin','latin-ext','cyrillic','greek']) fonts[subset] = { regular: await pdf.embedFont(fontBytes(subset), { subset: true }), bold: await pdf.embedFont(fontBytes(subset, 700), { subset: true }) }; let page = pdf.addPage([595, 842]); let y = 790;
+    const line = (value, size = 12, weight = 'regular') => { const subset = /[\u0400-\u04ff]/.test(value) ? 'cyrillic' : /[\u0370-\u03ff]/.test(value) ? 'greek' : /[^\u0000-\u024f]/.test(value) ? 'latin-ext' : 'latin'; const used = fonts[subset][weight]; const normalized = value.replace(/[^\u0000-\u024f\u0370-\u03ff\u0400-\u04ff\u2000-\u206f]/g, '?'); const words = normalized.split(/\s+/); let current = ''; const draw = v => { if (y < 60) { page = pdf.addPage([595, 842]); y = 790; } page.drawText(v, { x: 55, y, size, font: used, color: rgb(.08, .08, .12) }); y -= size * 1.5; }; for (const word of words) { const next = current ? `${current} ${word}` : word; if (used.widthOfTextAtSize(next, size) > 485 && current) { draw(current); current = word; } else current = next; } if (current) draw(current); };
+    line(novel.title, 23, 'bold'); y -= 22; for (const chapter of chapters) { line(`Chapter ${chapter.number}: ${chapter.title}`, 16, 'bold'); y -= 8; for (const p of plain(chapter.content).split(/\n+/)) { line(p); y -= 4; } y -= 15; }
+    return { name: `${name}.pdf`, type: 'application/pdf', data: Buffer.from(await pdf.save()) };
+  }
+  if (format === 'epub') {
+    const files = { 'mimetype': [strToU8('application/epub+zip'), { level: 0 }], 'META-INF/container.xml': strToU8('<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>'), 'OEBPS/content.opf': strToU8(`<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="book-id">urn:uuid:${novel.id}</dc:identifier><dc:title>${escape(novel.title)}</dc:title><dc:language>en</dc:language><meta property="dcterms:modified">${new Date().toISOString().split('.')[0]}Z</meta></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>${chapters.map((c, i) => `<item id="c${i}" href="chapter${i}.xhtml" media-type="application/xhtml+xml"/>`).join('')}</manifest><spine>${chapters.map((_c, i) => `<itemref idref="c${i}"/>`).join('')}</spine></package>`), 'OEBPS/nav.xhtml': strToU8(`<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>Contents</title></head><body><nav epub:type="toc"><h1>Contents</h1><ol>${chapters.map((c, i) => `<li><a href="chapter${i}.xhtml">${escape(c.title)}</a></li>`).join('')}</ol></nav></body></html>`) };
+    chapters.forEach((c, i) => { files[`OEBPS/chapter${i}.xhtml`] = strToU8(`<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>${escape(c.title)}</title></head><body><h1>${escape(c.title)}</h1>${plain(c.content).split(/\n+/).map(p => `<p>${escape(p)}</p>`).join('')}</body></html>`); });
+    const compressed = zipSync(files, { level: 6 });
+    return { name: `${name}.epub`, type: 'application/epub+zip', data: Buffer.from(compressed) };
+  }
+  throw fail(400, 'Choose PDF, DOCX, EPUB, Markdown, or TXT.');
+}
+
+export function attachStudio(app, store) {
+  app.get('/api/novels/:id/manuscript', route(async (req, res) => { const { novel, branch: current } = branch(store, req); const output = await exportManuscript(novel, current.data, String(req.query.format || 'md')); res.setHeader('Content-Disposition', `attachment; filename="${output.name}"`); res.type(output.type).send(output.data); }));
+  app.post('/api/novels/:id/chapters/reorder', route((req, res) => { const { novel, branch: current } = branch(store, req); const list = req.body?.ids; if (!Array.isArray(list) || list.length !== current.data.chapters.length || new Set(list).size !== list.length || list.some(value => !current.data.chapters.some(c => c.id === value))) throw fail(400, 'Provide every chapter exactly once.'); list.forEach((value, index) => { find(current.data.chapters, value, 'Chapter').number = index + 1; }); current.data.chapters.sort((a, b) => a.number - b.number); touch(store, novel); res.json({ chapters: current.data.chapters }); }));
+  app.post('/api/novels/:id/chapters/:chapterId/restore', route((req, res) => { const { novel, branch: current } = branch(store, req); const chapter = find(current.data.chapters, req.params.chapterId, 'Chapter'); const version = find(chapter.versions || [], req.body?.versionId, 'Version'); chapter.versions.unshift({ id: id(), title: chapter.title, content: chapter.content, created: new Date().toISOString(), revision: chapter.revision || 1 }); chapter.versions = chapter.versions.slice(0, 30); chapter.content = version.content; chapter.title = version.title; chapter.revision = (chapter.revision || 1) + 1; chapter.updated = new Date().toISOString(); touch(store, novel); res.json({ chapter }); }));
+  app.post('/api/novels/:id/chapters/:chapterId/scenes', route((req, res) => { const { novel, branch: current } = branch(store, req); const chapter = find(current.data.chapters, req.params.chapterId, 'Chapter'); fields(req.body, ['branchId', 'title', 'content']); if (!text(req.body.title, 160) || !req.body.title.trim() || (req.body.content !== undefined && !text(req.body.content))) throw fail(400, 'Enter a scene title and valid content.'); const scene = { id: id(), title: req.body.title.trim(), content: req.body.content || '' }; chapter.scenes ||= []; chapter.scenes.push(scene); touch(store, novel); res.status(201).json({ scene }); }));
+  app.patch('/api/novels/:id/chapters/:chapterId/scenes/:sceneId', route((req, res) => { const { novel, branch: current } = branch(store, req); const chapter = find(current.data.chapters, req.params.chapterId, 'Chapter'); const scene = find(chapter.scenes || [], req.params.sceneId, 'Scene'); fields(req.body, ['branchId', 'title', 'content']); if (req.body.title !== undefined && (!text(req.body.title, 160) || !req.body.title.trim())) throw fail(400, 'Enter a scene title.'); if (req.body.content !== undefined && !text(req.body.content)) throw fail(400, 'Invalid scene content.'); if (req.body.title !== undefined) scene.title = req.body.title.trim(); if (req.body.content !== undefined) scene.content = req.body.content; touch(store, novel); res.json({ scene }); }));
+  app.delete('/api/novels/:id/chapters/:chapterId/scenes/:sceneId', route((req, res) => { const { novel, branch: current } = branch(store, req); const chapter = find(current.data.chapters, req.params.chapterId, 'Chapter'); find(chapter.scenes || [], req.params.sceneId, 'Scene'); store.backup(); chapter.scenes = chapter.scenes.filter(s => s.id !== req.params.sceneId); touch(store, novel); res.json({ ok: true }); }));
+  app.post('/api/novels/:id/studio/generations', route((req, res) => { const { novel, branch: current } = branch(store, req); fields(req.body, ['branchId', 'prompt', 'draft', 'style', 'provider']); if (!text(req.body.prompt, 10000) || !text(req.body.draft, 200000)) throw fail(400, 'Invalid generation history.'); current.data.studio ||= {}; current.data.studio.generations ||= []; current.data.studio.generations.unshift({ id: id(), prompt: req.body.prompt, draft: req.body.draft, style: typeof req.body.style === 'string' ? req.body.style.slice(0, 80) : '', provider: req.body.provider === 'openai' ? 'openai' : 'local', created: new Date().toISOString() }); current.data.studio.generations = current.data.studio.generations.slice(0, 30); touch(store, novel); res.status(201).json({ ok: true }); }));
+  app.patch('/api/novels/:id/studio', route((req, res) => { const { novel, branch: current } = branch(store, req); fields(req.body, ['branchId', 'goal', 'notes']); if (req.body.goal !== undefined && (!Number.isInteger(req.body.goal) || req.body.goal < 1 || req.body.goal > 10000000)) throw fail(400, 'Enter a word goal between 1 and 10,000,000.'); if (req.body.notes !== undefined && !text(req.body.notes, 20000)) throw fail(400, 'Notes must be 20,000 characters or fewer.'); current.data.studio ||= {}; if (req.body.goal !== undefined) current.data.studio.goal = req.body.goal; if (req.body.notes !== undefined) current.data.studio.notes = req.body.notes; touch(store, novel); res.json({ studio: current.data.studio }); }));
+}

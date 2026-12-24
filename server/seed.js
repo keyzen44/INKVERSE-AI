@@ -1,3 +1,7 @@
+import { randomUUID } from 'node:crypto';
+import { initializePositions } from './graph.js';
+import { forkData } from './branches.js';
+
 export const ENTITY_TYPES = ['Character', 'Location', 'Event', 'Object', 'Organization', 'Relationship', 'Secret', 'Plot thread', 'Historical event', 'World rule', 'Ability', 'Mystery'];
 export const KNOWLEDGE = ['Knows', 'Suspects', 'Misunderstands', 'Does not know', 'Has evidence'];
 export const STYLES = ['Literary', 'Cinematic', 'Minimalist', 'Poetic', 'Dark fantasy', 'Psychological', 'Mystery', 'Suspense', 'Romance', 'Horror', 'Action', 'Comedy', 'Slice of life', 'Historical', 'Experimental', 'Custom'];
@@ -28,6 +32,7 @@ export function makeSeed() {
     { id: 'rule', type: 'World rule', name: 'The Ember Pact', description: 'Ember magic always demands a memory of equal weight. A memory freely given is stronger than one taken.', color: '#e9ad68', x: 680, y: 65, featured: false, icon: 'scroll', notes: [] },
     { id: 'thread', type: 'Plot thread', name: 'A Crown of Ash', description: 'Kael must decide whether to restore the crown or let it die, while discovering what it cost his family.', color: '#7bb8f5', x: 720, y: 285, featured: false, icon: 'git', notes: [] },
   ];
+  initializePositions({ entities });
   const relationships = [
     { id: 'r1', from: 'kael', to: 'lyra', label: 'Trusts', status: 'approved', description: 'A fragile trust formed in the Blackwood.' },
     { id: 'r2', from: 'kael', to: 'crown', label: 'Bound to', status: 'approved', description: 'Kael feels the crown calling to him.' },
@@ -68,7 +73,7 @@ export function makeSeed() {
     { id: 't5', title: 'The crown beneath', chapter: 4, date: 'Day 4 · Dusk', description: 'Kael enters the lower chambers. A day remains unaccounted for.', entityIds: ['kael', 'lyra', 'crown'], type: 'Story event' },
   ];
   const data = { entities, relationships, secrets, chapters, timeline, chats: {}, notes: [], memory: [{ id: 'm1', text: 'Kael has not told Lyra that his brother is alive.', chapter: 3, type: 'Secret' }, { id: 'm2', text: 'The Ember Pact demands a memory in exchange for magic.', chapter: 2, type: 'World rule' }], dismissedConflicts: [], assets: [{ id: 'a1', name: 'The Last Ember — cover', type: 'Cover', url: '/assets/cover.jpg', entityId: null }, { id: 'a2', name: 'Kael Voss — portrait', type: 'Character portrait', url: '/assets/kael.jpg', entityId: 'kael' }, { id: 'a3', name: 'Lyra Ashford — portrait', type: 'Character portrait', url: '/assets/lyra.jpg', entityId: 'lyra' }] };
-  const branch = (id, name, description, forkChapter, status = 'active') => ({ id, name, description, forkChapter, status, created: '2026-12-21T12:00:00Z', data: structuredClone(data), consequences: [] });
+  const branch = (id, name, description, forkChapter, status = 'active') => ({ id, name, description, forkChapter, status, created: '2026-12-21T12:00:00Z', data: forkChapter > 0 ? forkData(data, forkChapter) : structuredClone(data), consequences: [] });
   const late = branch('branch-late', 'What if Kael arrives too late?', 'Kael reaches the citadel after the seal has already been broken.', 3);
   late.consequences = ['Lyra is forced to confront Aldric alone.', 'Kael’s trust in himself falls, but his loyalty deepens.', 'The Ember Crown awakens before anyone can contain it.'];
   late.data.entities.find(e => e.id === 'kael').state.confidence = 43;
@@ -82,6 +87,6 @@ export function makeSeed() {
 }
 
 export function makeNovel(title, genre = 'Fantasy') {
-  const id = `novel-${Date.now().toString(36)}`;
-  return { id, title, genre, description: 'Every story begins with a spark. Make this one yours.', cover: '/assets/cover.jpg', mainBranchId: 'main', activeBranchId: 'main', updated: new Date().toISOString(), branches: [{ id: 'main', name: 'Main storyline', description: 'The original story. Every other possibility begins here.', forkChapter: 0, status: 'main', created: new Date().toISOString(), consequences: [], data: { entities: [], relationships: [], secrets: [], chapters: [], timeline: [], chats: {}, notes: [], memory: [], dismissedConflicts: [], assets: [] } }] };
+  const id = `novel-${randomUUID()}`;
+  return { id, title, genre, description: 'Every story begins with a spark. Make this one yours.', cover: '/assets/cover.jpg', publication: { visibility: 'private', chapters: {}, warnings: [] }, mainBranchId: 'main', activeBranchId: 'main', updated: new Date().toISOString(), branches: [{ id: 'main', name: 'Main storyline', description: 'The original story. Every other possibility begins here.', forkChapter: 0, status: 'main', created: new Date().toISOString(), consequences: [], data: { entities: [], relationships: [], secrets: [], chapters: [], timeline: [], chats: {}, notes: [], memory: [], dismissedConflicts: [], assets: [] } }] };
 }
