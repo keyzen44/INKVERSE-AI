@@ -9,7 +9,8 @@
     "build": "vite build",
     "typecheck": "tsc --noEmit",
     "test": "node --test",
-    "test:ui": "node scripts/smoke.mjs"
+    "test:ui": "node scripts/smoke.mjs && node scripts/design-qa.mjs after --axe",
+    "test:design": "node scripts/design-qa.mjs after --axe"
   },
   "dependencies": {
     "@fontsource/inter": "^5.2.6",
@@ -36,6 +37,7 @@
     "@types/react-dom": "^18.3.5",
     "@types/three": "^0.188.0",
     "@vitejs/plugin-react": "^4.3.4",
+    "axe-core": "^4.14.1",
     "typescript": "^5.7.2",
     "vite": "^6.0.5"
   }

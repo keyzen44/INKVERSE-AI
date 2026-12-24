@@ -24,8 +24,9 @@ page.setDefaultTimeout(10000);
 page.on('dialog', dialog => dialog.accept());
 try {
 const errors = [];
+const warnings = [];
 page.on('pageerror', error => errors.push(error.message));
-page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); if (message.type() === 'warning') warnings.push(message.text()); });
 page.on('response', async response => { if (response.status() >= 400) console.log('Browser HTTP error:', response.status(), response.url()); });
 const navigate = async label => { if (page.viewportSize().width <= 850) await page.getByRole('button', { name: 'Open navigation', exact: true }).click(); await page.locator('.nav-item').filter({ hasText: label }).click(); };
 const noOverflow = async () => { const result = await page.evaluate(() => ({ width: innerWidth, document: document.documentElement.scrollWidth, body: document.body.scrollWidth, hash: location.hash, offenders: [...document.querySelectorAll('body *')].filter(e => e.getBoundingClientRect().right > innerWidth + 2).slice(0,8).map(e => `${e.tagName}.${e.className}`), broken: [...document.images].filter(image => image.complete && image.naturalWidth === 0).map(image => image.src) })); assert.ok(result.document <= result.width + 1 && result.body <= result.width + 1, JSON.stringify(result)); assert.deepEqual(result.broken, []); };
@@ -48,10 +49,23 @@ await page.getByRole('button', { name: 'Workspace', exact: true }).click();
 await page.getByRole('heading', { name: 'The Last Ember', exact: true }).waitFor();
 await page.screenshot({ path: 'artifacts/overview.png', fullPage: true });
 console.log('Overview:', await page.locator('.metric-value').allTextContents());
-await page.getByRole('button', { name: 'Open Kael Voss', exact: true }).click();
-await page.getByRole('dialog', { name: 'Kael Voss', exact: true }).waitFor();
-await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
+const overviewKael = page.getByRole('button', { name: 'Open Kael Voss', exact: true });
+await overviewKael.focus(); await overviewKael.press('Enter');
+const characterDialog = page.getByRole('dialog', { name: 'Kael Voss', exact: true });
+await characterDialog.waitFor();
+assert.equal(await page.evaluate(() => document.body.style.overflow), 'hidden');
+await characterDialog.getByRole('button', { name: 'Close dialog', exact: true }).focus();
+await page.keyboard.press('Shift+Tab');
+assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Save character');
+await page.keyboard.press('Tab');
+assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Close dialog');
+await page.keyboard.press('Escape');
+await characterDialog.waitFor({ state: 'detached' });
+assert.equal(await page.evaluate(() => document.body.style.overflow), '');
+assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Open Kael Voss');
 await page.keyboard.press('Control+k');
+await page.getByRole('textbox', { name: 'Search all story content' }).waitFor();
+assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Search all story content');
 await page.getByRole('textbox', { name: 'Search all story content' }).fill('Lyra');
 await page.getByRole('button', { name: 'Lyra Ashford Character', exact: false }).waitFor();
 await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
@@ -61,6 +75,10 @@ await page.screenshot({ path: 'artifacts/graph.png', fullPage: true });
 await page.locator('.nav-item').filter({ hasText: 'Characters' }).click();
 await page.getByRole('heading', { name: 'Characters', exact: true }).waitFor();
 await page.screenshot({ path: 'artifacts/characters.png', fullPage: true });
+await page.getByRole('button', { name: 'Edit Kael Voss', exact: true }).click();
+await page.getByRole('dialog', { name: 'Kael Voss', exact: true }).getByRole('button', { name: 'State', exact: true }).click();
+await page.getByRole('img', { name: 'Character state history across 3 chapters', exact: true }).waitFor();
+await page.keyboard.press('Escape');
 await page.locator('.nav-item').filter({ hasText: 'Secrets & knowledge' }).click();
 await page.getByRole('heading', { name: 'Secret knowledge matrix', exact: true }).waitFor();
 await page.screenshot({ path: 'artifacts/secrets.png', fullPage: true });
@@ -93,7 +111,8 @@ await page.locator('.nav-item').filter({ hasText: 'Overview' }).click();
 const views = [['Overview','The Last Ember'], ['Story graph','Story knowledge graph'], ['Characters','Characters'], ['Secrets & knowledge','Secret knowledge matrix'], ['Timeline','Timeline'], ['Story branches','Story branches'], ['Writing studio','Writing studio'], ['Character lab','Character roleplay lab'], ['World bible','World bible'], ['Assets & visuals','Assets & visuals'], ['Personal journal','Personal journal']];
 for (const [width, height] of [[1366,768],[768,1024],[390,844]]) {
   await page.setViewportSize({ width, height });
-  for (const [label, heading] of views) { await navigate(label); await page.getByRole('heading', { name: heading, exact: true }).first().waitFor(); await noOverflow(); }
+  for (const [label, heading] of views) { await navigate(label); await page.getByRole('heading', { name: heading, exact: true }).first().waitFor(); await noOverflow(); if (width === 390 && label === 'Writing studio') { const picker = page.getByRole('combobox', { name: 'Choose chapter', exact: true }); await picker.waitFor({ state: 'visible' }); await picker.selectOption('ch3'); await page.waitForFunction(() => document.querySelector('input[aria-label="Chapter title"]')?.value === 'The Price of a Name'); await picker.selectOption('ch4'); await page.waitForFunction(() => document.querySelector('input[aria-label="Chapter title"]')?.value === 'The Crown Beneath'); } if (width === 390 && label === 'Secrets & knowledge') { const matrix = page.locator('.matrix-scroll'); assert.ok(await matrix.evaluate(e => e.scrollWidth > e.clientWidth)); await matrix.focus(); await matrix.press('ArrowRight'); await page.waitForFunction(() => document.querySelector('.matrix-scroll')?.scrollLeft > 0); } }
+  if (width <= 850) { const toggle = page.getByRole('button', { name: 'Open navigation', exact: true }); await toggle.click(); await page.getByRole('dialog', { name: 'Workspace navigation', exact: true }).waitFor(); assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Close navigation'); if (width === 390) { await page.locator('.mobile-branch-switcher > button').click(); const selectLate = page.waitForResponse(response => response.url().includes('/branches/branch-late/select') && response.request().method() === 'POST'); await page.locator('.mobile-branch-menu').getByRole('button', { name: 'What if Kael arrives too late?', exact: true }).click(); await selectLate; await page.waitForFunction(() => document.querySelector('.mobile-branch-switcher strong')?.textContent === 'What if Kael arrives too late?'); await toggle.click(); await page.locator('.mobile-branch-switcher > button').click(); const selectMain = page.waitForResponse(response => response.url().includes('/branches/main/select') && response.request().method() === 'POST'); await page.locator('.mobile-branch-menu').getByRole('button', { name: 'Main storyline', exact: true }).click(); await selectMain; await page.waitForFunction(() => document.querySelector('.mobile-branch-switcher strong')?.textContent === 'Main storyline'); } else { await page.keyboard.press('Escape'); assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Open navigation'); } }
   await navigate('Story graph');
   await page.getByRole('button', { name: 'Add entity', exact: true }).click();
   await page.getByRole('dialog', { name: 'Add a story entity', exact: true }).waitFor();
@@ -151,12 +170,25 @@ if (!external) {
   await page.getByRole('heading', { name: 'Compare storylines', exact: true }).waitFor();
   await page.locator('.comparison-card input[type=checkbox]').first().check();
   await page.getByRole('button', { name: 'Merge selected ideas', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Merge selected ideas?', exact: true }).waitFor();
+  assert.equal(await page.getByRole('status').filter({ hasText: 'merged into main story memory' }).count(), 0);
+  await page.getByRole('button', { name: 'Confirm merge', exact: true }).click();
   await page.getByRole('status').filter({ hasText: 'merged into main story memory' }).waitFor();
+  await page.locator('.branch-card').filter({ hasText: 'What if Kael arrives too late?' }).getByRole('button', { name: 'Explore branch', exact: true }).click();
+  await page.getByRole('button', { name: 'Promote to main', exact: true }).click();
+  await page.getByText('Promote this branch?', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
   await navigate('Assets & visuals');
   await page.locator('input[type=file]').setInputFiles('public/assets/kael.jpg');
   await page.getByRole('heading', { name: 'kael', exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Delete kael', exact: true }).click();
-  await page.getByRole('heading', { name: 'kael', exact: true }).waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'View visual: kael', exact: true }).click();
+  await page.getByRole('dialog', { name: 'kael', exact: true }).waitFor();
+  await page.getByLabel('Visual name', { exact: true }).fill('QA visual');
+  await page.getByRole('button', { name: 'Save visual', exact: true }).click();
+  await page.getByRole('heading', { name: 'QA visual', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Delete QA visual', exact: true }).click();
+  await page.getByRole('heading', { name: 'QA visual', exact: true }).waitFor({ state: 'detached' });
   await page.getByRole('button', { name: 'Manga studio', exact: true }).click();
   await page.getByText('Image generation is unavailable.', { exact: false }).waitFor();
   await page.getByRole('button', { name: 'Cover designer', exact: true }).click();
@@ -179,7 +211,7 @@ if (!external) {
   await page.waitForFunction(() => document.querySelector('textarea[aria-label="Chapter manuscript"]')?.value === 'A reliable autosaved manuscript.');
   const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
   mobile.on('pageerror', error => errors.push(error.message));
-  mobile.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  mobile.on('console', message => { if (message.type() === 'error') errors.push(message.text()); if (message.type() === 'warning') warnings.push(message.text()); });
   await mobile.goto(`${base}/#overview`, { waitUntil: 'networkidle' });
   const mobileKael = mobile.getByRole('button', { name: 'Open Kael Voss', exact: true });
   const mobileCircle = await mobileKael.locator('circle').first().boundingBox();
@@ -197,12 +229,22 @@ if (!external) {
   await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await touchSaved;
   const touchReset = mobile.waitForResponse(response => response.url().includes('/graph/reset') && response.request().method() === 'POST');
   await mobile.getByRole('button', { name: 'Reset graph view', exact: true }).click(); await touchReset;
+  await mobile.getByRole('button', { name: 'Inspect Kael Voss', exact: true }).click();
+  await mobile.getByRole('dialog', { name: 'Entity details', exact: true }).waitFor();
+  await mobile.keyboard.press('Escape');
+  await mobile.getByRole('button', { name: 'Open Lyra Ashford', exact: true }).tap();
+  await mobile.getByRole('dialog', { name: 'Entity details', exact: true }).getByRole('heading', { name: 'Lyra Ashford', exact: true }).waitFor();
+  await mobile.keyboard.press('Escape');
   await mobile.close();
 }
 await page.setViewportSize({ width: 390, height: 844 });
 await navigate('Overview');
 await page.waitForTimeout(350);
 await page.screenshot({ path: 'artifacts/mobile.png', fullPage: true });
+await page.emulateMedia({ reducedMotion: 'reduce' });
+assert.equal(await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches), true);
+assert.ok(await page.locator('.button').first().evaluate(e => parseFloat(getComputedStyle(e).transitionDuration) < .001));
+await page.emulateMedia({ reducedMotion: 'no-preference' });
 await page.getByRole('button', { name: 'Switch to light theme', exact: true }).click();
 assert.equal(await page.locator('html').getAttribute('data-theme'), 'light');
 await page.getByRole('button', { name: 'Switch to dark theme', exact: true }).click();
@@ -214,7 +256,9 @@ await page.getByRole('heading', { name: 'Every Universe Begins With a Thought.',
 await noOverflow();
 await page.screenshot({ path: 'artifacts/landing-mobile.png', fullPage: true });
 console.log('Browser errors:', errors);
+console.log('Browser warnings:', warnings);
 assert.deepEqual(errors, []);
+assert.deepEqual(warnings, []);
 } finally {
   await browser.close();
   if (server && server.exitCode === null) { server.kill(); await new Promise(resolve => server.once('exit', resolve)); }
