@@ -97,6 +97,7 @@ app.delete('/api/novels/:id/assets/:assetId', route((req, res) => { const { nove
 app.use('/api', (_req, res) => res.status(404).json({ error: 'API route not found.' }));
 
 if (process.env.NODE_ENV === 'production') {
+  app.use(express.static(path.join(root, 'public')));
   app.use(express.static(path.join(root, 'dist')));
   app.get('*', (_req, res) => res.sendFile(path.join(root, 'dist/index.html')));
 } else {
