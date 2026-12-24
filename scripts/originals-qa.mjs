@@ -5,7 +5,7 @@ import path from 'node:path';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { launchBrowser } from './browser.mjs';
+import { launchBrowser, isActionableWarning } from './browser.mjs';
 
 const require = createRequire(import.meta.url);
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'inkverse-originals-ui-'));
@@ -17,7 +17,7 @@ await new Promise((resolve, reject) => { const timer = setTimeout(() => reject(n
 const browser = await launchBrowser(); const page = await browser.newPage({ viewport: { width: 1366, height: 900 }, deviceScaleFactor: 1 });
 page.setDefaultTimeout(12000);
 const errors = []; const warnings = []; const scans = [];
-page.on('pageerror', error => errors.push(error.message)); page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); if (message.type() === 'warning') warnings.push(message.text()); });
+page.on('pageerror', error => errors.push(error.message)); page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); if (isActionableWarning(message)) warnings.push(message.text()); });
 const scan = async label => { if (!await page.evaluate(() => Boolean(window.axe))) await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') }); const result = await page.evaluate(async () => window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a','wcag2aa','wcag21a','wcag21aa'] } })); scans.push({ label, violations: result.violations.map(v => ({ id: v.id, nodes: v.nodes.map(n => ({ target: n.target, summary: n.failureSummary })) })) }); };
 const noOverflow = async () => { const result = await page.evaluate(() => ({ width: innerWidth, document: document.documentElement.scrollWidth, body: document.body.scrollWidth, broken: [...document.images].filter(i => i.complete && i.naturalWidth === 0).map(i => i.src) })); assert.ok(result.document <= result.width + 1 && result.body <= result.width + 1, JSON.stringify(result)); assert.deepEqual(result.broken, []); };
 try {

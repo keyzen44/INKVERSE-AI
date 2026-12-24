@@ -5,7 +5,7 @@ import path from 'node:path';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { launchBrowser } from './browser.mjs';
+import { launchBrowser, isActionableWarning } from './browser.mjs';
 
 const require = createRequire(import.meta.url);
 const phase = process.argv[2] === 'after' ? 'after' : 'before';
@@ -44,7 +44,7 @@ const issues = [];
 const reports = [];
 const accessibility = [];
 page.on('pageerror', error => errors.push(error.message));
-page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); if (message.type() === 'warning') warnings.push(message.text()); });
+page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); if (isActionableWarning(message)) warnings.push(message.text()); });
 const scanAccessibility = async (theme, width, route) => {
   if (!axe) return;
   if (!await page.evaluate(() => Boolean(window.axe))) await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });

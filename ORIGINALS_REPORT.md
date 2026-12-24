@@ -44,8 +44,8 @@ The numbers include chapter prose and supplemental scenes; headings and metadata
 - The reserved platform author is stored separately from login accounts. The 10 managed stories coexist with the existing `last-ember` project (11 novels total); collisions and user content are protected by the seeder.
 - `npm run seed:originals`: 10 updated in the latest refresh; an immediate second run skipped all 10 without changes. `npm run validate:originals`: 10 complete originals, 84,070 words.
 - `npm run typecheck`: passed. `npm test`: 35/35 passed. `npm run build`: passed.
-- `npm run test:originals:ui`: 10 details and final chapters, 5 accessibility scans, 0 browser errors and 0 warnings. It also verified progress for all 10, a bookmark, carousel, filters, modal, navigation, dashboard, themes and typography.
-- `npm run test:ui`: 112 route reports, 120 accessibility scans, no layout issues, browser errors or warnings. `git diff --check`: passed.
+- `npm run test:originals:ui`: 10 details and final chapters, 5 accessibility scans, 0 browser errors and 0 actionable warnings. It also verified progress for all 10, a bookmark, carousel, filters, modal, navigation, dashboard, themes and typography.
+- `npm run test:ui`: 112 route reports, 120 accessibility scans, no layout issues, browser errors or actionable warnings. The known headless Chromium GPU `ReadPixels` performance diagnostic is excluded; other warnings remain failures. `git diff --check`: passed.
 
 ## Access and remaining scope
 

@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
-import { launchBrowser } from './browser.mjs';
+import { launchBrowser, isActionableWarning } from './browser.mjs';
 
 fs.mkdirSync('artifacts', { recursive: true });
 const external = process.env.INKVERSE_URL;
@@ -26,7 +26,7 @@ try {
 const errors = [];
 const warnings = [];
 page.on('pageerror', error => errors.push(error.message));
-page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); if (message.type() === 'warning') warnings.push(message.text()); });
+page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); if (isActionableWarning(message)) warnings.push(message.text()); });
 page.on('response', async response => { if (response.status() >= 400) console.log('Browser HTTP error:', response.status(), response.url()); });
 const navigate = async label => { if (page.viewportSize().width <= 850) await page.getByRole('button', { name: 'Open navigation', exact: true }).click(); await page.locator('.nav-item').filter({ hasText: label }).click(); };
 const noOverflow = async () => { const result = await page.evaluate(() => ({ width: innerWidth, document: document.documentElement.scrollWidth, body: document.body.scrollWidth, hash: location.hash, offenders: [...document.querySelectorAll('body *')].filter(e => e.getBoundingClientRect().right > innerWidth + 2).slice(0,8).map(e => `${e.tagName}.${e.className}`), broken: [...document.images].filter(image => image.complete && image.naturalWidth === 0).map(image => image.src) })); assert.ok(result.document <= result.width + 1 && result.body <= result.width + 1, JSON.stringify(result)); assert.deepEqual(result.broken, []); };
@@ -211,7 +211,7 @@ if (!external) {
   await page.waitForFunction(() => document.querySelector('textarea[aria-label="Chapter manuscript"]')?.value === 'A reliable autosaved manuscript.');
   const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
   mobile.on('pageerror', error => errors.push(error.message));
-  mobile.on('console', message => { if (message.type() === 'error') errors.push(message.text()); if (message.type() === 'warning') warnings.push(message.text()); });
+  mobile.on('console', message => { if (message.type() === 'error') errors.push(message.text()); if (isActionableWarning(message)) warnings.push(message.text()); });
   await mobile.goto(`${base}/#overview`, { waitUntil: 'networkidle' });
   const mobileKael = mobile.getByRole('button', { name: 'Open Kael Voss', exact: true });
   const mobileCircle = await mobileKael.locator('circle').first().boundingBox();

@@ -21,6 +21,10 @@ function extractTar(buffer, directory) {
   }
 }
 
+// Chromium reports this performance diagnostic when headless screenshots read pixels from WebGL.
+// Keep all other browser warnings actionable; application errors are never filtered.
+export const isActionableWarning = message => message.type() === 'warning' && !(message.text().includes('GL Driver Message') && message.text().includes('GPU stall due to ReadPixels'));
+
 export async function launchBrowser() {
   const explicit = process.env.INKVERSE_BROWSER_EXECUTABLE;
   if (explicit) return playwright.launch({ executablePath: explicit, headless: true });
