@@ -136,7 +136,7 @@ test('provider requests omit unknown secret facts and reject unsafe provider out
     const d = makeSeed().branches[0].data;
     d.secrets.push({ id: 'vault', title: 'The hidden vault', description: 'The access code is 7319.', knowledge: { lyra: 'Does not know' }, revealedAt: {} });
     const generated = await generateNarrative(d, { prompt: 'Lyra enters the archive and asks about The hidden vault.' });
-    assert.equal(generated.provider, 'openai'); assert.ok(!captured[0].includes('The hidden vault')); assert.ok(!captured[0].includes('7319'));
+    assert.equal(generated.provider, 'openai'); assert.ok(!captured[0].includes('The hidden vault')); assert.ok(!captured[0].includes('7319')); assert.ok(!captured[0].includes('Secretly fears she is repeating'));
     const reply = await characterReply(d, 'lyra', 'Tell me about The hidden vault and the access code is 7319.');
     assert.equal(reply.text, 'A safe provider response.'); assert.ok(!captured[1].includes('The hidden vault')); assert.ok(!captured[1].includes('7319'));
   } finally { process.env.OPENAI_API_KEY = oldKey; process.env.OPENAI_BASE_URL = oldBase; await new Promise(resolve => provider.close(resolve)); }

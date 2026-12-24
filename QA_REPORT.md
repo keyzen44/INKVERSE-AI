@@ -1,5 +1,7 @@
 # Inkverse AI — security and QA audit report
 
+Continuation: [Master development audit and feature status](MASTER_AUDIT.md).
+
 Date: 2026-12-23
 
 Branch: `arena/54e270da-inkverse-ai`

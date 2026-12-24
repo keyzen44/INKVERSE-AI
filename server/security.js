@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { CONTROL_KEYS } from './seed.js';
+import { accountAccess } from './accounts.js';
 
 export const fail = (status, message) => Object.assign(new Error(message), { status, expose: true });
 const digest = value => crypto.createHash('sha256').update(value).digest();
@@ -20,11 +21,12 @@ export function securityConfig(env = process.env) {
   }
   const seen = new Set(admin ? [admin] : []);
   for (const tokens of Object.values(projects)) for (const token of Array.isArray(tokens) ? tokens : [tokens]) { if (seen.has(token)) throw new Error('Access tokens must be unique across projects and the workspace.'); seen.add(token); }
+  const accounts = env.INKVERSE_AUTH_MODE === 'accounts';
   const configured = Boolean(admin || Object.keys(projects).length);
-  const required = configured || env.INKVERSE_REQUIRE_AUTH === 'true' || env.INKVERSE_PUBLIC === 'true';
-  if (required && !configured) throw new Error('Public or required authentication needs INKVERSE_API_TOKEN or INKVERSE_PROJECT_TOKENS.');
+  const required = configured || accounts || env.INKVERSE_REQUIRE_AUTH === 'true' || env.INKVERSE_PUBLIC === 'true';
+  if (required && !configured && !accounts) throw new Error('Public or required authentication needs INKVERSE_API_TOKEN or INKVERSE_PROJECT_TOKENS, or INKVERSE_AUTH_MODE=accounts.');
   const origins = (env.INKVERSE_ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
-  return { admin, projects, required, origins };
+  return { admin, projects, required, origins, accounts };
 }
 
 const projectId = req => { const match = /^\/api\/novels\/([^/]+)/.exec(req.path); if (!match) return null; try { return decodeURIComponent(match[1]); } catch { return match[1]; } };
@@ -44,7 +46,7 @@ export function sameOrigin(req, origin, configured = []) {
   } catch { return false; }
 }
 
-export function securityMiddleware(config) {
+export function securityMiddleware(config, store) {
   return (req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'same-origin');
@@ -53,19 +55,24 @@ export function securityMiddleware(config) {
     const origin = req.get('origin');
     if (origin && config.origins.includes(origin)) { res.setHeader('Access-Control-Allow-Origin', origin); res.setHeader('Vary', 'Origin'); res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization'); res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS'); }
     if (req.method === 'OPTIONS' && sameOrigin(req, origin, config.origins)) return res.sendStatus(204);
-    if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method) && !sameOrigin(req, origin, config.origins)) return next(fail(403, 'Cross-origin requests are not allowed.'));
-    if (['/api/health', '/api/options'].includes(req.path.replace(/\/+$/, ''))) return next();
+    if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method) && (!sameOrigin(req, origin, config.origins) || req.get('sec-fetch-site') === 'cross-site')) return next(fail(403, 'Cross-origin requests are not allowed.'));
+    const normalized = req.path.replace(/\/+$/, '');
+    if (['/api/health', '/api/options', '/api/account/status', '/api/account/register', '/api/account/login', '/api/account/recover', '/api/account/reset'].includes(normalized) || normalized === '/api/reader' || (normalized.startsWith('/api/reader/') && ['GET','HEAD'].includes(req.method))) return next();
     const authorization = req.get('authorization');
     const token = authorization?.startsWith('Bearer ') ? authorization.slice(7) : '';
     if (authorization && (!token || token.length > 4096)) return next(fail(401, 'A valid bearer token is required.'));
     const admin = config.admin && equal(config.admin, token);
     const projects = Object.entries(config.projects).filter(([, tokens]) => (Array.isArray(tokens) ? tokens : [tokens]).some(value => equal(value, token))).map(([id]) => id);
-    if (config.required && !admin && !projects.length) { res.setHeader('WWW-Authenticate', 'Bearer'); return next(fail(401, 'A valid bearer token is required.')); }
-    if (config.required && token && !admin && !projects.length) { res.setHeader('WWW-Authenticate', 'Bearer'); return next(fail(401, 'A valid bearer token is required.')); }
-    req.inkverseAuth = { admin: !config.required || Boolean(admin), projects, identity: config.required && token ? digest(token).toString('hex').slice(0, 16) : 'local' };
+    const account = config.accounts && store ? accountAccess(store, req) : null;
+    req.inkverseAuth = { admin: !config.required || Boolean(admin), projects: account ? account.projects : projects, identity: account?.identity || (config.required && token ? digest(token).toString('hex').slice(0, 16) : 'local'), user: account?.user || null };
+    if (normalized === '/api/account' && req.method === 'GET') return next();
+    if (normalized === '/api/account/logout' && req.method === 'POST') return next();
+    if (config.required && !admin && !projects.length && !account) { res.setHeader('WWW-Authenticate', 'Bearer'); return next(fail(401, 'A valid bearer token is required.')); }
+    if (config.required && token && !admin && !projects.length && !account) { res.setHeader('WWW-Authenticate', 'Bearer'); return next(fail(401, 'A valid bearer token is required.')); }
     const project = projectId(req);
-    if (project && !req.inkverseAuth.admin && !projects.includes(project)) return next(fail(404, 'Story not found.'));
-    if (req.path === '/api/novels' && req.method === 'POST' && !req.inkverseAuth.admin) return next(fail(403, 'Creating stories requires workspace access.'));
+    if (project && !req.inkverseAuth.admin && !req.inkverseAuth.projects.includes(project)) return next(fail(404, 'Story not found.'));
+    if (normalized === '/api/novels' && req.method === 'POST' && !req.inkverseAuth.admin && !account) return next(fail(403, 'Creating stories requires workspace access.'));
+    if (account?.user.role === 'reader' && normalized.startsWith('/api/novels') && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next(fail(403, 'Enable the Writer role in account settings to edit stories.'));
     next();
   };
 }
@@ -109,7 +116,7 @@ export function aiGuard(env = process.env) {
 
 export function safeError(error, _req, res, _next) {
   const status = error.status || error.statusCode || 500;
-  if (status >= 500) { console.error('Inkverse request failed.'); return res.status(500).json({ error: 'Something went wrong. Please try again.' }); }
+  if (status >= 500) { if (error.expose && status !== 500) return res.status(status).json({ error: error.message }); console.error('Inkverse request failed.'); return res.status(500).json({ error: 'Something went wrong. Please try again.' }); }
   const secrets = [process.env.OPENAI_API_KEY, process.env.INKVERSE_API_TOKEN].filter(Boolean);
   const known = (error.expose || (error.status && !error.code && !error.type)) && !(error instanceof URIError) && !secrets.some(secret => error.message?.includes(secret));
   const message = error.type === 'entity.parse.failed' || error instanceof URIError ? 'Invalid request.' : status === 413 ? 'Request body is too large.' : status === 415 ? 'Use application/json for request bodies.' : known ? error.message : status === 400 ? 'Invalid request.' : status === 404 ? 'Not found.' : 'The request could not be completed.';

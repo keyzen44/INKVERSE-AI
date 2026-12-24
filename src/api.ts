@@ -7,7 +7,7 @@ const headers = (extra?: HeadersInit): HeadersInit => { const token = getApiToke
 export async function api<T = any>(url: string, options: RequestInit = {}): Promise<T> {
   const response = await fetch(`/api${url}`, { ...options, headers: headers(options.headers) });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) { const error = new Error(data.error || 'Something went wrong. Please try again.'); if (response.status === 401) Object.assign(error, { status: 401 }); throw error; }
+  if (!response.ok) { const error = new Error(data.error || 'Something went wrong. Please try again.'); Object.assign(error, { status: response.status, data }); throw error; }
   return data as T;
 }
 export async function downloadStory(id: string, title: string) {
@@ -15,6 +15,7 @@ export async function downloadStory(id: string, title: string) {
   if (!response.ok) { const data = await response.json().catch(() => ({})); throw new Error(data.error || 'Could not export your story.'); }
   const url = URL.createObjectURL(await response.blob()); const link = document.createElement('a'); link.href = url; link.download = `${title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'story'}.json`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+export async function downloadUrl(path: string, name: string) { const response = await fetch(`/api${path}`, { headers: headers() }); if (!response.ok) { const data = await response.json().catch(() => ({})); throw new Error(data.error || 'Could not download this file.'); } const url = URL.createObjectURL(await response.blob()); const link = document.createElement('a'); link.href = url; link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
 export const storyApi = (id: string, branchId?: string) => ({
   get: () => api<Story>(`/novels/${encodeURIComponent(id)}${branchId ? `?branchId=${encodeURIComponent(branchId)}` : ''}`),
   mutate: (path: string, method = 'POST', body: Record<string, any> = {}) => api<Story>(`/novels/${encodeURIComponent(id)}${path}`, { method, body: JSON.stringify({ ...body, ...(branchId ? { branchId } : {}) }) }),

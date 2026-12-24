@@ -55,6 +55,6 @@ export function safeCharacter(character, secrets, chapter) {
   const copy = { name: character.name, role: character.role, description: redactSecretText(character.description, secrets, new Set([character.id]), chapter), psychology: {}, state: { ...(character.state || {}) } };
   delete copy.state.knowledge;
   if (typeof copy.state.relationshipStatus === 'string') copy.state.relationshipStatus = redactSecretText(copy.state.relationshipStatus, secrets, new Set([character.id]), chapter);
-  for (const [key, value] of Object.entries(character.psychology || {})) copy.psychology[key] = redactSecretText(value, secrets, new Set([character.id]), chapter);
+  for (const [key, value] of Object.entries(character.psychology || {})) if (key !== 'hiddenIdentity') copy.psychology[key] = redactSecretText(value, secrets, new Set([character.id]), chapter);
   return copy;
 }

@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, BookOpenText, Check, ChevronRight, Download, Eye, GitBranch, KeyRound, Link2, LockKeyhole, Network, Plus, Search, Settings2, ShieldCheck, Sparkles, Trash2, TriangleAlert, X } from 'lucide-react';
+import { ArrowRight, BookOpenText, Check, ChevronRight, Download, Eye, GitBranch, Globe2, KeyRound, Link2, LockKeyhole, Network, Plus, Search, Settings2, ShieldCheck, Sparkles, Trash2, TriangleAlert, X } from 'lucide-react';
 import { useApp } from './context';
-import { downloadStory } from './api';
+import { api, downloadStory } from './api';
 import { Avatar, Badge, Button, EmptyState, EntityIcon, Field, IconButton, Modal } from './ui';
 import { CharacterEditor } from './Characters';
 import { SecretEditor } from './Secrets';
 import { EventEditor } from './Timeline';
 import { BranchDetails } from './Branches';
 import type { Entity, Relationship } from './types';
+import Publishing from './Publishing';
 
 const entityTypes = ['Character','Location','Event','Object','Organization','Relationship','Secret','Plot thread','Historical event','World rule','Ability','Mystery'];
 
@@ -49,10 +50,10 @@ function NewChapter({ onClose }: { onClose: () => void }) {
 }
 
 function StorySettings({ onClose, isNew = false }: { onClose: () => void; isNew?: boolean }) {
-  const { story, mutate, createNovel, toast } = useApp();
+  const { story, mutate, createNovel, toast, openModal } = useApp();
   const [form,setForm] = useState({title:isNew ? '' : story.title,genre:isNew ? 'Fantasy' : story.genre,description:isNew ? '' : story.description});
   const [saving,setSaving] = useState(false);
-  return <Modal title={isNew ? 'Start a new story' : 'Story settings'} subtitle={isNew ? 'A blank page. Endless possibilities.' : 'The details that make this story yours.'} onClose={onClose}><div className="modal-content"><Field label="Story title"><input value={form.title} onChange={e => setForm({...form,title:e.target.value})} placeholder="Give your story a name"/></Field><Field label="Genre"><input value={form.genre} onChange={e => setForm({...form,genre:e.target.value})}/></Field><Field label="Premise"><textarea rows={3} value={form.description} onChange={e => setForm({...form,description:e.target.value})}/></Field>{!isNew && <div className="settings-export"><div><strong>Export your story</strong><p>Download all branches, entities, chapters, and story memory as JSON.</p></div><Button icon={Download} onClick={async () => { try { await downloadStory(story.id, story.title); } catch (error: any) { toast(error.message, 'error'); } }}>Export</Button></div>}</div><div className="modal-footer"><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={saving} onClick={async () => { setSaving(true); try { if (isNew) await createNovel(form.title,form.genre,form.description); else await mutate('','PATCH',form); toast(isNew ? 'Your new story is ready.' : 'Story details updated.'); onClose(); } catch(e:any) { toast(e.message,'error'); } finally { setSaving(false); } }}>{saving ? 'Saving…' : isNew ? 'Create story' : 'Save changes'}</Button></div></Modal>;
+  return <Modal title={isNew ? 'Start a new story' : 'Story settings'} subtitle={isNew ? 'A blank page. Endless possibilities.' : 'The details that make this story yours.'} onClose={onClose}><div className="modal-content"><Field label="Story title"><input value={form.title} onChange={e => setForm({...form,title:e.target.value})} placeholder="Give your story a name"/></Field><Field label="Genre"><input value={form.genre} onChange={e => setForm({...form,genre:e.target.value})}/></Field><Field label="Premise"><textarea rows={3} value={form.description} onChange={e => setForm({...form,description:e.target.value})}/></Field>{!isNew && <div className="settings-export"><div><strong>Export your story</strong><p>Download all branches, entities, chapters, and story memory as JSON.</p></div><Button icon={Download} onClick={async () => { try { await downloadStory(story.id, story.title); } catch (error: any) { toast(error.message, 'error'); } }}>Export</Button></div>}</div><div className="modal-footer">{!isNew && <><Button variant="danger" icon={Trash2} onClick={async()=>{if(!confirm(`Permanently delete ${story.title} and all its branches?`))return;try{await api(`/novels/${story.id}`,{method:'DELETE',body:'{}'});localStorage.removeItem('inkverse.novel');window.location.hash='overview';window.location.reload();}catch(e:any){toast(e.message,'error');}}}>Delete story</Button><Button icon={Globe2} onClick={() => openModal('publishing')}>Publishing</Button></>}<Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={saving} onClick={async () => { setSaving(true); try { if (isNew) await createNovel(form.title,form.genre,form.description); else await mutate('','PATCH',form); toast(isNew ? 'Your new story is ready.' : 'Story details updated.'); onClose(); } catch(e:any) { toast(e.message,'error'); } finally { setSaving(false); } }}>{saving ? 'Saving…' : isNew ? 'Create story' : 'Save changes'}</Button></div></Modal>;
 }
 
 function GlobalSearch({ onClose }: { onClose: () => void }) {
@@ -99,5 +100,6 @@ export default function Modals({ type, payload, onClose }: { type: string; paylo
   if (type === 'preview') return <Preview onClose={onClose}/>;
   if (type === 'suggestions') return <Suggestions onClose={onClose}/>;
   if (type === 'help') return <Help onClose={onClose}/>;
+  if (type === 'publishing') return <Modal title="Publish your story" subtitle="You decide what readers can see." onClose={onClose} wide><div className="modal-content"><Publishing/></div><div className="modal-footer"><Button onClick={onClose}>Close</Button></div></Modal>;
   return null;
 }

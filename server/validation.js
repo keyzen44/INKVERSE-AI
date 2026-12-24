@@ -21,6 +21,7 @@ const assetTypes = ['Cover', 'Character portrait', 'Reference'];
 const eventTypes = ['Story event', 'Historical', 'Planned'];
 const chapterStatuses = ['Draft', 'In progress', 'Complete'];
 const scoreKeys = ['trust', 'emotionalStability', 'loyalty', 'confidence', 'motivation', 'physicalCondition'];
+const profileKeys = ['nickname','age','birthday','gender','pronouns','species','occupation','background','height','build','hair','eyes','facialFeatures','clothing','voice','bodyLanguage','distinguishingMarks','strengths','weaknesses','habits','fears','motivations','values','beliefs','emotionalTriggers','communicationStyle','childhood','internalConflicts','insecurities','defenseMechanisms','contradictions','vulnerabilities','desires','regrets','family','education','relationships','events','achievements','failures','secrets','secretIdentities','hiddenRelationships','secretMotivations','unrevealedBackstories','plannedBetrayals','futureRevelations','arcs','personalityChanges','relationshipChanges','emotionalProgression','turningPoints'];
 const psychologyKeys = ['publicIdentity', 'privateIdentity', 'hiddenIdentity', 'subconsciousConflicts', 'evolution', 'coreDesire', 'externalGoal', 'internalNeed', 'greatestFear', 'deepestRegret', 'personalValues', 'moralBoundaries', 'emotionalVulnerabilities', 'defenseMechanisms', 'trustPatterns', 'communicationStyle', 'senseOfHumor', 'conflictResponse', 'stressResponse', 'decisionMaking', 'selfImage', 'publicReputation'];
 
 function image(value, label) {
@@ -58,15 +59,16 @@ const schemas = {
   'POST /api/novels': { title: text(160, 1), genre: text(80), description: text(3000) },
   'PATCH /api/novels/:id': { title: text(160, 1), genre: text(80), description: text(3000) },
   'POST /api/novels/:id/entities': { name: text(160, 1), type: choice(ENTITY_TYPES), description: text(5000), role: text(160) },
-  'PATCH /api/novels/:id/entities/:entityId': { name: text(160, 1), type: choice(ENTITY_TYPES), description: text(5000), role: text(160), quote: text(1000), avatar: nullable(value => value === '' ? null : image(value, 'avatar')), psychology: (value, label) => { const result = stringMap(3000)(value, label); for (const key of Object.keys(result)) if (!psychologyKeys.includes(key)) throw bad('psychology field'); return result; }, state, x: finite(0, 2000), y: finite(0, 2000) },
+  'PATCH /api/novels/:id/entities/:entityId': { name: text(160, 1), type: choice(ENTITY_TYPES), description: text(5000), role: text(160), quote: text(1000), profile: (value, label) => { const result = stringMap(3000)(value, label); for (const key of Object.keys(result)) if (!profileKeys.includes(key)) throw bad('profile field'); return result; }, avatar: nullable(value => value === '' ? null : image(value, 'avatar')), psychology: (value, label) => { const result = stringMap(3000)(value, label); for (const key of Object.keys(result)) if (!psychologyKeys.includes(key)) throw bad('psychology field'); return result; }, state, x: finite(0, 2000), y: finite(0, 2000) },
   'POST /api/novels/:id/relationships': { from: identifier, to: identifier, label: text(100, 1), description: text(3000) },
   'PATCH /api/novels/:id/relationships/:relationshipId': { label: text(100, 1), description: text(3000), status: choice(['approved', 'suggested', 'rejected']) },
   'POST /api/novels/:id/characters/:characterId/state': { chapter: integer(1), state },
   'POST /api/novels/:id/secrets': { title: text(160, 1), description: text(5000), plannedChapter: integer(1), consequences: text(3000), entityId: nullable(identifier) },
   'PATCH /api/novels/:id/secrets/:secretId': { title: text(160, 1), description: text(5000), plannedChapter: integer(1), actualChapter: nullable(integer(1)), consequences: text(3000), notes: text(5000), characterId: identifier, knowledge: choice(KNOWLEDGE), knowledgeMap: (value, label) => { const result = object(value, label); for (const [id, status] of Object.entries(result)) { identifier(id, 'knowledge character'); choice(KNOWLEDGE)(status, 'knowledge state'); } return result; }, chapter: integer(1) },
   'POST /api/novels/:id/chapters': { title: text(160, 1), number: integer(1), content: text(200000), status: choice(chapterStatuses) },
-  'PATCH /api/novels/:id/chapters/:chapterId': { title: text(160, 1), content: text(200000), status: choice(chapterStatuses) },
-  'POST /api/novels/:id/generate': { prompt: text(10000, 1), input: text(10000, 1), style: choice(STYLES), customStyle: text(2000), controls: (value, label) => { const result = object(value, label); for (const [key, item] of Object.entries(result)) { if (!CONTROL_KEYS.includes(key)) throw bad(`control ${key}`); result[key] = finite(0, 100)(item, `control ${key}`); } return result; } },
+  'PATCH /api/novels/:id/chapters/:chapterId': { title: text(160, 1), content: text(200000), status: choice(chapterStatuses), expectedRevision: integer(1) },
+  'POST /api/novels/:id/generate': { prompt: text(10000, 1), input: text(10000, 1), style: choice(STYLES), customStyle: text(2000), mode: text(80), creativity: finite(0, 100), perspective: text(80), tone: text(80), genre: text(80), language: text(80), targetWords: integer(25, 3000), model: text(100), controls: (value, label) => { const result = object(value, label); for (const [key, item] of Object.entries(result)) { if (!CONTROL_KEYS.includes(key)) throw bad(`control ${key}`); result[key] = finite(0, 100)(item, `control ${key}`); } return result; } },
+  'POST /api/novels/:id/visuals/generate': { kind: choice(['manga','cover','portrait']), prompt: text(3000, 1), style: text(100), genre: text(80), size: choice(['1024x1024','1024x1536','1536x1024']) },
   'POST /api/novels/:id/chat': { characterId: identifier, message: text(5000, 1), mode: choice(MODES) },
   'POST /api/novels/:id/chat/:messageId/notes': { characterId: identifier },
   'POST /api/novels/:id/chat/:messageId/canon': { characterId: identifier, chapter: integer(1) },
@@ -74,13 +76,15 @@ const schemas = {
   'POST /api/novels/:id/branches/:branchId/merge': { targetId: identifier, ideas: list(text(3000, 1), 100) },
   'POST /api/novels/:id/events': { title: text(160, 1), chapter: integer(0), date: text(160), description: text(5000), entityIds: list(identifier, 100), type: choice(eventTypes) },
   'PATCH /api/novels/:id/events/:eventId': { title: text(160, 1), chapter: integer(0), date: text(160), description: text(5000), entityIds: list(identifier, 100), type: choice(eventTypes) },
+  'POST /api/novels/:id/memory': { text: text(5000, 1), chapter: integer(0), type: text(80), classification: choice(['CANON','DRAFT','AI SUGGESTION','SECRET','RETCONNED']) },
+  'PATCH /api/novels/:id/memory/:memoryId': { text: text(5000, 1), chapter: integer(0), type: text(80), classification: choice(['CANON','DRAFT','AI SUGGESTION','SECRET','RETCONNED']) },
   'POST /api/novels/:id/conflicts/:conflictId/resolve': { note: text(5000) },
   'POST /api/novels/:id/assets': { name: text(160, 1), type: choice(assetTypes), url: image, entityId: nullable(identifier) },
   'PATCH /api/novels/:id/assets/:assetId': { name: text(160, 1), type: choice(assetTypes), entityId: nullable(value => value === '' ? null : identifier(value, 'entity ID')) },
   'POST /api/novels/:id/graph/reset': {},
 };
 const required = {
-  'POST /api/novels': ['title'], 'POST /api/novels/:id/entities': ['name', 'type'], 'POST /api/novels/:id/relationships': ['from', 'to', 'label'], 'POST /api/novels/:id/secrets': ['title'], 'POST /api/novels/:id/chapters': ['title'], 'POST /api/novels/:id/chat': ['characterId', 'message'], 'POST /api/novels/:id/chat/:messageId/notes': ['characterId'], 'POST /api/novels/:id/chat/:messageId/canon': ['characterId'], 'POST /api/novels/:id/branches': ['name'], 'POST /api/novels/:id/branches/:branchId/merge': ['ideas'], 'POST /api/novels/:id/events': ['title'], 'POST /api/novels/:id/assets': ['name', 'url'],
+  'POST /api/novels': ['title'], 'POST /api/novels/:id/entities': ['name', 'type'], 'POST /api/novels/:id/relationships': ['from', 'to', 'label'], 'POST /api/novels/:id/secrets': ['title'], 'POST /api/novels/:id/chapters': ['title'], 'POST /api/novels/:id/chat': ['characterId', 'message'], 'POST /api/novels/:id/chat/:messageId/notes': ['characterId'], 'POST /api/novels/:id/chat/:messageId/canon': ['characterId'], 'POST /api/novels/:id/branches': ['name'], 'POST /api/novels/:id/branches/:branchId/merge': ['ideas'], 'POST /api/novels/:id/events': ['title'], 'POST /api/novels/:id/memory': ['text'], 'POST /api/novels/:id/assets': ['name', 'url'],
 };
 const getBranch = (novel, id) => { const branch = novel.branches.find(b => b.id === id); if (!branch) throw fail(404, 'Branch not found.'); return branch; };
 const entity = (data, id, label = 'Entity', character = false) => { const found = data.entities.find(e => e.id === id); if (!found) throw fail(404, `${label} not found.`); if (character && found.type !== 'Character') throw fail(400, 'This entity is not a character.'); return found; };
@@ -110,8 +114,9 @@ export function validateRequest(req, store) {
   for (const field of required[key] || []) if (body[field] === undefined) throw fail(400, `Missing ${field}.`);
   for (const [field, validator] of Object.entries(schema)) if (body[field] !== undefined) body[field] = validator(body[field], field);
   if (key === 'POST /api/novels/:id/generate' && !body.prompt && !body.input) throw fail(400, 'Add a rough scene idea before generating.');
+  if (key === 'POST /api/novels/:id/visuals/generate' && (!body.kind || !body.prompt)) throw fail(400, 'Choose a visual type and enter a prompt.');
   if (key === 'PATCH /api/novels/:id/entities/:entityId' && body.type !== undefined) { const existing = entity(current.data, req.params.entityId); if (existing.type !== body.type) throw fail(400, 'An entity type cannot be changed.'); }
-  if (key === 'PATCH /api/novels/:id/entities/:entityId' && (body.psychology || body.state) && entity(current.data, req.params.entityId).type !== 'Character') throw fail(400, 'Only characters have psychology and state.');
+  if (key === 'PATCH /api/novels/:id/entities/:entityId' && (body.psychology || body.state || body.profile) && entity(current.data, req.params.entityId).type !== 'Character') throw fail(400, 'Only characters have psychology and state.');
   if (key === 'POST /api/novels/:id/relationships') { entity(current.data, body.from, 'Source entity'); entity(current.data, body.to, 'Target entity'); }
   if (['POST /api/novels/:id/events', 'PATCH /api/novels/:id/events/:eventId'].includes(key) && body.entityIds) for (const id of body.entityIds) entity(current.data, id);
   if (['POST /api/novels/:id/secrets', 'POST /api/novels/:id/assets', 'PATCH /api/novels/:id/assets/:assetId'].includes(key) && body.entityId) entity(current.data, body.entityId);

@@ -88,5 +88,5 @@ export function makeSeed() {
 
 export function makeNovel(title, genre = 'Fantasy') {
   const id = `novel-${randomUUID()}`;
-  return { id, title, genre, description: 'Every story begins with a spark. Make this one yours.', cover: '/assets/cover.jpg', mainBranchId: 'main', activeBranchId: 'main', updated: new Date().toISOString(), branches: [{ id: 'main', name: 'Main storyline', description: 'The original story. Every other possibility begins here.', forkChapter: 0, status: 'main', created: new Date().toISOString(), consequences: [], data: { entities: [], relationships: [], secrets: [], chapters: [], timeline: [], chats: {}, notes: [], memory: [], dismissedConflicts: [], assets: [] } }] };
+  return { id, title, genre, description: 'Every story begins with a spark. Make this one yours.', cover: '/assets/cover.jpg', publication: { visibility: 'private', chapters: {}, warnings: [] }, mainBranchId: 'main', activeBranchId: 'main', updated: new Date().toISOString(), branches: [{ id: 'main', name: 'Main storyline', description: 'The original story. Every other possibility begins here.', forkChapter: 0, status: 'main', created: new Date().toISOString(), consequences: [], data: { entities: [], relationships: [], secrets: [], chapters: [], timeline: [], chats: {}, notes: [], memory: [], dismissedConflicts: [], assets: [] } }] };
 }
