@@ -19,11 +19,15 @@ npm test
 npm run build
 npm start
 
-# Isolated Playwright smoke/regression test (starts its own server)
+# Isolated Playwright workflows and responsive accessibility checks
 npm run test:ui
+# Run just the responsive design checks (also available with -- --light-only)
+npm run test:design
 ```
 
-The browser test uses a temporary store and does not modify your workspace. It starts production when `dist/index.html` exists, otherwise development; set `INKVERSE_UI_MODE=development` to override. Set `INKVERSE_URL` to test an existing server (destructive graph tests are skipped). Linux can use the bundled Chromium; on Windows/macOS run `npx playwright install chromium` once, or set `INKVERSE_BROWSER_EXECUTABLE`.
+The browser tests use a temporary store and do not modify your workspace. They start production when `dist/index.html` exists, otherwise development; set `INKVERSE_UI_MODE=development` to override. Set `INKVERSE_URL` to test an existing server (destructive graph tests are skipped). Linux can use the bundled Chromium; on Windows/macOS run `npx playwright install chromium` once, or set `INKVERSE_BROWSER_EXECUTABLE`.
+
+Design QA captures 14 routes at 1440, 1280, 1024, 768, 390, and 360 pixels in dark mode and at 1440 and 390 pixels in light mode. It checks horizontal overflow, clipped controls, broken images, browser warnings/errors, and axe WCAG A/AA rules. It also scans the character identity/state dialogs and mobile navigation/branch switcher in both themes. Screenshots and JSON results are ignored Git artifacts under `artifacts/redesign/after/`; light screenshots use the `light-` prefix. Run `npm run test:design -- --light-only` or `npm run test:design -- --dark-only` to select a theme.
 
 ### Windows (PowerShell)
 
@@ -116,5 +120,6 @@ The root URL shows the cinematic landing page. The existing workspace remains at
 - [Contributing](CONTRIBUTING.md)
 - [Code of conduct](CODE_OF_CONDUCT.md)
 - [Security policy](SECURITY.md)
+- [UI/UX redesign audit](UI_UX_AUDIT.md)
 
 The JSON store is intentionally single-process. Use a persistent volume and external backups for deployment; a multi-tenant SQL database, distributed jobs, and production moderation/notification delivery are not implemented.

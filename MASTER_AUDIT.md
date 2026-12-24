@@ -4,7 +4,7 @@ Branch: `arena/54e270da-inkverse-ai` (`pr_open`)
 
 Base: `cb27817996c8e3df913b42ed19e3aae30c1179f9`
 
-This report continues the earlier [security and QA report](QA_REPORT.md). The existing React/Express/JSON architecture and routes were retained. The workspace story file `data/store.json` was not edited manually; automated tests use temporary stores.
+This report continues the earlier [security and QA report](QA_REPORT.md). The [UI/UX redesign audit](UI_UX_AUDIT.md) documents the subsequent responsive, accessibility and interaction changes. The existing React/Express/JSON architecture and routes were retained. The workspace story file `data/store.json` was not edited manually; automated tests use temporary stores.
 
 ## 1. Initial problems discovered
 
