@@ -5,10 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "node server/index.js",
-    "start": "NODE_ENV=production node server/index.js",
+    "start": "node server/start.js",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/*.test.js",
+    "test": "node --test",
     "test:ui": "node scripts/smoke.mjs"
   },
   "dependencies": {

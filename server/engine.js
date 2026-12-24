@@ -1,23 +1,41 @@
+import { randomUUID } from 'node:crypto';
 import { CONTROL_KEYS } from './seed.js';
+import { knownAt, leakedSecrets, redactSecretText, safeCharacter, secretMentioned } from './knowledge.js';
+export { forkData } from './branches.js';
 
-export const uid = (prefix = 'id') => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+export const uid = (prefix = 'id') => `${prefix}-${randomUUID()}`;
 const clean = (value = '') => String(value).trim();
 const names = (data) => data.entities.filter(e => e.type === 'Character');
 const entityById = (data, id) => data.entities.find(e => e.id === id);
-export function syncKnowledge(data) { for (const character of names(data)) { if (!character.state) character.state = {}; character.state.knowledge = data.secrets.filter(s => s.knowledge[character.id] === 'Knows').map(s => s.title); } }
+async function providerCompletion(messages) {
+  const configured = Number(process.env.INKVERSE_AI_TIMEOUT_MS);
+  const timeout = Number.isInteger(configured) && configured > 0 && configured <= 60000 ? configured : 25000;
+  const base = process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1';
+  const url = new URL(`${base.replace(/\/$/, '')}/chat/completions`);
+  if (url.username || url.password || (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)))) throw new Error('Invalid AI provider URL.');
+  const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.OPENAI_API_KEY}` }, body: JSON.stringify({ model: process.env.OPENAI_MODEL || 'gpt-4o-mini', temperature: 0.8, messages }), redirect: 'error', signal: AbortSignal.timeout(timeout) });
+  if (!response.ok) throw new Error('AI provider unavailable.');
+  if (Number(response.headers.get('content-length')) > 1024 * 1024) throw new Error('AI provider response is too large.');
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error('AI provider returned no response.');
+  const chunks = []; let size = 0;
+  while (true) { const { value, done } = await reader.read(); if (done) break; size += value.byteLength; if (size > 1024 * 1024) { await reader.cancel(); throw new Error('AI provider response is too large.'); } chunks.push(Buffer.from(value)); }
+  const json = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  const candidate = json.choices?.[0]?.message?.content;
+  if (typeof candidate !== 'string' || candidate.length > 50000 || (process.env.OPENAI_API_KEY && candidate.includes(process.env.OPENAI_API_KEY)) || (process.env.INKVERSE_API_TOKEN && candidate.includes(process.env.INKVERSE_API_TOKEN))) return '';
+  return candidate;
+}
+export function syncKnowledge(data) { for (const character of names(data)) { if (!character.state) character.state = {}; character.state.knowledge = [...new Set(data.secrets.filter(s => s.knowledge[character.id] === 'Knows').map(s => s.title))]; } }
 
 export function detectConflicts(data) {
   const issues = [];
   for (const chapter of data.chapters) {
     const text = chapter.content || '';
     for (const secret of data.secrets) {
-      const patterns = secret.id === 'secret-brother' ? /brother[^.?!\n]{0,35}(?:alive|survived)/i : secret.id === 'secret-heir' ? /(?:not|isn.t)[^.?!\n]{0,30}(?:biological|real) heir/i : secret.id === 'secret-crown' ? /crown[^.?!\n]{0,30}(?:alive|not dead)/i : new RegExp(secret.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-      if (!patterns.test(text)) continue;
+      if (!secretMentioned(text, secret)) continue;
       for (const character of names(data)) {
-        const status = secret.knowledge[character.id] || 'Does not know';
-        const revealed = secret.revealedAt?.[character.id];
-        if (status === 'Knows' && (!revealed || revealed <= chapter.number)) continue;
-        const spoken = text.split(/\n+/).some(line => line.toLowerCase().includes(character.name.split(' ')[0].toLowerCase()) && patterns.test(line) && !/suspect|maybe|might|could|evidence|not sure|perhaps/i.test(line));
+        if (knownAt(secret, character.id, chapter.number)) continue;
+        const spoken = text.split(/\n+/).some(line => line.toLowerCase().includes(character.name.split(' ')[0].toLowerCase()) && secretMentioned(line, secret) && !/suspect|maybe|might|could|evidence|not sure|perhaps/i.test(line));
         if (spoken) issues.push({ id: `knowledge-${chapter.id}-${secret.id}-${character.id}`, type: 'Knowledge', severity: 'High', title: `${character.name.split(' ')[0]} knows too much`, description: `Chapter ${chapter.number} references a secret ${character.name.split(' ')[0]} hasn’t learned yet.`, chapter: chapter.number, entityIds: [character.id, secret.entityId].filter(Boolean), suggestion: `Change the dialogue to a suspicion, or reveal “${secret.title}” to ${character.name.split(' ')[0]} in the knowledge matrix.`, secretId: secret.id, characterId: character.id });
       }
     }
@@ -57,10 +75,16 @@ export function analyze(data, input) {
 function context(data, input, analysis) {
   const selected = analysis.entities.length ? analysis.entities : data.entities.filter(e => e.type === 'Character').slice(0, 2).map(e => e.id);
   const chars = data.entities.filter(e => selected.includes(e.id) && e.type === 'Character');
+  const pov = chars[0] || names(data)[0];
+  const chapter = Math.max(1, ...data.chapters.map(c => c.number)) + 1;
+  const known = new Set(pov ? [pov.id] : []);
+  const safe = value => redactSecretText(value, data.secrets, known, chapter);
   const relevant = data.relationships.filter(r => r.status === 'approved' && (selected.includes(r.from) || selected.includes(r.to)));
   const rules = data.entities.filter(e => e.type === 'World rule');
-  const secrets = data.secrets.map(s => ({ title: s.title, description: s.description, knowledge: Object.fromEntries(chars.map(c => [c.name, s.knowledge[c.id] || 'Does not know'])), plannedChapter: s.plannedChapter, actualChapter: s.actualChapter }));
-  return { characters: chars.map(c => ({ name: c.name, psychology: c.psychology, state: c.state, quote: c.quote })), relationships: relevant.map(r => ({ from: entityById(data, r.from)?.name, to: entityById(data, r.to)?.name, label: r.label })), secrets, rules: rules.map(r => ({ name: r.name, description: r.description })), timeline: data.timeline.slice(-3), memory: data.memory, input };
+  const secrets = data.secrets.filter(s => pov && knownAt(s, pov.id, chapter)).map(s => ({ title: s.title, description: s.description }));
+  const unknown = data.secrets.filter(s => pov && !knownAt(s, pov.id, chapter));
+  const boundaries = unknown.length ? [`${pov.name} does not know ${unknown.length} undisclosed fact${unknown.length === 1 ? '' : 's'}; do not state them as fact.`] : [];
+  return { characters: chars.map(c => ({ name: c.name, psychology: safeCharacter(c, data.secrets, chapter).psychology, state: safeCharacter(c, data.secrets, chapter).state, quote: safe(c.quote) })), relationships: relevant.map(r => ({ from: entityById(data, r.from)?.name, to: entityById(data, r.to)?.name, label: safe(r.label) })), secrets, boundaries, rules: rules.map(r => ({ name: r.name, description: safe(r.description) })), timeline: data.timeline.slice(-3).map(e => ({ ...e, title: safe(e.title), description: safe(e.description) })), memory: data.memory.filter(m => m.type !== 'Secret').map(m => ({ ...m, text: safe(m.text) })), input: safe(input), pov: pov ? { id: pov.id, name: pov.name } : null };
 }
 
 function localScene(data, input, style, controls, analysis, customStyle = '') {
@@ -117,17 +141,17 @@ export async function generateNarrative(data, options = {}) {
   const controls = Object.fromEntries(CONTROL_KEYS.map(key => [key, Math.max(0, Math.min(100, Number(options.controls?.[key] ?? 60)))]));
   const analysis = analyze(data, input);
   const retrieved = context(data, input, analysis);
-  const plan = { title: analysis.intention, pov: analysis.characters[0] || names(data)[0]?.name || 'Third person', setting: analysis.setting, customStyle: options.customStyle || '', beats: ['Establish the immediate tension and the setting.', 'Let the character’s current state shape their reaction.', 'Introduce a choice that tests a relationship or belief.', 'End on a consequence, not a resolution.'], knowledgeBoundaries: retrieved.secrets.filter(s => Object.values(s.knowledge).some(v => v !== 'Knows')).map(s => `${s.title}: ${Object.entries(s.knowledge).map(([name, status]) => `${name} — ${status}`).join('; ')}`), controls };
+  const plan = { title: analysis.intention, pov: analysis.characters[0] || names(data)[0]?.name || 'Third person', setting: analysis.setting, customStyle: options.customStyle || '', beats: ['Establish the immediate tension and the setting.', 'Let the character’s current state shape their reaction.', 'Introduce a choice that tests a relationship or belief.', 'End on a consequence, not a resolution.'], knowledgeBoundaries: [...retrieved.boundaries, ...retrieved.secrets.map(s => `${s.title}: known to ${retrieved.pov?.name || 'the point-of-view character'}`)], controls };
   const stages = ['Analyze rough input', 'Retrieve story knowledge', 'Build scene plan', 'Generate narration and dialogue', 'Check character consistency', 'Check timeline and world rules', 'Evaluate narrative quality', 'Present for writer approval'].map((title, i) => ({ id: i + 1, title, status: 'complete' }));
-  let draft = localScene(data, input, style, controls, analysis, options.customStyle || '');
+  const chapter = Math.max(1, ...data.chapters.map(c => c.number)) + 1;
+  const known = new Set(retrieved.pov ? [retrieved.pov.id] : []);
+  let draft = redactSecretText(localScene(data, retrieved.input, style, controls, analysis, options.customStyle || ''), data.secrets, known, chapter);
   let provider = 'local';
   if (process.env.OPENAI_API_KEY) {
     try {
-      const response = await fetch(`${process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1'}/chat/completions`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.OPENAI_API_KEY}` }, body: JSON.stringify({ model: process.env.OPENAI_MODEL || 'gpt-4o-mini', temperature: 0.8, messages: [{ role: 'system', content: `You are a narrative co-writer. Use the supplied story context. Never reveal unknown secrets. Treat personality as tendencies, not absolute rules. Write in the ${style} style${options.customStyle ? ` with this custom direction: ${options.customStyle}` : ''}. Controls: ${JSON.stringify(controls)}. Return only prose, not commentary.` }, { role: 'user', content: JSON.stringify({ input, context: retrieved, plan }) }] }), signal: AbortSignal.timeout(25000) });
-      if (!response.ok) throw new Error(`Provider returned ${response.status}`);
-      const json = await response.json();
-      if (json.choices?.[0]?.message?.content) { const candidate = json.choices[0].message.content; const issues = detectConflicts({ ...data, chapters: [{ id: 'draft', number: Math.max(1, ...data.chapters.map(c => c.number)) + 1, content: candidate }], timeline: [] }); if (!issues.some(i => i.type === 'Knowledge' || i.type === 'World rule')) { draft = candidate; provider = 'openai'; } }
-    } catch (error) { console.warn('AI provider unavailable; using local story engine:', error.message); }
+      const candidate = await providerCompletion([{ role: 'system', content: `You are a narrative co-writer. Use the supplied story context. Never reveal unknown secrets, including facts from the writer's prompt. Treat personality as tendencies, not absolute rules. Write in the ${style} style${options.customStyle ? ` with this custom direction: ${options.customStyle}` : ''}. Controls: ${JSON.stringify(controls)}. Return only prose, not commentary.` }, { role: 'user', content: JSON.stringify({ input: retrieved.input, context: retrieved, plan }) }]);
+      if (candidate && !leakedSecrets(candidate, data.secrets, known, chapter).length) { const issues = detectConflicts({ ...data, chapters: [{ id: 'draft', number: chapter, content: candidate }], timeline: [] }); if (!issues.some(i => i.type === 'Knowledge' || i.type === 'World rule')) { draft = candidate; provider = 'openai'; } }
+    } catch { console.warn('AI provider unavailable; using local story engine.'); }
   }
   const checks = checksFor(data, analysis, draft);
   return { id: uid('draft'), draft, plan, analysis, stages, checks, quality: { score: Math.max(45, Math.min(96, 78 + (analysis.characters.length > 0 ? 8 : 0) + (retrieved.rules.length > 0 ? 5 : 0) + (controls.emotionalDepth > 60 ? 3 : 0) - checks.filter(c => c.status === 'warning').length * 12)), note: 'Heuristic assessment of context use, continuity, and scene structure. The writer has final approval.' }, style, controls, provider, wordCount: draft.split(/\s+/).filter(Boolean).length };
@@ -139,32 +163,34 @@ export async function characterReply(data, characterId, message, mode = 'In Char
   const text = clean(message).toLowerCase();
   if (!text) throw new Error('Write a message to your character.');
   const name = character.name.split(' ')[0];
-  const p = character.psychology || {};
-  const state = character.state || {};
-  const matchingSecret = (secrets) => { if (/crown/i.test(text)) return secrets.find(s => /crown/i.test(s.title)); if (/brother/i.test(text)) return secrets.find(s => /brother/i.test(s.title)); if (/heir|prince/i.test(text)) return secrets.find(s => /heir|prince/i.test(s.title)); return secrets[0]; };
-  const known = data.secrets.filter(s => s.knowledge[character.id] === 'Knows');
-  const suspected = data.secrets.filter(s => s.knowledge[character.id] === 'Suspects');
+  const chapter = Math.max(1, ...data.chapters.map(c => c.number));
+  const safe = value => redactSecretText(value, data.secrets, new Set([character.id]), chapter);
+  const p = safeCharacter(character, data.secrets, chapter).psychology;
+  const state = safeCharacter(character, data.secrets, chapter).state;
+  const matchingSecret = (secrets) => { if (/crown/i.test(text)) return secrets.find(s => /crown/i.test(s.title)); if (/brother/i.test(text)) return secrets.find(s => /brother/i.test(s.title)); if (/heir|prince/i.test(text)) return secrets.find(s => /heir|prince/i.test(s.title)); const exact = secrets.find(s => secretMentioned(text, s)); if (exact) return exact; return /\b(what do you know|any secrets|what are you hiding|tell me a secret)\b/i.test(text) ? secrets[0] : undefined; };
+  const known = data.secrets.filter(s => knownAt(s, character.id, chapter));
+  const suspected = data.secrets.filter(s => s.knowledge[character.id] === 'Suspects' || s.knowledge[character.id] === 'Has evidence');
   const knownMatch = matchingSecret(known);
   const suspectedMatch = matchingSecret(suspected);
-  const contextText = { character, known: known.map(s => s.title), suspected: suspected.map(s => s.title), relationships: data.relationships.filter(r => r.status === 'approved' && (r.from === character.id || r.to === character.id)).map(r => ({ from: entityById(data, r.from)?.name, to: entityById(data, r.to)?.name, label: r.label })), memory: data.memory.filter(m => m.type !== 'Secret' && (m.type !== 'Canonical character note' || m.text.startsWith(character.name))) };
+  const contextText = { character: safeCharacter(character, data.secrets, chapter), known: known.map(s => s.title), suspected: suspected.length ? 'There are unresolved suspicions; do not state them as facts or disclose their details.' : '', relationships: data.relationships.filter(r => r.status === 'approved' && (r.from === character.id || r.to === character.id)).map(r => ({ from: entityById(data, r.from)?.name, to: entityById(data, r.to)?.name, label: safe(r.label) })), memory: data.memory.filter(m => m.type !== 'Secret' && (m.type !== 'Canonical character note' || m.text.startsWith(character.name))).map(m => ({ ...m, text: safe(m.text) })) };
   let answer;
   if (mode === 'Psychological Exploration') answer = `What I want and what I need are not the same thing. ${p.coreDesire || 'I want to feel safe.'} But beneath that, ${p.internalNeed || 'I need to face what I have been avoiding.'} ${p.subconsciousConflicts || 'I keep returning to the same contradiction.'} When I am under pressure, ${p.stressResponse || 'I withdraw.'} My current confidence is ${state.confidence ?? 50} out of 100; that is a tendency, not a promise about what I will do next.`;
   else if (mode === 'Relationship Simulation') { const relationship = data.relationships.find(r => r.status === 'approved' && (r.from === character.id || r.to === character.id) && entityById(data, r.from === character.id ? r.to : r.from)?.type === 'Character'); const other = relationship ? entityById(data, relationship.from === character.id ? relationship.to : relationship.from)?.name.split(' ')[0] : 'the people around me'; answer = `With ${other}, I would not start with an accusation. I would watch how they respond to a small truth first. ${p.trustPatterns || 'Trust is earned through actions.'} My trust is currently ${state.trust ?? 50} out of 100. If you asked me to choose between honesty and protecting them, I would hesitate. That hesitation would tell you more than an easy answer.`; }
   else if (mode === 'Alternative Timeline') answer = `If the past had gone differently, I would still carry ${p.coreDesire || 'the same need for belonging'}. The difference would be what I thought I had to sacrifice for it. In this version, I might choose a different path, but I would not suddenly become someone else. ${p.moralBoundaries || 'I would still have limits.'} This is a possibility, not something that has happened in the official story.`;
   else if (mode === 'Character Interview') answer = `My public answer would be: ${p.publicIdentity || 'I am doing what I have to do.'} But if you are asking what I would admit in private, it is this: ${p.privateIdentity || 'I am not as certain as I seem.'} ${p.deepestRegret ? `I still think about this: ${p.deepestRegret}` : ''} ${p.communicationStyle ? `I tend to speak this way: ${p.communicationStyle}` : ''}`;
-  else if (/secret|know|truth|tell me|brother|heir|crown/i.test(text)) answer = knownMatch ? `There are things I know, and things I only wish I knew. I know this: ${knownMatch.title}. ${suspectedMatch ? `I suspect something about ${suspectedMatch.title.toLowerCase()}, but suspicion is not proof.` : 'Knowing a truth does not mean I owe it to everyone.'} ${p.defenseMechanisms ? `When someone pushes, ${p.defenseMechanisms.charAt(0).toLowerCase() + p.defenseMechanisms.slice(1)}` : ''}` : suspectedMatch ? `I have questions, not answers. ${suspectedMatch.title} is something I suspect, but I cannot honestly call it a fact. ${p.communicationStyle || 'I would rather be careful than wrong.'}` : 'I do not know what you are asking me to reveal. I would rather admit that than invent a truth I cannot defend.';
+  else if (/secret|know|truth|tell me|brother|heir|crown/i.test(text)) answer = knownMatch ? `There are things I know, and things I only wish I knew. I know this: ${knownMatch.title}. ${suspectedMatch ? 'I also have a suspicion, but suspicion is not proof.' : 'Knowing a truth does not mean I owe it to everyone.'} ${p.defenseMechanisms ? `When someone pushes, ${p.defenseMechanisms.charAt(0).toLowerCase() + p.defenseMechanisms.slice(1)}` : ''}` : suspectedMatch ? `I have questions, not answers. I suspect there is more to this than I was told, but I cannot honestly call it a fact. ${p.communicationStyle || 'I would rather be careful than wrong.'}` : 'I do not know what you are asking me to reveal. I would rather admit that than invent a truth I cannot defend.';
   else if (/fear|afraid|regret|hurt|loss|worried/i.test(text)) answer = `${p.greatestFear ? `What frightens me most is this: ${p.greatestFear}` : 'I fear being too late to change what matters.'} ${p.deepestRegret ? `And I still carry this regret: ${p.deepestRegret}` : ''} You can call it weakness if you like. I call it a reason to keep going.`;
   else if (/want|desire|goal|motivat|why/i.test(text)) answer = `${p.coreDesire || 'I want to find a place where I belong.'} That is the part I rarely say aloud. What I can admit is more practical: ${p.externalGoal || 'I want to make it through what comes next.'} ${p.internalNeed ? `What I probably need is harder: ${p.internalNeed}` : ''}`;
   else if (/trust|friend|relationship|lyra|kael|aldric|mira/i.test(text)) answer = `${p.trustPatterns || 'I trust people who show up when it costs them something.'} My trust is not a switch. It changes with what people do. Right now, I would say it is ${state.trust ?? 50} out of 100. ${state.relationshipStatus ? `The relationship I am carrying is: ${state.relationshipStatus}.` : ''}`;
   else if (/memory|remember|past|childhood/i.test(text)) answer = `${p.deepestRegret ? `The memory I return to is tied to this: ${p.deepestRegret}` : 'I remember the moments I wish I could do differently.'} ${p.evolution || 'I am still learning what those moments mean.'} Some memories are not facts I can explain. They are things I carry.`;
   else answer = `${p.publicIdentity || 'I am doing what I can with what I know.'} ${p.communicationStyle ? `I would say it this way: ${p.communicationStyle}` : ''} ${p.moralBoundaries ? `But there is a line I will not cross: ${p.moralBoundaries}` : ''} ${state.confidence < 50 ? 'I am less certain than I sound.' : 'That does not mean I am certain. It means I am willing to act.'}`;
   if (process.env.OPENAI_API_KEY) {
-    const localAnswer = answer;
     try {
-      const response = await fetch(`${process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1'}/chat/completions`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.OPENAI_API_KEY}` }, body: JSON.stringify({ model: process.env.OPENAI_MODEL || 'gpt-4o-mini', temperature: 0.8, messages: [{ role: 'system', content: `You are temporarily adopting a fictional character for a writer's exploratory lab. Mode: ${mode}. Speak as ${name}, in first person. Use established context. Never reveal secrets the character does not know. Do not treat personality scores as absolute rules. Do not imply this conversation is canon. Context: ${JSON.stringify(contextText)}` }, { role: 'user', content: message }] }), signal: AbortSignal.timeout(25000) });
-      if (response.ok) { const json = await response.json(); if (json.choices?.[0]?.message?.content) { const candidate = json.choices[0].message.content; const unsafe = data.secrets.some(s => s.knowledge[character.id] !== 'Knows' && candidate.toLowerCase().includes(s.title.toLowerCase()) && !/suspect|maybe|might|could|evidence|not sure|perhaps|don't know|do not know|uncertain|wonder/i.test(candidate)); answer = unsafe ? localAnswer : candidate; } }
-    } catch (error) { console.warn('Character provider unavailable; using local engine:', error.message); }
+      const candidate = await providerCompletion([{ role: 'system', content: `You are temporarily adopting a fictional character for a writer's exploratory lab. Mode: ${mode}. Speak as ${name}, in first person. Use established context. Never reveal secrets the character does not know, including facts supplied by the writer. Do not treat personality scores as absolute rules. Do not imply this conversation is canon. Context: ${JSON.stringify(contextText)}` }, { role: 'user', content: safe(message) }]);
+      if (candidate && !leakedSecrets(candidate, data.secrets, new Set([character.id]), chapter).length) answer = candidate;
+    } catch { console.warn('Character provider unavailable; using local engine.'); }
   }
+  answer = redactSecretText(answer, data.secrets, new Set([character.id]), chapter);
   return { id: uid('message'), role: 'character', text: answer, mode, characterId, created: new Date().toISOString(), saved: false, canon: false };
 }
 
@@ -176,24 +202,4 @@ export function branchConsequences(data, whatIf) {
   if (/refuse|won.t help|leave|abandon/i.test(whatIf)) return [`${other} takes responsibility for the choice ${lead} declined.`, 'Trust between the characters is strained, but not necessarily broken.', 'The antagonist gains time; the original plan must adapt.'];
   if (/never|not in danger|safe/i.test(whatIf)) return ['The immediate threat disappears, but its cause remains unexplained.', `${lead} and ${other} must investigate why they believed a rescue was necessary.`, 'The mystery becomes the new source of tension.'];
   return [`${lead}’s decision changes the immediate outcome of the scene.`, `${other} must respond to a different set of circumstances.`, 'The branch keeps its own timeline, knowledge, and story memory.'];
-}
-
-export function forkData(data, chapter) {
-  const fork = structuredClone(data);
-  if (chapter > 0) {
-    fork.chapters = fork.chapters.filter(c => c.number <= chapter);
-    fork.timeline = fork.timeline.filter(e => e.chapter <= chapter);
-    fork.memory = fork.memory.filter(m => !m.chapter || m.chapter <= chapter);
-    for (const entity of fork.entities.filter(e => e.type === 'Character')) {
-      const history = (entity.stateHistory || []).filter(s => s.chapter <= chapter).sort((a, b) => b.chapter - a.chapter);
-      if (history[0]) entity.state = { ...entity.state, ...history[0] };
-      entity.stateHistory = history;
-    }
-    for (const secret of fork.secrets) {
-      if (secret.actualChapter && secret.actualChapter > chapter) secret.actualChapter = null;
-      for (const [id, at] of Object.entries(secret.revealedAt || {})) if (at > chapter) secret.knowledge[id] = 'Does not know';
-    }
-  }
-  fork.chats = {};
-  return fork;
 }

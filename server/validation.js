@@ -1,0 +1,134 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { CONTROL_KEYS, ENTITY_TYPES, KNOWLEDGE, MODES, STYLES } from './seed.js';
+import { detectConflicts } from './engine.js';
+import { fail, safeId } from './security.js';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value) && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
+const bad = label => fail(400, `Invalid ${label}.`);
+const text = (max = 2000, min = 0) => (value, label) => { if (typeof value !== 'string' || value.trim().length < min || value.length > max || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(value)) throw bad(label); return value.trim(); };
+const integer = (min, max = 100000) => (value, label) => { if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) throw bad(label); return value; };
+const finite = (min, max) => (value, label) => { if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) throw bad(label); return value; };
+const choice = values => (value, label) => { if (!values.includes(value)) throw bad(label); return value; };
+const identifier = (value, label) => { if (!safeId(value)) throw bad(label); return value; };
+const nullable = validator => (value, label) => value === null ? null : validator(value, label);
+const list = (validator, max = 100, unique = true) => (value, label) => { if (!Array.isArray(value) || value.length > max) throw bad(label); const items = value.map((v, i) => validator(v, `${label} item ${i + 1}`)); if (unique && new Set(items).size !== items.length) throw fail(400, `Duplicate ${label} are not allowed.`); return items; };
+const object = (value, label) => { if (!plain(value) || Object.keys(value).length > 100) throw bad(label); return value; };
+const stringMap = (max = 2000) => (value, label) => { const result = object(value, label); for (const [key, item] of Object.entries(result)) { identifier(key, label); result[key] = text(max)(item, `${label} ${key}`); } return result; };
+const assetTypes = ['Cover', 'Character portrait', 'Reference'];
+const eventTypes = ['Story event', 'Historical', 'Planned'];
+const chapterStatuses = ['Draft', 'In progress', 'Complete'];
+const scoreKeys = ['trust', 'emotionalStability', 'loyalty', 'confidence', 'motivation', 'physicalCondition'];
+const psychologyKeys = ['publicIdentity', 'privateIdentity', 'hiddenIdentity', 'subconsciousConflicts', 'evolution', 'coreDesire', 'externalGoal', 'internalNeed', 'greatestFear', 'deepestRegret', 'personalValues', 'moralBoundaries', 'emotionalVulnerabilities', 'defenseMechanisms', 'trustPatterns', 'communicationStyle', 'senseOfHumor', 'conflictResponse', 'stressResponse', 'decisionMaking', 'selfImage', 'publicReputation'];
+
+function image(value, label) {
+  if (typeof value !== 'string' || value.length > 3 * 1024 * 1024) throw bad(label);
+  if (value.startsWith('/assets/')) {
+    const relative = value.slice('/assets/'.length);
+    if (!/^[A-Za-z0-9_-]+\.(png|jpe?g|webp|gif)$/i.test(relative)) throw bad(label);
+    const file = path.join(root, 'public', 'assets', relative);
+    if (!fs.existsSync(file) || !fs.statSync(file).isFile()) throw fail(400, 'The local image was not found.');
+    return value;
+  }
+  const match = /^data:image\/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
+  if (!match || match[2].length % 4 !== 0) throw fail(400, 'Use a PNG, JPEG, WebP, or GIF image.');
+  const bytes = Buffer.from(match[2], 'base64');
+  if (!bytes.length || bytes.length > 2 * 1024 * 1024 || bytes.toString('base64') !== match[2]) throw fail(400, 'Images must be smaller than 2 MB and valid base64.');
+  const valid = match[1] === 'png' ? bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) : match[1] === 'jpeg' ? bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255 : match[1] === 'gif' ? ['GIF87a', 'GIF89a'].includes(bytes.subarray(0, 6).toString()) : bytes.subarray(0, 4).toString() === 'RIFF' && bytes.subarray(8, 12).toString() === 'WEBP';
+  if (!valid) throw fail(400, 'The image data does not match its file type.');
+  return value;
+}
+
+function state(value, label) {
+  const result = object(value, label);
+  for (const [key, item] of Object.entries(result)) {
+    if (scoreKeys.includes(key)) result[key] = finite(0, 100)(item, `state ${key}`);
+    else if (key === 'chapter') result[key] = integer(1)(item, 'state chapter');
+    else if (key === 'relationshipStatus') result[key] = text(200)(item, 'relationship status');
+    else if (key === 'knowledge') result[key] = list(text(200), 100, false)(item, 'state knowledge');
+    else if (key === 'relationshipTrust') { result[key] = object(item, 'relationship trust'); for (const [id, score] of Object.entries(item)) { identifier(id, 'relationship trust character'); result[key][id] = finite(0, 100)(score, 'relationship trust score'); } }
+    else throw bad('state field');
+  }
+  return result;
+}
+
+const schemas = {
+  'POST /api/novels': { title: text(160, 1), genre: text(80), description: text(3000) },
+  'PATCH /api/novels/:id': { title: text(160, 1), genre: text(80), description: text(3000) },
+  'POST /api/novels/:id/entities': { name: text(160, 1), type: choice(ENTITY_TYPES), description: text(5000), role: text(160) },
+  'PATCH /api/novels/:id/entities/:entityId': { name: text(160, 1), type: choice(ENTITY_TYPES), description: text(5000), role: text(160), quote: text(1000), avatar: nullable(value => value === '' ? null : image(value, 'avatar')), psychology: (value, label) => { const result = stringMap(3000)(value, label); for (const key of Object.keys(result)) if (!psychologyKeys.includes(key)) throw bad('psychology field'); return result; }, state, x: finite(0, 2000), y: finite(0, 2000) },
+  'POST /api/novels/:id/relationships': { from: identifier, to: identifier, label: text(100, 1), description: text(3000) },
+  'PATCH /api/novels/:id/relationships/:relationshipId': { label: text(100, 1), description: text(3000), status: choice(['approved', 'suggested', 'rejected']) },
+  'POST /api/novels/:id/characters/:characterId/state': { chapter: integer(1), state },
+  'POST /api/novels/:id/secrets': { title: text(160, 1), description: text(5000), plannedChapter: integer(1), consequences: text(3000), entityId: nullable(identifier) },
+  'PATCH /api/novels/:id/secrets/:secretId': { title: text(160, 1), description: text(5000), plannedChapter: integer(1), actualChapter: nullable(integer(1)), consequences: text(3000), notes: text(5000), characterId: identifier, knowledge: choice(KNOWLEDGE), knowledgeMap: (value, label) => { const result = object(value, label); for (const [id, status] of Object.entries(result)) { identifier(id, 'knowledge character'); choice(KNOWLEDGE)(status, 'knowledge state'); } return result; }, chapter: integer(1) },
+  'POST /api/novels/:id/chapters': { title: text(160, 1), number: integer(1), content: text(200000), status: choice(chapterStatuses) },
+  'PATCH /api/novels/:id/chapters/:chapterId': { title: text(160, 1), content: text(200000), status: choice(chapterStatuses) },
+  'POST /api/novels/:id/generate': { prompt: text(10000, 1), input: text(10000, 1), style: choice(STYLES), customStyle: text(2000), controls: (value, label) => { const result = object(value, label); for (const [key, item] of Object.entries(result)) { if (!CONTROL_KEYS.includes(key)) throw bad(`control ${key}`); result[key] = finite(0, 100)(item, `control ${key}`); } return result; } },
+  'POST /api/novels/:id/chat': { characterId: identifier, message: text(5000, 1), mode: choice(MODES) },
+  'POST /api/novels/:id/chat/:messageId/notes': { characterId: identifier },
+  'POST /api/novels/:id/chat/:messageId/canon': { characterId: identifier, chapter: integer(1) },
+  'POST /api/novels/:id/branches': { name: text(160, 1), description: text(3000), forkChapter: integer(0) },
+  'POST /api/novels/:id/branches/:branchId/merge': { targetId: identifier, ideas: list(text(3000, 1), 100) },
+  'POST /api/novels/:id/events': { title: text(160, 1), chapter: integer(0), date: text(160), description: text(5000), entityIds: list(identifier, 100), type: choice(eventTypes) },
+  'PATCH /api/novels/:id/events/:eventId': { title: text(160, 1), chapter: integer(0), date: text(160), description: text(5000), entityIds: list(identifier, 100), type: choice(eventTypes) },
+  'POST /api/novels/:id/conflicts/:conflictId/resolve': { note: text(5000) },
+  'POST /api/novels/:id/assets': { name: text(160, 1), type: choice(assetTypes), url: image, entityId: nullable(identifier) },
+  'PATCH /api/novels/:id/assets/:assetId': { name: text(160, 1), type: choice(assetTypes), entityId: nullable(value => value === '' ? null : identifier(value, 'entity ID')) },
+  'POST /api/novels/:id/graph/reset': {},
+};
+const required = {
+  'POST /api/novels': ['title'], 'POST /api/novels/:id/entities': ['name', 'type'], 'POST /api/novels/:id/relationships': ['from', 'to', 'label'], 'POST /api/novels/:id/secrets': ['title'], 'POST /api/novels/:id/chapters': ['title'], 'POST /api/novels/:id/chat': ['characterId', 'message'], 'POST /api/novels/:id/chat/:messageId/notes': ['characterId'], 'POST /api/novels/:id/chat/:messageId/canon': ['characterId'], 'POST /api/novels/:id/branches': ['name'], 'POST /api/novels/:id/branches/:branchId/merge': ['ideas'], 'POST /api/novels/:id/events': ['title'], 'POST /api/novels/:id/assets': ['name', 'url'],
+};
+const getBranch = (novel, id) => { const branch = novel.branches.find(b => b.id === id); if (!branch) throw fail(404, 'Branch not found.'); return branch; };
+const entity = (data, id, label = 'Entity', character = false) => { const found = data.entities.find(e => e.id === id); if (!found) throw fail(404, `${label} not found.`); if (character && found.type !== 'Character') throw fail(400, 'This entity is not a character.'); return found; };
+
+export function validateRequest(req, store) {
+  const key = `${req.method} ${req.route.path}`;
+  const body = req.body ?? {};
+  if (req.body !== undefined && !plain(req.body)) throw fail(400, 'The request body must be a JSON object.');
+  for (const [name, value] of Object.entries(req.params)) identifier(value, name === 'id' ? 'story ID' : name.replace(/Id$/, ' ID'));
+  if (body.branchId !== undefined) identifier(body.branchId, 'branch ID');
+  if (req.query.branchId !== undefined) identifier(req.query.branchId, 'branch ID');
+  if (body.branchId && req.query.branchId && body.branchId !== req.query.branchId) throw fail(400, 'Conflicting branch IDs.');
+  const novel = req.params.id ? store.novel(req.params.id) : null;
+  const current = novel ? getBranch(novel, body.branchId || req.query.branchId || novel.activeBranchId || novel.mainBranchId) : null;
+  if (current) req.inkverseBranchId = current.id;
+  if (novel && req.params.branchId) getBranch(novel, req.params.branchId);
+  if (novel && body.targetId !== undefined) { identifier(body.targetId, 'target branch ID'); getBranch(novel, body.targetId); }
+  if (key === 'GET /api/novels/:id/compare') {
+    for (const name of ['left', 'right']) if (req.query[name] !== undefined) { identifier(req.query[name], `${name} branch ID`); getBranch(novel, req.query[name]); }
+    if (req.query.left && req.query.right && req.query.left === req.query.right) throw fail(400, 'Choose two different branches to compare.');
+    if (!req.query.right && !novel.branches.some(b => b.id !== (req.query.left || novel.mainBranchId))) throw fail(400, 'A second branch is required to compare.');
+  }
+  if (req.method === 'GET') return;
+  const schema = schemas[key] || {};
+  const allowed = new Set([...Object.keys(schema), ...(novel ? ['branchId'] : [])]);
+  for (const field of Object.keys(body)) if (!allowed.has(field)) throw fail(400, 'Unknown request field.');
+  for (const field of required[key] || []) if (body[field] === undefined) throw fail(400, `Missing ${field}.`);
+  for (const [field, validator] of Object.entries(schema)) if (body[field] !== undefined) body[field] = validator(body[field], field);
+  if (key === 'POST /api/novels/:id/generate' && !body.prompt && !body.input) throw fail(400, 'Add a rough scene idea before generating.');
+  if (key === 'PATCH /api/novels/:id/entities/:entityId' && body.type !== undefined) { const existing = entity(current.data, req.params.entityId); if (existing.type !== body.type) throw fail(400, 'An entity type cannot be changed.'); }
+  if (key === 'PATCH /api/novels/:id/entities/:entityId' && (body.psychology || body.state) && entity(current.data, req.params.entityId).type !== 'Character') throw fail(400, 'Only characters have psychology and state.');
+  if (key === 'POST /api/novels/:id/relationships') { entity(current.data, body.from, 'Source entity'); entity(current.data, body.to, 'Target entity'); }
+  if (['POST /api/novels/:id/events', 'PATCH /api/novels/:id/events/:eventId'].includes(key) && body.entityIds) for (const id of body.entityIds) entity(current.data, id);
+  if (['POST /api/novels/:id/secrets', 'POST /api/novels/:id/assets', 'PATCH /api/novels/:id/assets/:assetId'].includes(key) && body.entityId) entity(current.data, body.entityId);
+  if (['POST /api/novels/:id/chat', 'POST /api/novels/:id/chat/:messageId/notes', 'POST /api/novels/:id/chat/:messageId/canon'].includes(key)) entity(current.data, body.characterId, 'Character', true);
+  if (key === 'POST /api/novels/:id/characters/:characterId/state') entity(current.data, req.params.characterId, 'Character', true);
+  if (key === 'PATCH /api/novels/:id/secrets/:secretId') {
+    if ((body.characterId !== undefined) !== (body.knowledge !== undefined)) throw fail(400, 'Provide both characterId and knowledge.');
+    if (body.characterId) entity(current.data, body.characterId, 'Character', true);
+    if (body.knowledgeMap) for (const id of Object.keys(body.knowledgeMap)) entity(current.data, id, 'Character', true);
+  }
+  const stateValue = body.state;
+  if (stateValue?.relationshipTrust) for (const id of Object.keys(stateValue.relationshipTrust)) entity(current.data, id, 'Character', true);
+  if (key === 'POST /api/novels/:id/branches' && novel.branches.some(b => b.name.toLowerCase() === body.name.toLowerCase())) throw fail(409, 'A branch with this name already exists.');
+  if (key === 'POST /api/novels/:id/branches' && body.forkChapter > 0 && (current.data.chapters.length ? !current.data.chapters.some(c => c.number === body.forkChapter) : body.forkChapter !== 1)) throw fail(400, 'Fork chapter does not exist in this branch.');
+  if (key === 'POST /api/novels/:id/chapters' && body.number !== undefined && current.data.chapters.some(c => c.number === body.number)) throw fail(400, 'A chapter with this number already exists.');
+  if (key === 'POST /api/novels/:id/conflicts/:conflictId/resolve') {
+    if (!detectConflicts(current.data).some(issue => issue.id === req.params.conflictId) && !(current.data.dismissedConflicts || []).includes(req.params.conflictId)) throw fail(404, 'Conflict not found.');
+  }
+  req.body = body;
+}

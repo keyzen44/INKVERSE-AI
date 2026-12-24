@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { makeSeed } from './seed.js';
+import { initializePositions } from './graph.js';
 
 export class Store {
   constructor(file = process.env.INKVERSE_DATA_FILE || path.resolve('data/store.json')) {
@@ -8,7 +9,11 @@ export class Store {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     try { this.data = JSON.parse(fs.readFileSync(file, 'utf8')); }
     catch (error) { if (error.code !== 'ENOENT') throw error; this.data = { novels: [makeSeed()] }; this.save(); }
+    let migrated = false;
+    for (const novel of this.data.novels || []) for (const branch of novel.branches || []) if (branch.data?.entities) migrated = initializePositions(branch.data) || migrated;
+    if (migrated) { this.backup(); this.save(); }
   }
+  backup() { if (fs.existsSync(this.file)) { const temporary = `${this.file}.bak.tmp`; fs.copyFileSync(this.file, temporary); fs.renameSync(temporary, `${this.file}.bak`); } }
   save() {
     const temporary = `${this.file}.tmp`;
     fs.writeFileSync(temporary, JSON.stringify(this.data, null, 2));

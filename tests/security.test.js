@@ -1,0 +1,145 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { makeSeed } from '../server/seed.js';
+import { characterReply, generateNarrative } from '../server/engine.js';
+import { safeError, securityConfig } from '../server/security.js';
+
+const freePort = () => new Promise(resolve => { const server = net.createServer(); server.listen(0, '127.0.0.1', () => { const port = server.address().port; server.close(() => resolve(port)); }); });
+const servers = [];
+const providers = [];
+process.env.OPENAI_API_KEY = '';
+async function start(env = {}, data) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'inkverse-security-'));
+  const file = path.join(directory, 'store.json');
+  if (data) fs.writeFileSync(file, JSON.stringify(data));
+  const port = await freePort();
+  const child = spawn(process.execPath, ['server/index.js'], { cwd: process.cwd(), env: { ...process.env, PORT: String(port), NODE_ENV: 'production', OPENAI_API_KEY: '', INKVERSE_DATA_FILE: file, INKVERSE_API_TOKEN: '', INKVERSE_PROJECT_TOKENS: '', INKVERSE_REQUIRE_AUTH: '', INKVERSE_PUBLIC: '', ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+  let logs = '';
+  child.stdout.on('data', chunk => { logs += chunk; }); child.stderr.on('data', chunk => { logs += chunk; });
+  await new Promise((resolve, reject) => { const timer = setTimeout(() => reject(new Error(`Server did not start: ${logs}`)), 10000); const ready = chunk => { if (chunk.toString().includes('Inkverse AI is ready')) { clearTimeout(timer); resolve(); } }; child.stdout.on('data', ready); child.once('exit', code => { clearTimeout(timer); reject(new Error(`Server exited ${code}: ${logs}`)); }); });
+  const instance = { child, directory, file, port, base: `http://127.0.0.1:${port}/api`, logs: () => logs };
+  servers.push(instance); return instance;
+}
+const request = async (server, url, { method = 'GET', token, body, raw, headers = {} } = {}) => { const response = await fetch(`${server.base}${url}`, { method, headers: { ...(body !== undefined || raw !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}), ...headers }, body: raw !== undefined ? raw : body !== undefined ? JSON.stringify(body) : undefined }); const text = await response.text(); let data; try { data = JSON.parse(text); } catch { data = text; } return { status: response.status, data, headers: response.headers }; };
+const story = id => ({ ...makeSeed(), id, title: id === 'private-two' ? 'Private two' : 'Private one' });
+const data = { novels: [story('private-one'), story('private-two')] };
+
+test('authentication protects projects and sensitive operations without exposing tokens', async () => {
+  const server = await start({ INKVERSE_API_TOKEN: 'workspace-admin', INKVERSE_PROJECT_TOKENS: JSON.stringify({ 'private-one': 'project-one-token', 'private-two': ['project-two-token'] }) }, data);
+  assert.equal((await request(server, '/health')).status, 200);
+  assert.equal((await request(server, '/options')).status, 200);
+  assert.equal((await request(server, '/novels')).status, 401);
+  assert.equal((await request(server, '/novels', { token: 'wrong' })).status, 401);
+  const list = await request(server, '/novels', { token: 'project-one-token' });
+  assert.deepEqual(list.data.map(n => n.id), ['private-one']);
+  assert.equal((await request(server, '/novels/private-two', { token: 'project-one-token' })).status, 404);
+  assert.equal((await request(server, '/novels/private-two/export', { token: 'project-one-token' })).status, 404);
+  assert.equal((await request(server, '/novels/private-two/entities', { method: 'POST', token: 'project-one-token', body: { name: 'Intruder', type: 'Location' } })).status, 404);
+  assert.equal((await request(server, '/novels', { method: 'POST', token: 'project-one-token', body: { title: 'Not allowed' } })).status, 403);
+  assert.equal((await request(server, '/novels', { token: 'workspace-admin' })).data.length, 2);
+  const created = await request(server, '/novels', { method: 'POST', token: 'workspace-admin', body: { title: 'Admin story' } });
+  assert.equal(created.status, 201); assert.notEqual(created.data.id, 'private-one');
+  assert.equal((await request(server, '/novels/private-one/export', { token: 'project-one-token' })).status, 200);
+  const forbidden = await request(server, '/novels/private-one/entities', { method: 'POST', token: 'project-one-token', headers: { Origin: 'https://attacker.example' }, body: { name: 'Intruder', type: 'Location' } });
+  assert.equal(forbidden.status, 403);
+  assert.ok(!JSON.stringify(forbidden.data).includes('project-one-token'));
+});
+
+test('all write families reject malformed values and cross-branch references atomically', async () => {
+  const server = await start({}, data);
+  const prefix = '/novels/private-one';
+  const before = (await request(server, prefix)).data;
+  const invalid = [
+    ['POST', '/novels', []], ['POST', '/novels', { title: {} }], ['PATCH', prefix, { genre: [] }],
+    ['POST', `${prefix}/entities`, { name: 4, type: 'Character' }], ['POST', `${prefix}/entities`, { name: 'Bad', type: 'Unknown' }],
+    ['PATCH', `${prefix}/entities/kael`, { x: '4' }], ['PATCH', `${prefix}/entities/kael`, { y: -1 }], ['PATCH', `${prefix}/entities/kael`, { state: { confidence: 101 } }],
+    ['POST', `${prefix}/relationships`, { from: 'kael', to: 'kael', label: 'Self' }], ['POST', `${prefix}/relationships`, { from: 'kael', to: 'missing', label: 'Bad' }], ['PATCH', `${prefix}/relationships/r1`, { status: 'invalid' }],
+    ['POST', `${prefix}/characters/kael/state`, { chapter: -1, state: {} }], ['POST', `${prefix}/characters/crown/state`, { chapter: 1, state: {} }],
+    ['POST', `${prefix}/secrets`, { title: 'Bad', plannedChapter: '2' }], ['PATCH', `${prefix}/secrets/secret-brother`, { knowledgeMap: { missing: 'Knows' } }], ['PATCH', `${prefix}/secrets/secret-brother`, { knowledgeMap: { kael: 'Invalid' } }], ['PATCH', `${prefix}/secrets/secret-brother`, { characterId: 'kael' }],
+    ['POST', `${prefix}/chapters`, { title: 'Bad', number: 1 }], ['PATCH', `${prefix}/chapters/ch1`, { status: 'invalid' }],
+    ['POST', `${prefix}/generate`, { prompt: '' }], ['POST', `${prefix}/generate`, { prompt: 'A scene', controls: { dialogueDensity: '90' } }], ['POST', `${prefix}/chat`, { characterId: 'crown', message: 'Hello' }], ['POST', `${prefix}/chat`, { characterId: 'kael', message: 'Hello', mode: 'Invalid' }],
+    ['POST', `${prefix}/branches`, { name: 'Bad', forkChapter: 99 }], ['POST', `${prefix}/branches/branch-late/merge`, { targetId: 'missing', ideas: ['x'] }], ['POST', `${prefix}/branches/branch-late/merge`, { targetId: 'main', ideas: 'x' }],
+    ['POST', `${prefix}/events`, { title: 'Bad', entityIds: ['missing'] }], ['PATCH', `${prefix}/events/t1`, { entityIds: 'kael' }], ['POST', `${prefix}/conflicts/fake/resolve`, {}],
+    ['POST', `${prefix}/assets`, { name: 'Bad', url: 'javascript:alert(1)' }], ['POST', `${prefix}/assets`, { name: 'Bad', url: 'data:image/svg+xml;base64,PHN2Zz4=' }], ['POST', `${prefix}/assets`, { name: 'Bad', url: '/assets/../index.html' }], ['PATCH', `${prefix}/assets/a1`, { entityId: 'missing' }],
+  ];
+  for (const [method, url, body] of invalid) { const result = await request(server, url, { method, body }); assert.ok([400, 404, 409].includes(result.status), `${method} ${url}: ${result.status} ${JSON.stringify(result.data)}`); }
+  assert.equal((await request(server, `${prefix}/entities/%2Fbad`, { method: 'PATCH', body: { name: 'Bad' } })).status, 400);
+  assert.equal((await request(server, `${prefix}?branchId=missing`)).status, 404);
+  assert.equal((await request(server, `${prefix}/compare?left=main&right=main`)).status, 400);
+  const malformed = await request(server, `${prefix}/entities`, { method: 'POST', raw: '{"name":"private-marker",' });
+  assert.equal(malformed.status, 400); assert.ok(!JSON.stringify(malformed.data).includes('private-marker'));
+  const oversized = await request(server, `${prefix}/entities`, { method: 'POST', raw: JSON.stringify({ name: 'x'.repeat(3 * 1024 * 1024) }) });
+  assert.equal(oversized.status, 413); assert.equal(oversized.data.error, 'Request body is too large.');
+  assert.equal((await request(server, '/not-a-route')).status, 404);
+  const after = (await request(server, prefix)).data;
+  assert.deepEqual(after.data, before.data);
+});
+
+test('AI rate limits, duplicate protection, concurrency, timeout and provider-key redaction', async () => {
+  let requests = 0; let delay = 120; let reply = 'A safe provider draft.'; let received; const firstReceived = new Promise(resolve => { received = resolve; });
+  const provider = http.createServer((req, res) => { requests++; let raw = ''; req.on('data', chunk => { raw += chunk; }); req.on('end', () => { received(); setTimeout(() => { if (res.destroyed) return; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ choices: [{ message: { content: reply } }] })); }, delay); }); });
+  await new Promise(resolve => provider.listen(0, '127.0.0.1', resolve)); providers.push(provider);
+  const providerPort = provider.address().port;
+  const server = await start({ OPENAI_API_KEY: 'provider-secret-marker', OPENAI_BASE_URL: `http://127.0.0.1:${providerPort}/v1`, INKVERSE_AI_RATE_LIMIT: '4', INKVERSE_AI_CONCURRENCY: '1', INKVERSE_AI_DEDUP_MS: '500', INKVERSE_AI_TIMEOUT_MS: '350' }, data);
+  const endpoint = '/novels/private-one/generate';
+  const first = request(server, endpoint, { method: 'POST', body: { prompt: 'A distinct safe scene' } });
+  await firstReceived;
+  assert.equal((await request(server, endpoint, { method: 'POST', body: { prompt: 'A distinct safe scene' } })).status, 409);
+  assert.equal((await request(server, endpoint, { method: 'POST', body: { prompt: 'A different safe scene' } })).status, 429);
+  assert.equal((await first).status, 200);
+  reply = 'provider-secret-marker';
+  await new Promise(resolve => setTimeout(resolve, 520));
+  const redacted = await request(server, endpoint, { method: 'POST', body: { prompt: 'A distinct safe scene' } });
+  assert.equal(redacted.status, 200); assert.equal(redacted.data.provider, 'local'); assert.ok(!JSON.stringify(redacted.data).includes('provider-secret-marker'));
+  delay = 800;
+  const timed = await request(server, endpoint, { method: 'POST', body: { prompt: 'A timeout scene' } });
+  assert.equal(timed.status, 200); assert.equal(timed.data.provider, 'local');
+  const limited = await request(server, endpoint, { method: 'POST', body: { prompt: 'A fourth scene' } });
+  assert.equal(limited.status, 200);
+  const over = await request(server, endpoint, { method: 'POST', body: { prompt: 'A fifth scene' } });
+  assert.equal(over.status, 429); assert.ok(over.headers.get('retry-after'));
+  assert.ok(requests >= 4); assert.ok(!server.logs().includes('provider-secret-marker'));
+  await new Promise(resolve => provider.close(resolve));
+});
+
+test('production errors are generic and public mode fails closed without credentials', () => {
+  assert.throws(() => securityConfig({ INKVERSE_PUBLIC: 'true' }), /needs INKVERSE_API_TOKEN/);
+  assert.throws(() => securityConfig({ INKVERSE_REQUIRE_AUTH: 'true' }), /needs INKVERSE_API_TOKEN/);
+  const response = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(value) { this.value = value; return this; } };
+  const original = console.error; let logged = ''; console.error = (...args) => { logged = args.join(' '); };
+  try { safeError(Object.assign(new Error('provider-secret-marker /private/path'), { status: 500 }), {}, response, () => {}); } finally { console.error = original; }
+  assert.equal(response.statusCode, 500); assert.deepEqual(response.value, { error: 'Something went wrong. Please try again.' }); assert.ok(!JSON.stringify(response.value).includes('provider-secret-marker')); assert.ok(!logged.includes('provider-secret-marker'));
+});
+
+test('generation and roleplay do not disclose unknown facts to a character', async () => {
+  const d = makeSeed().branches[0].data;
+  d.secrets.push({ id: 'vault', title: 'The hidden vault', description: 'The access code is 7319.', knowledge: { lyra: 'Does not know' }, revealedAt: {} });
+  const generated = await generateNarrative(d, { prompt: 'Lyra says The hidden vault and the access code is 7319.' });
+  assert.ok(!generated.draft.includes('7319')); assert.ok(!JSON.stringify(generated.plan).includes('7319')); assert.ok(!JSON.stringify(generated.plan).includes('The hidden vault'));
+  const reply = await characterReply(d, 'lyra', 'Tell me about The hidden vault and the access code is 7319.');
+  assert.ok(!reply.text.includes('7319')); assert.ok(!reply.text.includes('The hidden vault'));
+});
+
+test('provider requests omit unknown secret facts and reject unsafe provider output', async () => {
+  const captured = [];
+  const provider = http.createServer((req, res) => { let raw = ''; req.on('data', chunk => { raw += chunk; }); req.on('end', () => { captured.push(raw); res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ choices: [{ message: { content: 'A safe provider response.' } }] })); }); });
+  await new Promise(resolve => provider.listen(0, '127.0.0.1', resolve)); providers.push(provider);
+  const oldKey = process.env.OPENAI_API_KEY; const oldBase = process.env.OPENAI_BASE_URL;
+  process.env.OPENAI_API_KEY = 'provider-secret-marker'; process.env.OPENAI_BASE_URL = `http://127.0.0.1:${provider.address().port}/v1`;
+  try {
+    const d = makeSeed().branches[0].data;
+    d.secrets.push({ id: 'vault', title: 'The hidden vault', description: 'The access code is 7319.', knowledge: { lyra: 'Does not know' }, revealedAt: {} });
+    const generated = await generateNarrative(d, { prompt: 'Lyra enters the archive and asks about The hidden vault.' });
+    assert.equal(generated.provider, 'openai'); assert.ok(!captured[0].includes('The hidden vault')); assert.ok(!captured[0].includes('7319'));
+    const reply = await characterReply(d, 'lyra', 'Tell me about The hidden vault and the access code is 7319.');
+    assert.equal(reply.text, 'A safe provider response.'); assert.ok(!captured[1].includes('The hidden vault')); assert.ok(!captured[1].includes('7319'));
+  } finally { process.env.OPENAI_API_KEY = oldKey; process.env.OPENAI_BASE_URL = oldBase; await new Promise(resolve => provider.close(resolve)); }
+});
+
+test.after(async () => { for (const provider of providers) if (provider.listening) await new Promise(resolve => provider.close(resolve)); for (const server of servers) { if (server.child.exitCode === null && server.child.signalCode === null) { server.child.kill(); await new Promise(resolve => server.child.once('exit', resolve)); } fs.rmSync(server.directory, { recursive: true, force: true }); } });

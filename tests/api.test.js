@@ -39,6 +39,46 @@ test('API keeps graph suggestions, knowledge, drafts, and branches connected', a
     assert.equal(result.data.data.secrets.find(s => s.id === 'secret-brother').knowledge.lyra, 'Knows');
     assert.ok(!result.data.conflicts.some(c => c.type === 'Knowledge'));
   });
+  await t.test('asset links, avatar cleanup, and destructive backups stay consistent', async () => {
+    const base = '/novels/last-ember';
+    const unlink = await request(`${base}/assets/a2`, 'PATCH', { entityId: '' });
+    assert.equal(unlink.status, 200); assert.equal(unlink.data.data.entities.find(e => e.id === 'kael').avatar, undefined); assert.equal(unlink.data.data.assets.find(a => a.id === 'a2').entityId, null);
+    const relink = await request(`${base}/assets/a2`, 'PATCH', { entityId: 'kael' });
+    assert.equal(relink.data.data.entities.find(e => e.id === 'kael').avatar, '/assets/kael.jpg');
+    const removed = await request(`${base}/assets/a2`, 'DELETE');
+    assert.equal(removed.status, 200); assert.equal(removed.data.data.entities.find(e => e.id === 'kael').avatar, undefined); assert.ok(!removed.data.data.assets.some(a => a.id === 'a2'));
+    assert.ok(fs.existsSync(path.join(directory, 'store.json.bak')));
+    const restored = await request(`${base}/assets`, 'POST', { name: 'Kael portrait restored', type: 'Character portrait', url: '/assets/kael.jpg', entityId: 'kael' });
+    assert.equal(restored.status, 201); assert.equal(restored.data.data.entities.find(e => e.id === 'kael').avatar, '/assets/kael.jpg');
+    const secret = await request(`${base}/secrets`, 'POST', { title: 'Temporary linked secret', entityId: 'crown' });
+    const secretId = secret.data.data.secrets.find(s => s.title === 'Temporary linked secret').id;
+    const deletedSecret = await request(`${base}/secrets/${secretId}`, 'DELETE');
+    assert.ok(deletedSecret.data.data.entities.some(e => e.id === 'crown'));
+  });
+  await t.test('entity deletion cleans relationships, events, assets, and secret knowledge', async () => {
+    const base = '/novels/last-ember';
+    const entity = await request(`${base}/entities`, 'POST', { name: 'Temporary character', type: 'Character' });
+    const id = entity.data.data.entities.find(e => e.name === 'Temporary character').id;
+    await request(`${base}/relationships`, 'POST', { from: id, to: 'kael', label: 'Temporary link' });
+    await request(`${base}/events`, 'POST', { title: 'Temporary event', entityIds: [id] });
+    await request(`${base}/assets`, 'POST', { name: 'Temporary portrait', url: '/assets/kael.jpg', entityId: id });
+    await request(`${base}/secrets/secret-brother`, 'PATCH', { characterId: id, knowledge: 'Knows', chapter: 2 });
+    const removed = await request(`${base}/entities/${id}`, 'DELETE');
+    assert.equal(removed.status, 200); assert.ok(!removed.data.data.relationships.some(r => r.from === id || r.to === id)); assert.ok(!removed.data.data.timeline.some(e => e.entityIds.includes(id))); assert.ok(!removed.data.data.assets.some(a => a.entityId === id)); assert.equal(removed.data.data.secrets.find(s => s.id === 'secret-brother').knowledge[id], undefined); assert.equal(removed.data.data.secrets.find(s => s.id === 'secret-brother').revealedAt[id], undefined);
+  });
+  await t.test('graph positions persist and reset restores defaults without changing branches', async () => {
+    const base = '/novels/last-ember';
+    const moved = await request(`${base}/entities/kael`, 'PATCH', { x: 120, y: 140, branchId: 'main' });
+    assert.equal(moved.status, 200); assert.equal(moved.data.data.entities.find(e => e.id === 'kael').x, 120);
+    const persisted = await request(`${base}?branchId=main`); assert.equal(persisted.data.data.entities.find(e => e.id === 'kael').y, 140);
+    const reset = await request(`${base}/graph/reset`, 'POST', { branchId: 'main' });
+    assert.equal(reset.status, 200); const kael = reset.data.data.entities.find(e => e.id === 'kael'); assert.equal(kael.x, 365); assert.equal(kael.y, 160);
+    assert.equal((await request(`${base}?branchId=branch-late`)).data.data.entities.find(e => e.id === 'kael').x, 365);
+    const branchOnly = await request(`${base}/entities`, 'POST', { branchId: 'branch-late', name: 'Late-only entity', type: 'Object' });
+    const branchOnlyId = branchOnly.data.data.entities.find(e => e.name === 'Late-only entity').id;
+    assert.equal((await request(`${base}/relationships`, 'POST', { branchId: 'main', from: 'kael', to: branchOnlyId, label: 'Invalid cross-branch' })).status, 404);
+    assert.ok(!(await request(`${base}?branchId=main`)).data.data.entities.some(e => e.id === branchOnlyId));
+  });
   await t.test('generation does not mutate chapters and roleplay is exploratory until canon', async () => {
     const before = (await request('/novels/last-ember')).data.data.chapters.length;
     const generated = await request('/novels/last-ember/generate', 'POST', { prompt: 'Kael and Lyra search the citadel.', style: 'Mystery' });
@@ -46,15 +86,23 @@ test('API keeps graph suggestions, knowledge, drafts, and branches connected', a
     assert.equal((await request('/novels/last-ember')).data.data.chapters.length, before);
     const chat = await request('/novels/last-ember/chat', 'POST', { characterId: 'kael', message: 'What do you want most?', mode: 'In Character' });
     assert.equal(chat.status, 200); assert.equal(chat.data.reply.canon, false);
+    assert.equal((await request(`/novels/last-ember/chat/${chat.data.reply.id}/notes`, 'POST', { characterId: 'lyra' })).status, 404);
     const saved = await request(`/novels/last-ember/chat/${chat.data.reply.id}/notes`, 'POST', { characterId: 'kael' });
     assert.equal(saved.data.data.entities.find(e => e.id === 'kael').notes.length, 1);
+    const savedAgain = await request(`/novels/last-ember/chat/${chat.data.reply.id}/notes`, 'POST', { characterId: 'kael' });
+    assert.equal(savedAgain.data.data.entities.find(e => e.id === 'kael').notes.length, 1);
     const canon = await request(`/novels/last-ember/chat/${chat.data.reply.id}/canon`, 'POST', { characterId: 'kael' });
     assert.ok(canon.data.data.memory.some(m => m.type === 'Canonical character note'));
+    const canonAgain = await request(`/novels/last-ember/chat/${chat.data.reply.id}/canon`, 'POST', { characterId: 'kael' });
+    assert.equal(canonAgain.data.data.memory.filter(m => m.type === 'Canonical character note').length, 1);
   });
   await t.test('branches isolate state, compare, merge, and preserve a promotion backup', async () => {
     const main = (await request('/novels/last-ember')).data;
     const created = await request('/novels/last-ember/branches', 'POST', { name: 'What if the friend was safe?', description: 'The friend was never in danger.', forkChapter: 2 });
     assert.equal(created.status, 201); const id = created.data.branchId;
+    assert.equal(created.data.data.chapters.length, 2); assert.equal(created.data.data.secrets.find(s => s.id === 'secret-crown').knowledge.kael, 'Does not know'); assert.equal(created.data.data.secrets.find(s => s.id === 'secret-crown').revealedAt.kael, undefined);
+    assert.equal((await request('/novels/last-ember?branchId=main')).data.data.secrets.find(s => s.id === 'secret-crown').knowledge.kael, 'Knows');
+    assert.equal((await request('/novels/last-ember/branches', 'POST', { name: 'What if the friend was safe?', forkChapter: 2 })).status, 409);
     const changed = await request('/novels/last-ember/characters/kael/state', 'POST', { branchId: id, chapter: 2, state: { confidence: 12 } });
     assert.equal(changed.data.data.entities.find(e => e.id === 'kael').state.confidence, 12);
     assert.equal((await request('/novels/last-ember?branchId=main')).data.data.entities.find(e => e.id === 'kael').state.confidence, main.data.entities.find(e => e.id === 'kael').state.confidence);
@@ -62,6 +110,11 @@ test('API keeps graph suggestions, knowledge, drafts, and branches connected', a
     assert.equal(comparison.data.right.branchId, id);
     const merged = await request(`/novels/last-ember/branches/${id}/merge`, 'POST', { targetId: 'main', ideas: ['A safer path reveals a deeper mystery.'] });
     assert.ok(merged.data.data.memory.some(m => m.text === 'A safer path reveals a deeper mystery.'));
+    const mergedAgain = await request(`/novels/last-ember/branches/${id}/merge`, 'POST', { targetId: 'main', ideas: ['A safer path reveals a deeper mystery.'] });
+    assert.equal(mergedAgain.data.data.memory.filter(m => m.text === 'A safer path reveals a deeper mystery.').length, 1);
+    const archived = await request(`/novels/last-ember/branches/${id}/archive`, 'POST', {}); assert.equal(archived.data.branches.find(b => b.id === id).status, 'archived');
+    const restored = await request(`/novels/last-ember/branches/${id}/archive`, 'POST', {}); assert.equal(restored.data.branches.find(b => b.id === id).status, 'active');
+    assert.equal((await request('/novels/last-ember/branches/main/archive', 'POST', {})).status, 400);
     const promoted = await request(`/novels/last-ember/branches/${id}/promote`, 'POST', {});
     assert.equal(promoted.data.mainBranchId, id); assert.equal(promoted.data.branches.find(b => b.id === 'main').status, 'archived');
   });
