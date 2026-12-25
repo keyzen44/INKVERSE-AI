@@ -157,9 +157,15 @@ export default function AssetLibraryPage() {
       draco.setDecoderConfig({ type: 'wasm' });
       loader.setDRACOLoader(draco);
     } catch { /* optional */ }
-    const url = URL.createObjectURL(blob);
     let gltf: any;
-    try { gltf = await loader.loadAsync(url); } finally { URL.revokeObjectURL(url); }
+    const blobHead = await blob.slice(0, 4096).text().catch(() => '');
+    if (/^v\s+-?[\d.]/m.test(blobHead) && /^f\s+[\d/]/m.test(blobHead)) {
+      const { OBJLoader } = await import('three/addons/loaders/OBJLoader.js');
+      gltf = { scene: new OBJLoader().parse(await blob.text()), animations: [] };
+    } else {
+      const url = URL.createObjectURL(blob);
+      try { gltf = await loader.loadAsync(url); } finally { URL.revokeObjectURL(url); }
+    }
     const model = gltf.scene || new THREE.Group();
     const box = new THREE.Box3().setFromObject(model);
     const size = new THREE.Vector3(); box.getSize(size);
@@ -219,7 +225,7 @@ export default function AssetLibraryPage() {
       <div className="studio3d-layout">
         <section className="card studio3d-main">
           <div className="studio3d-toolbar">
-            <input ref={fileRef} type="file" accept=".glb,.gltf,model/gltf-binary,model/gltf+json" className="hidden-file-input" aria-label="Upload 3D asset file"
+            <input ref={fileRef} type="file" accept=".glb,.gltf,.obj,model/gltf-binary,model/gltf+json,model/obj" className="hidden-file-input" aria-label="Upload 3D asset file"
               onChange={e => { const f = e.target.files?.[0]; if (f) void uploadModel(f); e.target.value = ''; }} />
             <Field label="Upload category"><select value={uploadCategory} onChange={e => setUploadCategory(e.target.value)} aria-label="Asset upload category">{UPLOAD_CATEGORIES.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}</select></Field>
             <Button icon={Upload} onClick={() => fileRef.current?.click()} disabled={Boolean(busy)}>Upload model</Button>
