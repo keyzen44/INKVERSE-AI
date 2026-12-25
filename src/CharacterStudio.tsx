@@ -436,6 +436,7 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
           if (faceParts) {
             faceParts.eyes?.forEach((eye: any, i: number) => { if (eye) eye.scale.y = faceParts.eyeBaseY?.[i] ?? eye.scale.y; });
             if (faceParts.mouth) faceParts.mouth.scale.set(1, 1, 1);
+            faceParts.eyelids?.forEach((lid: any) => { if (lid) lid.rotation.x = -0.15; });
           }
           if (motion !== 'none') {
             motionTimeRef.current += delta * animSpeedRef.current;
@@ -494,7 +495,7 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
             // Blinking overlays calm clips (eye base scale captured at build).
             if (faceParts?.eyes && ['idle', 'talk', 'think', 'look', 'sit'].includes(motion)) {
               const blinkScale = (t % 3.4) < 0.12 ? 0.12 : 1;
-              faceParts.eyes.forEach((eye: any, i: number) => { if (eye) eye.scale.y = (faceParts.eyeBaseY?.[i] ?? 1) * blinkScale; });
+              if (faceParts.eyelids) { faceParts.eyelids.forEach((lid: any) => { if (lid) lid.rotation.x = -0.15 + (1 - blinkScale) * 1.05; }); faceParts.eyes?.forEach((eye: any, i: number) => { if (eye) eye.scale.y = (faceParts.eyeBaseY?.[i] ?? 1) * (0.8 + 0.2 * blinkScale); }); } else { faceParts.eyes.forEach((eye: any, i: number) => { if (eye) eye.scale.y = (faceParts.eyeBaseY?.[i] ?? 1) * blinkScale; }); }
             }
           }
         }
