@@ -199,10 +199,18 @@ test('rooms: roles gate suggestions, accept applies to the chapter, outsiders ge
   // Non-member cannot see the room at all.
   assert.equal((await request(server, `/rooms/${roomId}`, { cookie: dave })).status, 404);
 
-  const inviteBob = await request(server, `/rooms/${roomId}/members`, { method: 'POST', cookie: alice, body: { email: 'bob-room@example.com', role: 'editor' } });
+  const inviteBob = await request(server, `/rooms/${roomId}/invites`, { method: 'POST', cookie: alice, body: { email: 'bob-room@example.com', role: 'editor' } });
   assert.equal(inviteBob.status, 201, JSON.stringify(inviteBob.data));
-  const inviteCarol = await request(server, `/rooms/${roomId}/members`, { method: 'POST', cookie: alice, body: { email: 'carol-room@example.com', role: 'viewer' } });
+  assert.ok(inviteBob.data.token, 'invite returns a one-time token');
+  // Not a member until the token is accepted by the invited account.
+  assert.equal((await request(server, `/rooms/${roomId}`, { cookie: bob })).status, 404);
+  const acceptBob = await request(server, `/rooms/${roomId}/invites/accept`, { method: 'POST', cookie: bob, body: { token: inviteBob.data.token } });
+  assert.equal(acceptBob.status, 200, JSON.stringify(acceptBob.data));
+  assert.equal(acceptBob.data.member.role, 'editor');
+  const inviteCarol = await request(server, `/rooms/${roomId}/invites`, { method: 'POST', cookie: alice, body: { email: 'carol-room@example.com', role: 'viewer' } });
   assert.equal(inviteCarol.status, 201);
+  const acceptCarol = await request(server, `/rooms/${roomId}/invites/accept`, { method: 'POST', cookie: carol, body: { token: inviteCarol.data.token } });
+  assert.equal(acceptCarol.status, 200, JSON.stringify(acceptCarol.data));
 
   // Presence heartbeat.
   const presence = await request(server, `/rooms/${roomId}/presence`, { method: 'POST', cookie: bob, body: { chapterId: chapter.id, cursorStart: 12 } });

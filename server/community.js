@@ -115,6 +115,50 @@ export function attachCommunity(app, store) {
     res.json({ collection: publicCollection(collection) });
   }));
 
+  // ---- creator dashboard (own stories: audience, ratings, chapter reach) ----
+  app.get('/api/community/creator-dashboard', route((req, res) => {
+    const userId = requireIdentity(req);
+    const myNovels = (store.data.novels || []).filter(n => n.ownerId === userId);
+    const community = store.data.community || [];
+    const followersOfMe = new Set(community.filter(c => c.type === 'follow' && c.authorId === userId).map(c => c.userId));
+    let ratingsReceived = 0, reviewsReceived = 0, readersTotal = 0;
+    const novels = myNovels.map(novel => {
+      const ratings = community.filter(c => c.novelId === novel.id && c.type === 'rating' && !c.hidden && Number.isInteger(c.rating));
+      const reviews = community.filter(c => c.novelId === novel.id && c.type === 'review' && !c.hidden).length;
+      const likes = community.filter(c => c.novelId === novel.id && c.type === 'like').length;
+      const followers = new Set(community.filter(c => c.type === 'follow' && c.authorId === userId && c.novelId === novel.id).map(c => c.userId)).size;
+      const reading = (store.data.reading || []).filter(r => r.novelId === novel.id);
+      ratingsReceived += ratings.length;
+      reviewsReceived += reviews;
+      readersTotal += reading.length;
+      const chapterReach = {};
+      for (const record of reading) if (record.chapterId) chapterReach[record.chapterId] = (chapterReach[record.chapterId] || 0) + 1;
+      const chaptersPerformance = isPublicNovel(novel)
+        ? publicChapters(novel).map(c => ({ id: c.id, number: c.number, title: c.title, readersReached: chapterReach[c.id] || 0 }))
+        : [];
+      return {
+        id: novel.id, title: novel.title,
+        visibility: novel.publication?.visibility || 'private',
+        publicChapters: isPublicNovel(novel) ? publicChapters(novel).length : 0,
+        likes, followers,
+        ratings: { average: ratings.length ? Math.round((ratings.reduce((sum, r) => sum + r.rating, 0) / ratings.length) * 100) / 100 : null, count: ratings.length },
+        reviews, readers: reading.length,
+        chaptersPerformance,
+        updated: novel.updated || null,
+      };
+    }).sort((a, b) => (b.likes + b.readers) - (a.likes + a.readers));
+    res.json({
+      totals: {
+        stories: novels.length,
+        publishedStories: novels.filter(n => n.visibility === 'public').length,
+        followers: followersOfMe.size,
+        ratingsReceived, reviewsReceived, readersTotal,
+      },
+      novels,
+      note: 'Chapter reach counts reading-library records whose current chapter is that chapter — an honest proxy from stored progress, not page-view analytics.',
+    });
+  }));
+
   // ---- following feed ----
   app.get('/api/community/feed', route((req, res) => {
     const userId = requireIdentity(req);

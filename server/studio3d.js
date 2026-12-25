@@ -231,6 +231,41 @@ export function attachStudio3d(app, store) {
   app.post('/api/novels/:id/worlds3d/:worldId/objects/:objectId/connect', connectObject(true));
   app.post('/api/novels/:id/worlds3d/:worldId/objects/:objectId/disconnect', connectObject(false));
 
+  // Whole-layout replacement: backs World Builder undo/redo and 2D-plan drags.
+  // Object IDs from the client are preserved (snapshots round-trip); connections
+  // are rebuilt against the new set, dropping dangling or self references.
+  app.put('/api/novels/:id/worlds3d/:worldId/layout', route((req, res) => {
+    const { novel, branch } = branchOf(store, req);
+    const world = findWorld(novel, req.params.worldId);
+    const rawList = req.body.objects || [];
+    const seen = new Set();
+    const objects = rawList.map(raw => {
+      const object = {
+        id: raw.id || uid('wobj'), kind: raw.kind, name: raw.name, description: raw.description || '',
+        entityId: raw.entityId || null, chapterId: raw.chapterId || null,
+        x: num(raw.x, 0), z: num(raw.z, 0), rotY: num(raw.rotY, 0), scale: num(raw.scale, 1),
+        color: raw.color || null, connections: [],
+      };
+      if (seen.has(object.id)) throw fail(400, 'Duplicate world object IDs are not allowed.');
+      seen.add(object.id);
+      assertObjectLinks(branch, object);
+      return object;
+    });
+    const byId = new Map(objects.map(o => [o.id, o]));
+    const wantedById = new Map();
+    for (const raw of rawList) if (raw.id) wantedById.set(raw.id, raw.connections || []);
+    for (const object of objects) {
+      const wanted = wantedById.get(object.id) || [];
+      object.connections = [...new Set(wanted.filter(id => byId.has(id) && id !== object.id))];
+    }
+    world.objects = objects;
+    world.settings ||= {};
+    for (const key of ['sky', 'fog', 'grid', 'mountainCount', 'forestCount', 'waterLevel']) if (req.body[key] !== undefined) world.settings[key] = req.body[key];
+    world.updatedAt = nowIso();
+    touch(store, novel);
+    res.json({ world });
+  }));
+
   app.post('/api/novels/:id/worlds3d/:worldId/states', route((req, res) => {
     const { novel } = branchOf(store, req);
     const world = findWorld(novel, req.params.worldId);

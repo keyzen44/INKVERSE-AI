@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, Lock, Mountain, Plus, RotateCcw, Save, Trash2, Unlock } from 'lucide-react';
+import { Box, Camera, Lock, Map as MapIcon, Mountain, Plus, Redo2, RotateCcw, Save, Trash2, Undo2, Unlock } from 'lucide-react';
 import { api } from './api';
 import { useApp } from './context';
 import { Badge, Button, Field, PageHeading } from './ui';
@@ -24,6 +24,7 @@ const SKIES: Record<string, { bg: string; ground: string; label: string }> = {
   dawn: { bg: '#b98a6d', ground: '#5a5148', label: 'Dawn' },
 };
 const KINDS = ['location', 'building', 'mountain', 'forest', 'river', 'ocean', 'landmark', 'custom'];
+const snapshotOfWorld = (w: any) => (w ? JSON.parse(JSON.stringify({ objects: w.objects || [], settings: w.settings || {} })) : null);
 
 function seeded(seedText: string) {
   let h = 2166136261;
@@ -46,6 +47,10 @@ export default function WorldBuilderPage() {
   const [newName, setNewName] = useState('');
   const [stateName, setStateName] = useState('');
   const [busy, setBusy] = useState('');
+  const [viewMode, setViewMode] = useState<'3d' | 'plan'>('3d');
+  const [past, setPast] = useState<any[]>([]);
+  const [future, setFuture] = useState<any[]>([]);
+  const [planDrag, setPlanDrag] = useState<{ id: string; x: number; z: number } | null>(null);
 
   const mountRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<any>(null);
@@ -55,7 +60,9 @@ export default function WorldBuilderPage() {
   selectedRef.current = selectedId;
   const dragEnabledRef = useRef(true);
   dragEnabledRef.current = dragEnabled;
-  const draggingRef = useRef<{ id: string; moved: boolean } | null>(null);
+  const draggingRef = useRef<{ id: string; moved: boolean; snapshot?: any } | null>(null);
+  const pushHistoryRef = useRef<(snap?: any) => void>(() => undefined);
+  const loadedWorldIdRef = useRef<string | null>(null);
 
   const branchQuery = `?branchId=${story.branchId}`;
   const branchBody = { branchId: story.branchId };
@@ -74,6 +81,7 @@ export default function WorldBuilderPage() {
     setSettingsDraft(loaded.settings || { sky: 'dusk', fog: true, grid: true, mountainCount: 10, forestCount: 24, waterLevel: 30 });
     setSelectedId(null);
     setObjectDraft(null);
+    if (loadedWorldIdRef.current !== loaded.id) { loadedWorldIdRef.current = loaded.id; setPast([]); setFuture([]); }
   }, [story.id, story.branchId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { void loadWorlds().then(list => { if (list[0]) void loadWorld(list[0].id); }).catch(() => undefined); }, [loadWorlds, loadWorld]);
@@ -190,7 +198,9 @@ export default function WorldBuilderPage() {
           }
         });
       };
-      sceneRef.current = { THREE, scene, camera, renderer, controls, envGroup, objectGroup, applySelection, sun };
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const renderOnce = () => { controls.update(); renderer.render(scene, camera); };
+      sceneRef.current = { THREE, scene, camera, renderer, controls, envGroup, objectGroup, applySelection, sun, renderOnce };
 
       const raycaster = new THREE.Raycaster();
       const pointer = new THREE.Vector2();
@@ -213,7 +223,7 @@ export default function WorldBuilderPage() {
         const id = pickObject(event);
         if (id) {
           setSelectedId(id);
-          if (dragEnabledRef.current) { draggingRef.current = { id, moved: false }; controls.enabled = false; }
+          if (dragEnabledRef.current) { draggingRef.current = { id, moved: false, snapshot: snapshotOfWorld(worldRef.current) }; controls.enabled = false; }
         }
       };
       const onPointerMove = (event: PointerEvent) => {
@@ -236,6 +246,7 @@ export default function WorldBuilderPage() {
         draggingRef.current = null;
         controls.enabled = true;
         if (drag?.moved) {
+          pushHistoryRef.current(drag.snapshot);
           const targetMesh = objectGroup.children.find((c: any) => { let found = false; c.traverse((n: any) => { if (n.userData.objectId === drag.id) found = true; }); return found; });
           const current = worldRef.current;
           if (targetMesh && current) {
@@ -256,16 +267,25 @@ export default function WorldBuilderPage() {
       renderer.domElement.addEventListener('pointerup', onPointerUp);
 
       const resize = () => {
+        if (!mount.clientWidth || !mount.clientHeight) return;
         renderer.setSize(mount.clientWidth, mount.clientHeight);
         camera.aspect = mount.clientWidth / mount.clientHeight;
         camera.updateProjectionMatrix();
+        if (reducedMotion) renderOnce();
       };
       const observer = new ResizeObserver(resize);
       observer.observe(mount);
 
       let raf = 0;
-      const loop = () => { raf = requestAnimationFrame(loop); controls.update(); renderer.render(scene, camera); };
-      loop();
+      if (reducedMotion) {
+        // prefers-reduced-motion: no continuous loop — redraw on interaction, resize or layout sync.
+        controls.enableDamping = false;
+        renderOnce();
+        controls.addEventListener('change', renderOnce);
+      } else {
+        const loop = () => { raf = requestAnimationFrame(loop); controls.update(); renderer.render(scene, camera); };
+        loop();
+      }
       if (worldRef.current) syncScene(THREE, scene, worldRef.current);
       cleanup = () => {
         cancelAnimationFrame(raf);
@@ -288,7 +308,7 @@ export default function WorldBuilderPage() {
 
   useEffect(() => {
     const refs = sceneRef.current;
-    if (refs && world && !draggingRef.current) syncScene(refs.THREE, refs.scene, world);
+    if (refs && world && !draggingRef.current) { syncScene(refs.THREE, refs.scene, world); refs.renderOnce?.(); }
   }, [world, syncScene]);
 
   useEffect(() => {
@@ -314,6 +334,94 @@ export default function WorldBuilderPage() {
     setBusy('');
   };
 
+  const pushHistory = (snap?: any) => {
+    const base = snap || snapshotOfWorld(worldRef.current);
+    if (!base) return;
+    setPast(stack => [...stack.slice(-49), base]);
+    setFuture([]);
+  };
+  pushHistoryRef.current = pushHistory;
+
+  const applyLayout = async (snap: any) => {
+    if (!world) return;
+    const result: any = await api(`/novels/${story.id}/worlds3d/${world.id}/layout`, {
+      method: 'PUT',
+      body: JSON.stringify({ ...branchBody, objects: snap.objects || [], ...(snap.settings || {}) }),
+    });
+    if (result.world) {
+      const next: World = result.world;
+      setWorld(next);
+      setSettingsDraft(next.settings);
+      setSelectedId(current => (current && !(next.objects || []).some(o => o.id === current) ? null : current));
+    }
+  };
+
+  const undo = () => act(async () => {
+    if (!world || !past.length) return;
+    const target = past[past.length - 1];
+    setPast(stack => stack.slice(0, -1));
+    setFuture(stack => [...stack.slice(-49), snapshotOfWorld(world)]);
+    await applyLayout(target);
+    toast('Undone — layout restored to the previous step.');
+  });
+
+  const redo = () => act(async () => {
+    if (!world || !future.length) return;
+    const target = future[future.length - 1];
+    setFuture(stack => stack.slice(0, -1));
+    setPast(stack => [...stack.slice(-49), snapshotOfWorld(world)]);
+    await applyLayout(target);
+    toast('Redone.');
+  });
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+      if (!(event.ctrlKey || event.metaKey)) return;
+      const key = event.key.toLowerCase();
+      if (key === 'z' && !event.shiftKey) { event.preventDefault(); void undo(); }
+      else if (key === 'y' || (key === 'z' && event.shiftKey)) { event.preventDefault(); void redo(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  const planPos = (obj: WorldObject) => (planDrag && planDrag.id === obj.id ? { x: planDrag.x, z: planDrag.z } : { x: obj.x, z: obj.z });
+  const toPlan = (clientX: number, clientY: number, svg: SVGSVGElement) => {
+    const rect = svg.getBoundingClientRect();
+    const clamp = (v: number) => Math.max(-40, Math.min(40, v));
+    const round = (v: number) => Math.round(v * 10) / 10;
+    return {
+      x: round(clamp(-44 + ((clientX - rect.left) / Math.max(1, rect.width)) * 88)),
+      z: round(clamp(-44 + ((clientY - rect.top) / Math.max(1, rect.height)) * 88)),
+    };
+  };
+  const planDown = (obj: WorldObject) => (event: any) => {
+    setSelectedId(obj.id);
+    if (!dragEnabled) return;
+    try { event.currentTarget.ownerSVGElement?.setPointerCapture?.(event.pointerId); } catch { /* svg handlers still track the drag */ }
+    draggingRef.current = { id: obj.id, moved: false, snapshot: snapshotOfWorld(worldRef.current) };
+    setPlanDrag({ id: obj.id, x: obj.x, z: obj.z });
+  };
+  const planMove = (event: any) => {
+    if (!planDrag || !draggingRef.current) return;
+    const pos = toPlan(event.clientX, event.clientY, event.currentTarget as SVGSVGElement);
+    if (pos.x !== planDrag.x || pos.z !== planDrag.z) { draggingRef.current.moved = true; setPlanDrag({ ...planDrag, ...pos }); }
+  };
+  const planUp = () => act(async () => {
+    const drag = planDrag;
+    const snap = draggingRef.current?.snapshot;
+    const moved = Boolean(draggingRef.current?.moved);
+    draggingRef.current = null;
+    setPlanDrag(null);
+    if (!drag || !moved || !world) return;
+    if (snap) pushHistory(snap);
+    const result: any = await api(`/novels/${story.id}/worlds3d/${world.id}/objects/${drag.id}`, { method: 'PATCH', body: JSON.stringify({ ...branchBody, x: drag.x, z: drag.z }) });
+    if (result.world) setWorld(result.world);
+    toast('Object moved on the plan.');
+  });
+
   const createWorld = () => act(async () => {
     if (!newWorldName.trim()) return;
     const result: any = await api(`/novels/${story.id}/worlds3d`, { method: 'POST', body: JSON.stringify({ ...branchBody, name: newWorldName.trim() }) });
@@ -325,6 +433,7 @@ export default function WorldBuilderPage() {
 
   const saveSettings = () => act(async () => {
     if (!world || !settingsDraft) return;
+    pushHistory();
     const result: any = await api(`/novels/${story.id}/worlds3d/${world.id}`, { method: 'PATCH', body: JSON.stringify({ ...branchBody, ...settingsDraft }) });
     if (result.world) setWorld(result.world);
     toast('World settings saved.');
@@ -332,6 +441,7 @@ export default function WorldBuilderPage() {
 
   const addObject = () => act(async () => {
     if (!world || !newName.trim()) return;
+    pushHistory();
     const result: any = await api(`/novels/${story.id}/worlds3d/${world.id}/objects`, {
       method: 'POST',
       body: JSON.stringify({ ...branchBody, kind: newKind, name: newName.trim(), x: Math.round((Math.random() * 8 - 4) * 10) / 10, z: Math.round((Math.random() * 8 - 4) * 10) / 10 }),
@@ -344,6 +454,7 @@ export default function WorldBuilderPage() {
 
   const saveObject = () => act(async () => {
     if (!world || !objectDraft) return;
+    pushHistory();
     const { id, connections, ...fields } = objectDraft;
     void id; void connections;
     const payload: any = { ...branchBody, ...fields, entityId: fields.entityId || null, chapterId: fields.chapterId || null, color: fields.color || null };
@@ -355,6 +466,7 @@ export default function WorldBuilderPage() {
   const deleteObject = () => act(async () => {
     if (!world || !selected) return;
     if (!confirm(`Delete “${selected.name}” from this world?`)) return;
+    pushHistory();
     await api(`/novels/${story.id}/worlds3d/${world.id}/objects/${selected.id}`, { method: 'DELETE', body: JSON.stringify(branchBody) });
     setSelectedId(null);
     await loadWorld(world.id);
@@ -363,6 +475,7 @@ export default function WorldBuilderPage() {
 
   const connect = (targetId: string, disconnect = false) => act(async () => {
     if (!world || !selected || !targetId) return;
+    pushHistory();
     const result: any = await api(`/novels/${story.id}/worlds3d/${world.id}/objects/${selected.id}/${disconnect ? 'disconnect' : 'connect'}`, { method: 'POST', body: JSON.stringify({ ...branchBody, targetObjectId: targetId }) });
     if (result.world) setWorld(result.world); else await loadWorld(world.id);
     setConnectTarget('');
@@ -380,6 +493,7 @@ export default function WorldBuilderPage() {
   const restoreState = (state: SavedState) => act(async () => {
     if (!world) return;
     if (!confirm(`Restore “${state.name}”? A safety snapshot of the current layout is saved first.`)) return;
+    pushHistory();
     const result: any = await api(`/novels/${story.id}/worlds3d/${world.id}/states/${state.id}/restore`, { method: 'POST', body: JSON.stringify(branchBody) });
     if (result.world) setWorld(result.world);
     if (result.states) setStates(result.states);
@@ -399,22 +513,60 @@ export default function WorldBuilderPage() {
 
   return (
     <>
-      <PageHeading eyebrow="PHASE 2 · 3D WORLD BUILDING" title="3D world builder" description="Block out geography, place story objects, link them to chapters and characters, and keep named layouts you can restore. Drag objects on the ground plane; use the list below for precise keyboard access." />
+      <PageHeading eyebrow="PHASE 2 · 3D WORLD BUILDING" title="3D world builder" description="Block out geography, place story objects, link them to chapters and characters, and keep named layouts you can restore. Drag objects on the ground plane in 3D or in the top-down 2D plan; undo/redo covers every edit this session, and the object list below stays the precise keyboard path." />
       <div className="studio3d-layout">
         <section className="card studio3d-main">
           <div className="studio3d-toolbar">
             <div className="chip-row" role="group" aria-label="Camera presets">
-              <Button icon={Camera} onClick={() => cameraPreset('overview')}>Overview</Button>
-              <Button icon={Camera} onClick={() => cameraPreset('top')}>Top-down</Button>
-              <Button icon={Camera} onClick={() => cameraPreset('ground')}>Ground level</Button>
+              {viewMode === '3d' && <>
+                <Button icon={Camera} onClick={() => cameraPreset('overview')}>Overview</Button>
+                <Button icon={Camera} onClick={() => cameraPreset('top')}>Top-down</Button>
+                <Button icon={Camera} onClick={() => cameraPreset('ground')}>Ground level</Button>
+              </>}
             </div>
-            <Button
-              icon={dragEnabled ? Unlock : Lock}
-              onClick={() => setDragEnabled(v => !v)}
-              aria-pressed={dragEnabled}
-            >{dragEnabled ? 'Movement unlocked' : 'Movement locked'}</Button>
+            <div className="chip-row" role="group" aria-label="View mode and history">
+              <Button icon={Box} onClick={() => setViewMode('3d')} aria-pressed={viewMode === '3d'}>3D view</Button>
+              <Button icon={MapIcon} onClick={() => setViewMode('plan')} aria-pressed={viewMode === 'plan'}>2D plan</Button>
+              <Button icon={Undo2} onClick={() => void undo()} disabled={!past.length || Boolean(busy)} aria-label="Undo last edit">Undo</Button>
+              <Button icon={Redo2} onClick={() => void redo()} disabled={!future.length || Boolean(busy)} aria-label="Redo last undone edit">Redo</Button>
+              <Button
+                icon={dragEnabled ? Unlock : Lock}
+                onClick={() => setDragEnabled(v => !v)}
+                aria-pressed={dragEnabled}
+              >{dragEnabled ? 'Movement unlocked' : 'Movement locked'}</Button>
+            </div>
           </div>
-          <div ref={mountRef} className="scene-viewport" role="img" aria-label="Interactive 3D world viewport. Drag to orbit, scroll to zoom, drag objects to move them." />
+          <div ref={mountRef} className="scene-viewport" style={viewMode === 'plan' ? { display: 'none' } : undefined} role="img" aria-label="Interactive 3D world viewport. Drag to orbit, scroll to zoom, drag objects to move them." />
+          {viewMode === 'plan' && world && (
+            <div className="world-plan-wrap">
+              <svg className="world-plan" viewBox="-44 -44 88 88" role="group" aria-label="Top-down 2D plan of this world. Click an object to select it; drag to move it." onPointerMove={planMove} onPointerUp={planUp}>
+                <circle cx="0" cy="0" r="40" className="world-plan-ground" />
+                <line x1="-40" y1="0" x2="40" y2="0" className="world-plan-axis" />
+                <line x1="0" y1="-40" x2="0" y2="40" className="world-plan-axis" />
+                {(world.objects || []).flatMap(obj => (obj.connections || []).map(targetId => {
+                  const target = (world.objects || []).find(o => o.id === targetId);
+                  if (!target) return null;
+                  const a = planPos(obj); const b = planPos(target);
+                  return <line key={`${obj.id}-${targetId}`} x1={a.x} y1={a.z} x2={b.x} y2={b.z} className="world-plan-link" />;
+                }))}
+                {(world.objects || []).map(obj => {
+                  const pos = planPos(obj);
+                  return (
+                    <g key={obj.id} className={`world-plan-object ${obj.id === selectedId ? 'world-plan-object-selected' : ''}`}
+                      transform={`translate(${pos.x} ${pos.z})`} tabIndex={0} role="button"
+                      aria-label={`${obj.name}, ${obj.kind}${obj.id === selectedId ? ', selected' : ''}`}
+                      onPointerDown={planDown(obj)}
+                      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelectedId(obj.id); } }}>
+                      <circle r="2.6" style={{ fill: obj.color || shade('#60dfbd', 0) }} />
+                      <text className="world-plan-letter" y="1.1">{(obj.kind[0] || '?').toUpperCase()}</text>
+                      <text className="world-plan-label" y="5.6">{obj.name}</text>
+                    </g>
+                  );
+                })}
+              </svg>
+              <p className="muted small">Top-down 2D plan — north is up, matching the 3D ground plane. {dragEnabled ? 'Drag an object to move it; releasing saves the new position.' : 'Movement is locked — unlock it above to drag objects.'} Dashed lines are connected paths. The same layout drives both views.</p>
+            </div>
+          )}
           {world ? (
             <>
               <h3 className="studio3d-subtitle"><Mountain size={16} /> Objects in {world.name}</h3>
