@@ -27,6 +27,21 @@ const SKIES: Record<string, { bg: string; ground: string; label: string }> = {
 const KINDS = ['location', 'building', 'mountain', 'forest', 'river', 'ocean', 'landmark', 'custom'];
 const snapshotOfWorld = (w: any) => (w ? JSON.parse(JSON.stringify({ objects: w.objects || [], settings: w.settings || {} })) : null);
 
+/** Dispose GPU resources before replacing generated scene graphs. Group.clear() only detaches nodes; it does not release geometries, materials or textures. */
+function disposeObjectTree(root: any) {
+  root.traverse((node: any) => {
+    node.geometry?.dispose?.();
+    const materials = Array.isArray(node.material) ? node.material : node.material ? [node.material] : [];
+    for (const material of materials) {
+      for (const value of Object.values(material)) {
+        if ((value as any)?.isTexture) (value as any).dispose?.();
+      }
+      material.dispose?.();
+    }
+  });
+  root.clear();
+}
+
 function seeded(seedText: string) {
   let h = 2166136261;
   for (let i = 0; i < seedText.length; i++) { h ^= seedText.charCodeAt(i); h = Math.imul(h, 16777619); }
@@ -102,9 +117,10 @@ export default function WorldBuilderPage() {
     scene.fog = settings.fog ? new THREE.Fog(sky.bg, 26, 78) : null;
 
     // Environment group
-    refs.envGroup.clear();
+    disposeObjectTree(refs.envGroup);
     const ground = new THREE.Mesh(new THREE.CircleGeometry(36, 48), new THREE.MeshStandardMaterial({ color: sky.ground, roughness: 1 }));
     ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = profileBudget().shadows;
     refs.envGroup.add(ground);
     const grid = new THREE.GridHelper(72, 36, 0x9fb4c8, 0x5a6b7d);
     (grid.material as any).transparent = true; (grid.material as any).opacity = 0.35;
@@ -126,6 +142,7 @@ export default function WorldBuilderPage() {
       const m = buildKindMesh(THREE, 'mountain', null, 1.6 + rand() * 2.4);
       m.position.set(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
       m.rotation.y = rand() * Math.PI;
+      m.traverse((child: any) => { if (child.isMesh) { child.castShadow = profileBudget().shadows; child.receiveShadow = profileBudget().shadows; } });
       refs.envGroup.add(m);
     }
     for (let i = 0; i < (settings.forestCount || 0); i++) {
@@ -133,17 +150,18 @@ export default function WorldBuilderPage() {
       const radius = 5 + rand() * 27;
       const t = buildKindMesh(THREE, 'forest', null, 0.8 + rand() * 0.9);
       t.position.set(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
+      t.traverse((child: any) => { if (child.isMesh) { child.castShadow = profileBudget().shadows; child.receiveShadow = profileBudget().shadows; } });
       refs.envGroup.add(t);
     }
 
     // Objects + connection paths
-    refs.objectGroup.clear();
+    disposeObjectTree(refs.objectGroup);
     const byId = new Map((current.objects || []).map(o => [o.id, o]));
     for (const obj of current.objects || []) {
       const mesh = buildKindMesh(THREE, obj.kind, obj.color, obj.scale || 1);
       mesh.position.set(obj.x, 0, obj.z);
       mesh.rotation.y = ((obj.rotY || 0) * Math.PI) / 180;
-      mesh.traverse((child: any) => { child.userData.objectId = obj.id; });
+      mesh.traverse((child: any) => { child.userData.objectId = obj.id; if (child.isMesh) { child.castShadow = profileBudget().shadows; child.receiveShadow = profileBudget().shadows; } });
       const label = makeLabel(THREE, obj.name);
       label.position.y = 2.6 * (obj.scale || 1);
       label.traverse((child: any) => { child.userData.objectId = obj.id; });
@@ -176,8 +194,18 @@ export default function WorldBuilderPage() {
       const { OrbitControls } = await import('three/addons/controls/OrbitControls.js');
       if (disposed || !mountRef.current) return;
       const mount = mountRef.current;
-      const renderer = new THREE.WebGLRenderer({ antialias: true });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, profileBudget().pixelRatioCap));
+      const budget = profileBudget();
+      const renderer = new THREE.WebGLRenderer({ antialias: budget.pixelRatioCap > 1 });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, budget.pixelRatioCap));
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.05;
+      renderer.shadowMap.enabled = budget.shadows;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.domElement.setAttribute('role', 'img');
+      renderer.domElement.setAttribute('aria-label', 'Interactive 3D world viewport. Drag objects to reposition; use the mouse or touch to orbit and zoom.');
+      renderer.domElement.tabIndex = 0;
+      renderer.domElement.style.touchAction = 'none';
       renderer.setSize(mount.clientWidth, mount.clientHeight);
       mount.appendChild(renderer.domElement);
       const unwatchContext = watchContextLoss(renderer.domElement, mount, () => sceneRef.current?.renderOnce?.());
@@ -191,6 +219,15 @@ export default function WorldBuilderPage() {
       scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x3a4a3f, 1.05));
       const sun = new THREE.DirectionalLight(0xffffff, 1.6);
       sun.position.set(18, 26, 12);
+      sun.castShadow = budget.shadows;
+      if (budget.shadows) {
+        sun.shadow.mapSize.set(budget.pixelRatioCap > 1.5 ? 2048 : 1024, budget.pixelRatioCap > 1.5 ? 2048 : 1024);
+        sun.shadow.camera.left = -48; sun.shadow.camera.right = 48;
+        sun.shadow.camera.top = 48; sun.shadow.camera.bottom = -48;
+        sun.shadow.camera.near = 1; sun.shadow.camera.far = 100;
+        sun.shadow.bias = -0.00015;
+        sun.shadow.normalBias = 0.025;
+      }
       scene.add(sun);
       const envGroup = new THREE.Group();
       const objectGroup = new THREE.Group();
@@ -232,7 +269,11 @@ export default function WorldBuilderPage() {
         const id = pickObject(event);
         if (id) {
           setSelectedId(id);
-          if (dragEnabledRef.current) { draggingRef.current = { id, moved: false, snapshot: snapshotOfWorld(worldRef.current) }; controls.enabled = false; }
+          if (dragEnabledRef.current && event.button === 0) {
+            draggingRef.current = { id, moved: false, snapshot: snapshotOfWorld(worldRef.current) };
+            controls.enabled = false;
+            try { renderer.domElement.setPointerCapture(event.pointerId); } catch { /* capture is optional on older browsers */ }
+          }
         }
       };
       const onPointerMove = (event: PointerEvent) => {
@@ -274,7 +315,15 @@ export default function WorldBuilderPage() {
       };
       renderer.domElement.addEventListener('pointerdown', onPointerDown);
       renderer.domElement.addEventListener('pointermove', onPointerMove);
+      const onPointerCancel = () => {
+        if (!draggingRef.current) return;
+        draggingRef.current = null;
+        controls.enabled = true;
+        const current = worldRef.current;
+        if (current) void loadWorld(current.id);
+      };
       renderer.domElement.addEventListener('pointerup', onPointerUp);
+      renderer.domElement.addEventListener('pointercancel', onPointerCancel);
 
       const resize = () => {
         if (!mount.clientWidth || !mount.clientHeight) return;
@@ -305,6 +354,8 @@ export default function WorldBuilderPage() {
         renderer.domElement.removeEventListener('pointerdown', onPointerDown);
         renderer.domElement.removeEventListener('pointermove', onPointerMove);
         renderer.domElement.removeEventListener('pointerup', onPointerUp);
+        renderer.domElement.removeEventListener('pointercancel', onPointerCancel);
+        if (sceneRef.current?.scene) disposeObjectTree(sceneRef.current.scene);
         controls.dispose();
         renderer.dispose();
         mount.removeChild(renderer.domElement);
