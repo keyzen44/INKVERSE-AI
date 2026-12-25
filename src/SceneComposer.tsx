@@ -19,6 +19,19 @@ interface Scene {
 }
 interface TemplateInfo { id: string; name: string; description: string; lighting: string; camera: SceneCamera; }
 
+/** Release Three.js allocations when scene previews rebuild or unmount. */
+function disposeObjectTree(root: any) {
+  root.traverse((node: any) => {
+    node.geometry?.dispose?.();
+    const materials = Array.isArray(node.material) ? node.material : node.material ? [node.material] : [];
+    for (const material of materials) {
+      for (const value of Object.values(material)) if ((value as any)?.isTexture) (value as any).dispose?.();
+      material.dispose?.();
+    }
+  });
+  root.clear();
+}
+
 const CAMERA_PRESETS = ['wide', 'medium', 'close-up', 'extreme-close-up', 'over-the-shoulder', 'high-angle', 'low-angle', 'custom'];
 const PRESET_DEFAULTS: Record<string, Partial<SceneCamera>> = {
   wide: { distance: 11, elevation: 18, azimuth: 35 },
@@ -123,9 +136,10 @@ export default function SceneComposerPage() {
         group.add(holder);
       }
       if (figureSigs.current.get(entry.entityId) !== sig) {
-        holder.clear();
+        disposeObjectTree(holder);
         const figure = buildFigure(THREE, { ...design, pose: entry.pose, expression: entry.expression });
         holder.add(figure);
+        figure.traverse((node: any) => { if (node.isMesh) { node.castShadow = profileBudget().shadows; node.receiveShadow = profileBudget().shadows; } });
         const label = makeLabel(THREE, nameOf(entry.entityId), '#ffffff', 0.85);
         label.position.y = Number(design.height || 1.75) + 0.45;
         holder.add(label);
@@ -143,12 +157,13 @@ export default function SceneComposerPage() {
     const objSig = JSON.stringify(current.objects);
     if (refs.objSig !== objSig) {
       refs.objSig = objSig;
-      refs.propGroup.clear();
+      disposeObjectTree(refs.propGroup);
       (current.objects || []).forEach((obj, index) => {
         if (obj.hidden) return;
         const mesh = buildKindMesh(THREE, obj.kind, null, obj.scale || 1);
         mesh.position.set(obj.x, 0, obj.z);
         mesh.rotation.y = ((obj.rotY || 0) * Math.PI) / 180;
+        mesh.traverse((node: any) => { if (node.isMesh) { node.castShadow = profileBudget().shadows; node.receiveShadow = profileBudget().shadows; } });
         const label = makeLabel(THREE, `${obj.label}`, '#d8e2f0', 0.7);
         label.position.y = 2.2 * (obj.scale || 1);
         mesh.add(label);
@@ -188,8 +203,16 @@ export default function SceneComposerPage() {
       const { OrbitControls } = await import('three/addons/controls/OrbitControls.js');
       if (disposed || !mountRef.current) return;
       const mount = mountRef.current;
-      const renderer = new THREE.WebGLRenderer({ antialias: true });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, profileBudget().pixelRatioCap));
+      const budget = profileBudget();
+      const renderer = new THREE.WebGLRenderer({ antialias: budget.pixelRatioCap > 1 });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, budget.pixelRatioCap));
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.05;
+      renderer.shadowMap.enabled = budget.shadows;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.domElement.setAttribute('aria-label', 'Interactive 3D cinematic scene preview. Drag to orbit and scroll to zoom.');
+      renderer.domElement.style.touchAction = 'pan-y';
       renderer.setSize(mount.clientWidth, mount.clientHeight);
       mount.appendChild(renderer.domElement);
       const unwatchContext = watchContextLoss(renderer.domElement, mount);
@@ -202,12 +225,15 @@ export default function SceneComposerPage() {
       controls.target.set(0, 1.1, 0);
       const key = new THREE.DirectionalLight(0xffffff, 1.9);
       key.position.set(7, 10, 6);
+      key.castShadow = budget.shadows;
+      if (budget.shadows) { key.shadow.mapSize.set(budget.pixelRatioCap > 1.5 ? 1024 : 512, budget.pixelRatioCap > 1.5 ? 1024 : 512); key.shadow.camera.near = 0.1; key.shadow.camera.far = 45; key.shadow.bias = -0.0002; }
       const fill = new THREE.DirectionalLight(0xcfe0ff, 0.5);
       fill.position.set(-6, 3, -4);
       const hemi = new THREE.HemisphereLight(0xdfe8ff, 0x2c2620, 0.5);
       scene.add(key, fill, hemi);
       const ground = new THREE.Mesh(new THREE.CircleGeometry(16, 48), new THREE.MeshStandardMaterial({ color: '#37414f', roughness: 1 }));
       ground.rotation.x = -Math.PI / 2;
+      ground.receiveShadow = budget.shadows;
       scene.add(ground);
       const grid = new THREE.GridHelper(32, 32, 0x9fb4c8, 0x55636f);
       (grid.material as any).transparent = true; (grid.material as any).opacity = 0.22;
@@ -216,25 +242,41 @@ export default function SceneComposerPage() {
       const group = new THREE.Group();
       const propGroup = new THREE.Group();
       scene.add(group, propGroup);
-      sceneRef.current = { THREE, scene, camera, renderer, controls, key, fill, hemi, group, propGroup, figures: new Map(), objSig: '' };
+      sceneRef.current = { THREE, scene, camera, renderer, controls, key, fill, hemi, group, propGroup, figures: new Map(), objSig: '', renderOnce: () => { controls.update(); renderer.render(scene, camera); } };
       syncViewport();
       applyCamera();
       let raf = 0;
       let viewportVisible = true;
-      const unwatchVisibility = watchVisibility(mount, v => { viewportVisible = v; });
-      const loop = () => { raf = requestAnimationFrame(loop); if (!viewportVisible) return; controls.update(); renderer.render(scene, camera); };
-      loop();
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const renderOnce = () => { controls.update(); renderer.render(scene, camera); };
+      const loop = () => {
+        if (!viewportVisible) { raf = 0; return; }
+        raf = requestAnimationFrame(loop);
+        controls.update();
+        renderer.render(scene, camera);
+      };
+      const unwatchVisibility = watchVisibility(mount, visible => {
+        viewportVisible = visible;
+        if (visible && !reducedMotion && !raf) loop();
+        else if (reducedMotion && visible) renderOnce();
+      });
+      if (reducedMotion) { controls.enableDamping = false; renderOnce(); controls.addEventListener('change', renderOnce); }
+      else loop();
       const resize = () => {
+        if (!mount.clientWidth || !mount.clientHeight) return;
         renderer.setSize(mount.clientWidth, mount.clientHeight);
         camera.aspect = mount.clientWidth / mount.clientHeight;
         camera.updateProjectionMatrix();
+        if (reducedMotion) renderOnce();
       };
       const observer = new ResizeObserver(resize);
       observer.observe(mount);
       cleanup = () => {
         unwatchVisibility();
+        if (reducedMotion) controls.removeEventListener('change', renderOnce);
         unwatchContext();
         cancelAnimationFrame(raf);
+        if (sceneRef.current?.scene) disposeObjectTree(sceneRef.current.scene);
         observer.disconnect();
         controls.dispose();
         renderer.dispose();
