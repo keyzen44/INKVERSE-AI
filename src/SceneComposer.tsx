@@ -4,7 +4,7 @@ import { api } from './api';
 import { useApp } from './context';
 import { Badge, Button, Field, PageHeading } from './ui';
 import { FALLBACK_DESIGN, buildFigure, buildKindMesh, makeLabel, type DesignParams } from './figure3d';
-import { profileBudget, watchContextLoss } from './perf3d';
+import { profileBudget, watchContextLoss, watchVisibility } from './perf3d';
 
 interface SceneCharacter { entityId: string; x: number; z: number; rotY: number; pose: string; expression: string;  hidden?: boolean;}
 interface SceneObject { kind: string; label: string; x: number; z: number; rotY: number; scale: number;  hidden?: boolean;}
@@ -220,7 +220,9 @@ export default function SceneComposerPage() {
       syncViewport();
       applyCamera();
       let raf = 0;
-      const loop = () => { raf = requestAnimationFrame(loop); controls.update(); renderer.render(scene, camera); };
+      let viewportVisible = true;
+      const unwatchVisibility = watchVisibility(mount, v => { viewportVisible = v; });
+      const loop = () => { raf = requestAnimationFrame(loop); if (!viewportVisible) return; controls.update(); renderer.render(scene, camera); };
       loop();
       const resize = () => {
         renderer.setSize(mount.clientWidth, mount.clientHeight);
@@ -230,6 +232,7 @@ export default function SceneComposerPage() {
       const observer = new ResizeObserver(resize);
       observer.observe(mount);
       cleanup = () => {
+        unwatchVisibility();
         unwatchContext();
         cancelAnimationFrame(raf);
         observer.disconnect();

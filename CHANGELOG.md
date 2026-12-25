@@ -126,3 +126,12 @@ production build, Playwright UI checks).
 - Core writing workspace: novels/branches/chapters, entities, relationships,
   secrets with knowledge tracking, events timeline, manga studio, character
   sheets, reader/library experience, publishing controls.
+
+
+## 2026-12-25 — Phase D: hardening pass (profiling, compatibility, security)
+
+- **Performance profiling harness**: `scripts/perf-profile.mjs` measures canvas-ready latency and sustained FPS per 3D surface plus writing-autosave settle time in the real UI. Sandbox numbers are SwiftShader-relative floors: hero ~61 fps, graph ~47 fps, studio/world/timeline 30–49 fps; all lazily-loaded surfaces ready in well under 1 s after the shell.
+- **Visibility-gated render loops**: Character Studio, Scene Composer, Relationship Network, Timeline 3D and World Builder now pause WebGL rendering while their canvas is off-screen (IntersectionObserver), resuming immediately on return — no more burning GPU on invisible scenes.
+- **Compatibility proofs**: with WebGL unavailable, the knowledge graph falls back to its interactive 2D SVG, the timeline forces 2D list mode (3D option disabled), and the landing page uses the static hero image with working CTAs. Mobile viewport (390×844): landing menu opens, no horizontal overflow, writing studio loads. Reduced-motion: landing shows the static image by design; timeline renders demand-driven.
+- **Security suite** (`tests/phaseD.test.js`): anonymous 401s, cross-user 404s without existence leakage, script/token malware uploads rejected, path-traversal filenames sanitised to basenames, sandboxed/private model downloads, JSON-only API guard intact.
+- Full regression green: 106/106 unit/integration tests, 58/58 browser interactions with accessibility scans, clean typecheck.

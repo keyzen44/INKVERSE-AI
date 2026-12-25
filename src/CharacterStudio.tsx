@@ -4,7 +4,7 @@ import { api, getApiToken } from './api';
 import { useApp } from './context';
 import { Badge, Button, Field, PageHeading } from './ui';
 import { FALLBACK_DESIGN, buildFigure, type DesignParams } from './figure3d';
-import { profileBudget, watchContextLoss } from './perf3d';
+import { profileBudget, watchContextLoss, watchVisibility } from './perf3d';
 
 interface Version extends DesignParams { label?: string; at?: string; }
 interface Outfit { id: string; name: string; params: Partial<DesignParams>; createdAt?: string; }
@@ -115,9 +115,13 @@ export default function CharacterStudioPage() {
       rebuildFigure();
       let raf = 0;
       const clock = new THREE.Clock();
+      let viewportVisible = true;
+      const unwatchVisibility = watchVisibility(mount, v => { viewportVisible = v; });
       const loop = () => {
         raf = requestAnimationFrame(loop);
-        modelMixerRef.current?.update(clock.getDelta());
+        const delta = clock.getDelta();
+        if (!viewportVisible) return;
+        modelMixerRef.current?.update(delta);
         if (turntableRef.current && figureRef.current) figureRef.current.rotation.y += 0.008;
         controls.update();
         renderer.render(scene, camera);
@@ -131,6 +135,7 @@ export default function CharacterStudioPage() {
       const observer = new ResizeObserver(resize);
       observer.observe(mount);
       cleanup = () => {
+        unwatchVisibility();
         unwatchContext();
         cancelAnimationFrame(raf);
         observer.disconnect();

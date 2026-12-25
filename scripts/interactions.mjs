@@ -317,6 +317,50 @@ try {
   check('landing CTA navigates into the workspace with WebGL unavailable', true);
   await noGlContext.close();
 
+  // ---- Phase D: no-WebGL fallbacks (graph 2D SVG, timeline forced 2D) + mobile + reduced motion ----
+  const breakWebGL = () => {
+    const orig = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
+      if (String(type).includes('webgl')) return null;
+      return orig.call(this, type, ...rest);
+    };
+  };
+  const noGl2Context = await browser.newContext();
+  const noGl2Page = await noGl2Context.newPage();
+  await noGl2Page.addInitScript(breakWebGL);
+  await noGl2Page.goto(`http://127.0.0.1:${port}/#graph`, { waitUntil: 'domcontentloaded' });
+  await noGl2Page.getByRole('heading', { name: 'Story knowledge graph', exact: true }).first().waitFor({ timeout: 20000 });
+  await noGl2Page.locator('svg[aria-label="Interactive story knowledge graph"]').waitFor({ timeout: 20000 });
+  check('graph falls back to interactive 2D SVG without WebGL', true);
+  await noGl2Page.evaluate(() => { window.location.hash = 'timeline3d'; });
+  await noGl2Page.getByText(/WebGL is unavailable/, { exact: false }).waitFor({ timeout: 20000 });
+  check('timeline forces 2D list mode without WebGL', true);
+  check('timeline 3D option disabled without WebGL', await noGl2Page.locator('[aria-label="Timeline view mode"] button', { hasText: '3D ribbon' }).isDisabled());
+  await noGl2Context.close();
+  const mobileContext = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const mobilePage = await mobileContext.newPage();
+  await mobilePage.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'domcontentloaded' });
+  await mobilePage.getByRole('heading', { name: 'Every Universe Begins With a Thought.', exact: true }).waitFor({ timeout: 20000 });
+  await mobilePage.getByRole('button', { name: 'Open landing navigation' }).click();
+  await mobilePage.waitForFunction(() => document.querySelector('nav[aria-label="Landing navigation"]')?.classList.contains('open'), null, { timeout: 10000 });
+  check('mobile landing menu opens', true);
+  check('mobile landing has no horizontal overflow', await mobilePage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+  await mobilePage.evaluate(() => { window.location.hash = 'writing'; });
+  await mobilePage.getByRole('heading', { name: 'Writing studio', exact: true }).waitFor({ timeout: 20000 });
+  check('mobile writing studio loads and is usable', true);
+  await mobileContext.close();
+  const rmContext = await browser.newContext({ reducedMotion: 'reduce' });
+  const rmPage = await rmContext.newPage();
+  await rmPage.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'domcontentloaded' });
+  // By design the WebGL layer is display:none under reduced motion and the static image carries the hero.
+  await rmPage.locator('.hero-webgl[data-rendered="true"] canvas').waitFor({ state: 'attached', timeout: 20000 });
+  check('reduced-motion: landing hero WebGL layer initializes (CSS hides it)', true);
+  check('reduced-motion: static hero image carries the visual', await rmPage.locator('.hero-image img').isVisible().catch(() => false));
+  await rmPage.evaluate(() => { window.location.hash = 'timeline3d'; });
+  await rmPage.locator('.scene-viewport canvas').first().waitFor({ timeout: 20000 });
+  check('reduced-motion: timeline canvas renders (demand-driven)', true);
+  await rmContext.close();
+
   await page.screenshot({ path: 'artifacts/graph-focus.png' });
   check('no page errors', errors.length === 0, errors.join('; ').slice(0, 200));
 } finally {
