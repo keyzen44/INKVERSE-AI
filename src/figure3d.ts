@@ -380,8 +380,9 @@ export function buildFigure(THREE: any, design: DesignParams): any {
     const upperMat = sleeveless ? skin : top;
     const foreMat = sleeveless || d.outfitTop === 'shirt' ? skin : top;
     if (R) {
-      const delt = new THREE.Mesh(new THREE.SphereGeometry(0.047 * H * bulk, 14, 10), upperMat);
-      delt.scale.set(1, 1.15, 1);
+      const delt = new THREE.Mesh(new THREE.SphereGeometry(0.03 * H * bulk, 14, 10), upperMat);
+      delt.scale.set(1.05, 1.3, 1.05);
+      delt.position.y = -0.006 * H;
       shoulder.add(delt);
       const upperR = new THREE.Mesh(new THREE.CylinderGeometry(0.027 * H * bulk, 0.034 * H * bulk, upperLen, 14), upperMat);
       upperR.position.y = -upperLen / 2;
@@ -446,14 +447,14 @@ export function buildFigure(THREE: any, design: DesignParams): any {
     const neck = new THREE.Mesh(new THREE.CylinderGeometry(headR * 0.5, headR * 0.64, H * 0.078, 14), skin);
     neck.position.y = shouldersY + H * 0.03;
     figure.add(neck);
-    const traps = new THREE.Mesh(new THREE.SphereGeometry(0.085 * H * bulk, 16, 10), skin);
-    traps.scale.set(breadth * 1.4, 0.4, 1.0);
-    traps.position.set(0, shouldersY + H * 0.014, -0.014 * H);
+    const traps = new THREE.Mesh(new THREE.SphereGeometry(0.07 * H * bulk, 16, 10), skin);
+    traps.scale.set(breadth * 0.95, 0.24, 0.75);
+    traps.position.set(0, shouldersY - H * 0.006, -0.032 * H);
     figure.add(traps);
   }
 
   // Head
-  const neckY = shouldersY + H * 0.015;
+  const neckY = shouldersY + H * (R ? 0.045 : 0.015);
   const head = new THREE.Group();
   head.position.y = neckY + headR * 0.95;
   let skullGeo: any;
@@ -518,12 +519,12 @@ export function buildFigure(THREE: any, design: DesignParams): any {
     const eyeMeshesR: any[] = [];
     const browMeshesR: any[] = [];
     const lidPivots: any[] = [];
-    const erBase = headR * 0.125 * eyeScale;
+    const erBase = headR * 0.115 * eyeScale;
     for (const side of [-1, 1]) {
       const er = erBase;
       const ex = side * headR * 0.37 * jawWidth * eyeSpacingFR;
       const ey = headR * 0.1;
-      const ez = headR * 0.84;
+      const ez = headR * 0.805;
       const eyeGroup = new THREE.Group();
       eyeGroup.position.set(ex, ey, ez);
       const eyeScaleV = new THREE.Vector3(esxR, esyR * blend('eyeY'), 0.85);
@@ -532,47 +533,44 @@ export function buildFigure(THREE: any, design: DesignParams): any {
       eyeball.userData.feature = 'eye';
       eyeGroup.add(eyeball);
       eyeMeshesR.push(eyeball);
-      const limbal = new THREE.Mesh(eyeCapGeo(er * 1.012, 0.8), limbalMat);
+      const limbal = new THREE.Mesh(eyeCapGeo(er * 1.012, 0.66), limbalMat);
       limbal.scale.copy(eyeScaleV);
       eyeGroup.add(limbal);
-      const iris = new THREE.Mesh(eyeCapGeo(er * 1.02, 0.7), irisMat);
+      const iris = new THREE.Mesh(eyeCapGeo(er * 1.02, 0.58), irisMat);
       iris.scale.copy(eyeScaleV);
       iris.userData.feature = 'eye';
       eyeGroup.add(iris);
-      const pupil = new THREE.Mesh(eyeCapGeo(er * 1.03, 0.38), pupilMat);
+      const pupil = new THREE.Mesh(eyeCapGeo(er * 1.03, 0.3), pupilMat);
       pupil.scale.copy(eyeScaleV);
       eyeGroup.add(pupil);
-      const catch1 = new THREE.Mesh(new THREE.SphereGeometry(er * 0.11, 8, 6), catchMat);
-      catch1.position.set(-side * er * 0.3, er * 0.42, er * 0.8);
+      const catch1 = new THREE.Mesh(new THREE.SphereGeometry(er * 0.065, 8, 6), catchMat);
+      catch1.position.set(-side * er * 0.28, er * 0.4, er * 0.82);
       eyeGroup.add(catch1);
-      const catch2 = new THREE.Mesh(new THREE.SphereGeometry(er * 0.055, 8, 6), catchMat);
-      catch2.position.set(side * er * 0.34, -er * 0.3, er * 0.82);
-      eyeGroup.add(catch2);
       // Upper eyelid on a pivot (blink rotates it down); lower lid shelf.
       const lidPivot = new THREE.Group();
-      lidPivot.rotation.x = -0.15;
+      lidPivot.rotation.x = -0.09;
       const lid = new THREE.Mesh(new THREE.SphereGeometry(er * 1.07, 16, 12), skin);
-      lid.scale.set(esxR * 1.1, Math.max(0.3, esyR * 0.6), 0.92);
-      lid.position.set(0, er * 0.5, er * 0.1);
+      lid.scale.set(esxR * 1.12, Math.max(0.38, esyR * 0.66), 0.95);
+      lid.position.set(0, er * 0.43, er * 0.1);
       lid.userData.feature = 'eye';
       lidPivot.add(lid);
       eyeGroup.add(lidPivot);
       lidPivots.push(lidPivot);
       const lowerLid = new THREE.Mesh(new THREE.SphereGeometry(er * 1.04, 14, 10), skin);
       lowerLid.scale.set(esxR * 1.08, 0.3, 0.8);
-      lowerLid.position.set(0, -er * 0.78, er * 0.42);
+      lowerLid.position.set(0, -er * 0.72, er * 0.42);
       eyeGroup.add(lowerLid);
-      const lash = new THREE.Mesh(new THREE.TorusGeometry(er * 0.99, er * 0.055, 6, 20, Math.PI * 0.95), lashMat);
+      const lash = new THREE.Mesh(new THREE.TorusGeometry(er * 0.94, er * 0.032, 6, 20, Math.PI * 0.95), lashMat);
       lash.scale.set(esxR, Math.max(0.45, esyR), 1);
       lash.position.set(0, er * 0.06, er * 0.62);
       lash.rotation.z = Math.PI * 0.525;
       eyeGroup.add(lash);
       head.add(eyeGroup);
       // Brow: tapered capsule hugging the brow ridge.
-      const brow = new THREE.Mesh(new THREE.CapsuleGeometry(headR * 0.042 * browThickR, headR * 0.19, 3, 8), browMatR);
-      brow.position.set(side * headR * 0.38 * jawWidth * eyeSpacingFR, headR * (0.4 + blend('browY')), headR * 0.88);
+      const brow = new THREE.Mesh(new THREE.CapsuleGeometry(headR * 0.03 * browThickR, headR * 0.2, 3, 8), browMatR);
+      brow.position.set(side * headR * 0.38 * jawWidth * eyeSpacingFR, headR * (0.42 + blend('browY')), headR * 0.87);
       brow.rotation.z = Math.PI / 2 - side * blend('browAng') * (d.expression === 'confused' && side === 1 ? 0.25 : 1) - side * 0.06;
-      brow.rotation.x = -0.18;
+      brow.rotation.x = -0.3;
       brow.scale.set(1, 1, 0.55);
       brow.userData.feature = 'brow';
       head.add(brow);
@@ -580,9 +578,9 @@ export function buildFigure(THREE: any, design: DesignParams): any {
     }
     // Cheekbones: gentle masses under the eyes.
     for (const side of [-1, 1]) {
-      const cheek = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.32, 12, 10), skin);
-      cheek.position.set(side * headR * 0.55 * jawWidth, -headR * 0.18, headR * 0.62);
-      cheek.scale.set(0.85, 0.75, 0.9);
+      const cheek = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.26, 12, 10), skin);
+      cheek.position.set(side * headR * 0.52 * jawWidth, -headR * 0.22, headR * 0.55);
+      cheek.scale.set(0.9, 0.8, 0.55);
       cheek.userData.feature = 'jaw';
       head.add(cheek);
     }
@@ -593,8 +591,8 @@ export function buildFigure(THREE: any, design: DesignParams): any {
     bridge.rotation.x = 0.25;
     bridge.scale.set(0.85, 1, 0.75);
     noseParts.push(bridge);
-    const tipN = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.11 * noseScale, 12, 10), skin);
-    tipN.position.set(0, -headR * 0.24, headR * 1.05);
+    const tipN = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.1 * noseScale, 12, 10), skin);
+    tipN.position.set(0, -headR * 0.24, headR * 1.03);
     tipN.scale.set(1, 0.85, 0.95);
     noseParts.push(tipN);
     const baseN = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.16 * noseScale, 12, 10), skin);
@@ -610,11 +608,11 @@ export function buildFigure(THREE: any, design: DesignParams): any {
     }
     noseParts.forEach(n => { n.userData.feature = 'nose'; head.add(n); });
     // Lips: fuller geometry driven by lip-fullness slider + expression width.
-    const lipColorHex = '#' + new THREE.Color(d.skinTone).lerp(new THREE.Color('#a2503c'), 0.55).getHexString();
+    const lipColorHex = '#' + new THREE.Color(d.skinTone).lerp(new THREE.Color('#a2503c'), 0.7).getHexString();
     const lipMat = pbr ? new THREE.MeshPhysicalMaterial({ color: lipColorHex, roughness: 0.42, clearcoat: 0.25, clearcoatRoughness: 0.5 }) : mat(THREE, lipColorHex, false);
     const mouthDarkMat = mat(THREE, '#3d231a', false);
     const mouthGroup = new THREE.Group();
-    mouthGroup.position.set(0, -headR * 0.57, headR * 0.97);
+    mouthGroup.position.set(0, -headR * 0.59, headR * 1.0);
     mouthGroup.userData.feature = 'mouth';
     const mouthWScale = (blend('mouthW') / 0.42) * lipFR;
     const isArcExpr = (d.expression === 'smile' || d.expression === 'happy' || d.expression === 'sad') && exprI > 0.35;
@@ -629,23 +627,23 @@ export function buildFigure(THREE: any, design: DesignParams): any {
       lowLipA.position.set(0, -headR * 0.07, headR * 0.04);
       mouthGroup.add(lowLipA);
     } else {
-      const upLip = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.13 * lipFR, 14, 10), lipMat);
-      upLip.scale.set(1.65 * mouthWScale, 0.42, 0.55);
+      const upLip = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.145 * lipFR, 14, 10), lipMat);
+      upLip.scale.set(2.0 * mouthWScale, 0.5, 0.55);
       upLip.position.set(0, headR * 0.045, headR * 0.05);
       mouthGroup.add(upLip);
-      const lowLip = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.125 * lipFR, 14, 10), lipMat);
-      lowLip.scale.set(1.5 * mouthWScale, 0.55, 0.6);
+      const lowLip = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.14 * lipFR, 14, 10), lipMat);
+      lowLip.scale.set(1.85 * mouthWScale, 0.62, 0.6);
       lowLip.position.set(0, -headR * 0.055, headR * 0.055);
       mouthGroup.add(lowLip);
-      const lineH = Math.max(0.008, blend('mouthH') * headR * 0.16);
-      const mouthLine = new THREE.Mesh(new THREE.BoxGeometry(headR * 0.44 * mouthWScale, lineH, headR * 0.05), mouthDarkMat);
+      const lineH = Math.max(0.006, blend('mouthH') * headR * 0.1);
+      const mouthLine = new THREE.Mesh(new THREE.BoxGeometry(headR * 0.52 * mouthWScale, lineH, headR * 0.05), mouthDarkMat);
       mouthLine.position.set(0, -headR * 0.005, headR * 0.075);
       mouthLine.rotation.z = blend('mouthRot');
       mouthGroup.add(mouthLine);
       const cavity = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.1, 12, 10), mouthDarkMat);
       const openAmt = Math.max(0, blend('mouthH') - 0.16);
-      cavity.scale.set(1.1 * mouthWScale, 0.35 + openAmt * 3.2, 0.4);
-      cavity.position.set(0, -headR * 0.01, headR * 0.055);
+      cavity.scale.set(1.1 * mouthWScale, 0.22 + openAmt * 3.2, 0.4);
+      cavity.position.set(0, -headR * 0.01, headR * 0.04);
       mouthGroup.add(cavity);
     }
     head.add(mouthGroup);
@@ -904,8 +902,8 @@ function addHair(THREE: any, head: any, d: DesignParams, headR: number, hair: an
     }
     const spike = (basePos: any, dirIn: any, lenMul: number, thickMul = 1) => {
       const dir = dirIn.clone().normalize();
-      const len = headR * (0.3 + rnd() * 0.22) * lenMul;
-      const geo = new THREE.ConeGeometry(headR * (0.085 + rnd() * 0.035) * thickMul, len, 5);
+      const len = headR * (0.26 + rnd() * 0.17) * lenMul;
+      const geo = new THREE.ConeGeometry(headR * (0.098 + rnd() * 0.035) * thickMul, len, 5);
       geo.translate(0, len / 2, 0);
       const m = new THREE.Mesh(geo, hair);
       m.position.copy(basePos).addScaledVector(dir, -headR * 0.07);
@@ -925,7 +923,7 @@ function addHair(THREE: any, head: any, d: DesignParams, headR: number, hair: an
         fin.scale.x = 0.42;
       }
     } else if (style !== 'buzz' && style !== 'bob') {
-      const count = style === 'layered' ? 34 : style === 'curly' ? 0 : 28;
+      const count = style === 'layered' ? 38 : style === 'curly' ? 0 : 34;
       for (let i = 0; i < count; i++) {
         let dir = new THREE.Vector3(rnd() * 2 - 1, rnd() * 2 - 1, rnd() * 2 - 1);
         let guard = 0;
@@ -963,9 +961,14 @@ function addHair(THREE: any, head: any, d: DesignParams, headR: number, hair: an
       }
     }
     if (style === 'long' || style === 'layered') {
-      const fall = new THREE.Mesh(new THREE.SphereGeometry(headR * 1.0, 16, 12), hair);
-      fall.scale.set(1.04, 1.45 * lenR, 0.72);
-      fall.position.set(0, -headR * (0.35 + 0.35 * lenR), -headR * 0.6);
+      const bridgeFall = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.92, 14, 10), hair);
+      bridgeFall.scale.set(1.02, 1.05, 0.8);
+      bridgeFall.position.set(0, -headR * 0.22, -headR * 0.42);
+      head.add(bridgeFall);
+      const fall = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.95, 16, 12), hair);
+      fall.scale.set(0.98, 1.3 * lenR, 0.5);
+      fall.position.set(0, -headR * (0.3 + 0.42 * lenR), -headR * 0.44);
+      fall.rotation.x = 0.12;
       head.add(fall);
     }
     if (style === 'bob') {
