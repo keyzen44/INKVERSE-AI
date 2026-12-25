@@ -201,8 +201,9 @@ try {
   });
   check('imported GLB persisted to the character model library (server)', persistedModel === 'probe-bot.glb', persistedModel);
   // ---- Topology pipeline: inspector, turnaround, reference sheet ----
-  await page.locator('button[aria-label*="Remove saved model"]').first().click().catch(() => undefined);
-  await page.waitForTimeout(1500);
+  // (Checks run against the still-imported probe model without disturbing it:
+  // presence/activation contracts only — capture generation is exercised live
+  // in the feature probe. The skeleton-honesty check below needs this state.)
   const topoSection = page.locator('#char-sec-topology');
   await topoSection.scrollIntoViewIfNeeded().catch(() => undefined);
   check('topology inspector section renders', (await topoSection.count()) === 1);
