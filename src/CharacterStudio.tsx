@@ -20,6 +20,19 @@ const BOTTOMS = ['trousers', 'skirt', 'shorts', 'leggings', 'jeans'];
 const SKIN_TONES = ['#f3d5b8', '#ecc39f', '#ddab7e', '#c98d64', '#a9713f', '#7d4f2a', '#53331b'];
 const EYE_COLORS = ['#4a3521', '#2e4a3a', '#33506b', '#6b4a2f', '#555b66', '#7a4a8c'];
 
+/** Release Three.js GPU allocations before replacing generated or imported models. */
+function disposeObjectTree(root: any) {
+  root.traverse((node: any) => {
+    node.geometry?.dispose?.();
+    const materials = Array.isArray(node.material) ? node.material : node.material ? [node.material] : [];
+    for (const material of materials) {
+      for (const value of Object.values(material)) if ((value as any)?.isTexture) (value as any).dispose?.();
+      material.dispose?.();
+    }
+  });
+  root.clear();
+}
+
 const LIGHT_SETUPS: Record<string, { bg: string; key: number; fill: number; rim: number }> = {
   studio: { bg: '#232733', key: 1.7, fill: 0.7, rim: 0.9 },
   warm: { bg: '#33241d', key: 1.5, fill: 0.55, rim: 0.7 },
@@ -68,10 +81,11 @@ export default function CharacterStudioPage() {
     refs.fill.intensity = setup.fill;
     refs.rim.intensity = setup.rim;
     if (modelImportedRef.current) return; // an imported GLB stays until explicitly cleared
-    refs.figureGroup.clear();
+    disposeObjectTree(refs.figureGroup);
     const figure = buildFigure(refs.THREE, paramsRef.current);
     refs.figureGroup.add(figure);
     figureRef.current = figure;
+    refs.renderOnce?.();
   }, []);
 
   useEffect(() => { rebuildFigure(); }, [params, rebuildFigure]);
@@ -84,8 +98,16 @@ export default function CharacterStudioPage() {
       const { OrbitControls } = await import('three/addons/controls/OrbitControls.js');
       if (disposed || !mountRef.current) return;
       const mount = mountRef.current;
-      const renderer = new THREE.WebGLRenderer({ antialias: true });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, profileBudget().pixelRatioCap));
+      const budget = profileBudget();
+      const renderer = new THREE.WebGLRenderer({ antialias: budget.pixelRatioCap > 1 });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, budget.pixelRatioCap));
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.05;
+      renderer.shadowMap.enabled = budget.shadows;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.domElement.setAttribute('aria-label', 'Interactive 3D character preview. Drag to orbit and scroll to zoom.');
+      renderer.domElement.style.touchAction = 'pan-y';
       renderer.setSize(mount.clientWidth, mount.clientHeight);
       mount.appendChild(renderer.domElement);
       const unwatchContext = watchContextLoss(renderer.domElement, mount);
@@ -99,6 +121,8 @@ export default function CharacterStudioPage() {
       controls.minDistance = 1.2; controls.maxDistance = 9;
       const key = new THREE.DirectionalLight(0xffffff, 1.7);
       key.position.set(3, 5, 4);
+      key.castShadow = budget.shadows;
+      if (budget.shadows) { key.shadow.mapSize.set(budget.pixelRatioCap > 1.5 ? 1024 : 512, budget.pixelRatioCap > 1.5 ? 1024 : 512); key.shadow.camera.near = 0.1; key.shadow.camera.far = 12; key.shadow.bias = -0.0002; }
       const fill = new THREE.DirectionalLight(0xcfe0ff, 0.7);
       fill.position.set(-4, 2, 3);
       const rim = new THREE.DirectionalLight(0xffe2b8, 0.9);
@@ -107,37 +131,55 @@ export default function CharacterStudioPage() {
       const ground = new THREE.Mesh(new THREE.CircleGeometry(2.4, 40), new THREE.MeshStandardMaterial({ color: '#2e3442', roughness: 1 }));
       ground.rotation.x = -Math.PI / 2;
       ground.position.y = -0.01;
+      ground.receiveShadow = budget.shadows;
       scene.add(ground);
       const figureGroup = new THREE.Group();
       scene.add(figureGroup);
-      sceneRef.current = { THREE, scene, camera, renderer, controls, key, fill, rim, figureGroup };
+      sceneRef.current = { THREE, scene, camera, renderer, controls, key, fill, rim, figureGroup, renderOnce: () => { controls.update(); renderer.render(scene, camera); } };
       setSceneReady(true);
       rebuildFigure();
       let raf = 0;
       const clock = new THREE.Clock();
       let viewportVisible = true;
       const unwatchVisibility = watchVisibility(mount, v => { viewportVisible = v; });
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const renderOnce = () => { controls.update(); renderer.render(scene, camera); };
       const loop = () => {
+        if (!viewportVisible) { raf = 0; return; }
         raf = requestAnimationFrame(loop);
-        const delta = clock.getDelta();
-        if (!viewportVisible) return;
+        const delta = Math.min(clock.getDelta(), 0.05);
         modelMixerRef.current?.update(delta);
-        if (turntableRef.current && figureRef.current) figureRef.current.rotation.y += 0.008;
+        if (!reducedMotion && turntableRef.current && figureRef.current) figureRef.current.rotation.y += delta * 0.48;
         controls.update();
         renderer.render(scene, camera);
       };
-      loop();
+      if (reducedMotion) {
+        controls.enableDamping = false;
+        renderOnce();
+        controls.addEventListener('change', renderOnce);
+      } else loop();
+      const unwatchReducedMotion = () => controls.removeEventListener('change', renderOnce);
+      const unwatchVisibilityLoop = watchVisibility(mount, visible => {
+        viewportVisible = visible;
+        if (visible && !reducedMotion && !raf) { clock.start(); loop(); }
+        else if (reducedMotion && visible) renderOnce();
+      });
       const resize = () => {
+        if (!mount.clientWidth || !mount.clientHeight) return;
         renderer.setSize(mount.clientWidth, mount.clientHeight);
         camera.aspect = mount.clientWidth / mount.clientHeight;
         camera.updateProjectionMatrix();
+        if (reducedMotion) renderOnce();
       };
       const observer = new ResizeObserver(resize);
       observer.observe(mount);
       cleanup = () => {
         unwatchVisibility();
+        unwatchVisibilityLoop();
+        unwatchReducedMotion();
         unwatchContext();
         cancelAnimationFrame(raf);
+        if (sceneRef.current?.scene) disposeObjectTree(sceneRef.current.scene);
         observer.disconnect();
         controls.dispose();
         renderer.dispose();
@@ -201,8 +243,9 @@ export default function CharacterStudioPage() {
     const fit = size.y > 0 ? 1.7 / size.y : 1;
     model.scale.setScalar(fit);
     model.position.set(-center.x * fit, -box.min.y * fit, -center.z * fit);
-    refs.figureGroup.clear();
+    disposeObjectTree(refs.figureGroup);
     refs.figureGroup.add(model);
+    model.traverse((node: any) => { if (node.isMesh) { node.castShadow = profileBudget().shadows; node.receiveShadow = profileBudget().shadows; } });
     figureRef.current = model;
     modelImportedRef.current = true;
     const clips = (gltf.animations || []) as any[];
