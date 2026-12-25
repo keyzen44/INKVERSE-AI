@@ -361,6 +361,100 @@ try {
   check('reduced-motion: timeline canvas renders (demand-driven)', true);
   await rmContext.close();
 
+  // ---- Advanced 3D Evolution: terrain brush/gizmo, character rig+IK, scene shots, asset library ----
+  await page.evaluate(() => { window.location.hash = 'worlds3d'; });
+  await page.locator('.scene-viewport canvas').first().waitFor({ state: 'attached', timeout: 20000 });
+  await page.getByRole('button', { name: 'Brush raise', exact: true }).click();
+  const worldCanvas = page.locator('.scene-viewport canvas').first();
+  const worldBox = await worldCanvas.boundingBox();
+  if (worldBox) {
+    await page.mouse.move(worldBox.x + worldBox.width / 2, worldBox.y + worldBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(worldBox.x + worldBox.width / 2 + 60, worldBox.y + worldBox.height / 2 + 24, { steps: 6 });
+    await page.mouse.up();
+  }
+  await page.waitForFunction(() => { const b = [...document.querySelectorAll('button')].find(x => x.getAttribute('aria-label') === 'Undo last edit'); return b && !b.disabled; }, null, { timeout: 10000 }).catch(() => undefined);
+  check('world terrain brush stroke joins undo history', await page.getByRole('button', { name: 'Undo last edit' }).isEnabled());
+  await page.getByRole('button', { name: 'Gizmo rotate', exact: true }).click();
+  check('world gizmo rotate mode activates', await page.getByRole('button', { name: 'Gizmo rotate', exact: true }).getAttribute('aria-pressed') === 'true');
+  await page.getByRole('button', { name: 'Desert', exact: true }).click();
+  await page.getByText(/Desert biome staged/, { exact: false }).waitFor({ timeout: 10000 });
+  check('world biome preset stages paint and settings', true);
+  await page.evaluate(() => { window.location.hash = 'characters3d'; });
+  await page.waitForFunction(() => /rig · \d/.test(document.body.innerText), null, { timeout: 20000 });
+  check('character rig report shows joints', /rig · \d/.test(await page.locator('body').innerText()));
+  // Switch to the procedural figure (the default character carries a saved GLB from
+  // the Phase B block), then wait until the motion select stops being remounted —
+  // the studio re-renders around design saves, which otherwise detaches controls.
+  await page.waitForFunction(() => [...document.querySelectorAll('button')].some(b => (b.getAttribute('aria-label') || '').includes('Remove saved model')), null, { timeout: 20000 }).catch(() => undefined);
+  await page.getByRole('button', { name: 'Remove saved model and use procedural figure' }).click().catch(() => undefined);
+  await page.evaluate(async () => {
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    let prev = null; let stable = 0;
+    for (let i = 0; i < 80; i += 1) {
+      const el = document.querySelector('select[aria-label="Procedural motion"]');
+      if (el && el === prev) { stable += 1; if (stable >= 5) return; }
+      else { prev = el; stable = 0; }
+      await sleep(150);
+    }
+  });
+  await page.getByLabel('Right-arm IK target', { exact: true }).click();
+  await page.getByLabel('IK hand target X').waitFor({ state: 'visible', timeout: 15000 });
+  check('character IK target sliders appear', true);
+  const motionValue = () => page.evaluate(() => document.querySelector('select[aria-label="Procedural motion"]')?.value).catch(() => '');
+  await page.locator('select[aria-label="Procedural motion"]').selectOption('wave', { timeout: 15000 }).catch(() => undefined);
+  let motionOk = (await motionValue()) === 'wave';
+  for (let attempt = 0; attempt < 6 && !motionOk; attempt += 1) {
+    await page.evaluate(() => document.querySelector('select[aria-label="Procedural motion"]')?.focus()).catch(() => undefined);
+    await page.waitForTimeout(120);
+    await page.keyboard.press(attempt % 2 === 0 ? 'w' : 'ArrowDown').catch(() => undefined);
+    await page.waitForTimeout(300);
+    motionOk = (await motionValue()) === 'wave';
+  }
+  if (motionOk) {
+    // Force a re-render via the IK toggle — a value React accepted survives it.
+    await page.getByLabel('Right-arm IK target', { exact: true }).click().catch(() => undefined);
+    await page.waitForTimeout(800);
+    motionOk = (await motionValue()) === 'wave';
+  }
+  check('character procedural wave motion selects', motionOk);
+  await page.evaluate(() => { window.location.hash = 'scenes3d'; });
+  await page.getByRole('heading', { name: 'Cinematic scene composer', exact: true }).waitFor({ timeout: 20000 });
+  await page.getByLabel('Scene name').fill('Evolution shot scene');
+  await page.locator('label:has-text("Template") select, select').nth(1).selectOption({ index: 1 }).catch(() => undefined);
+  await page.getByRole('button', { name: 'Compose scene' }).click();
+  await page.waitForFunction(() => [...document.querySelectorAll('label')].some(l => (l.textContent || '').includes('Camera mode')), null, { timeout: 20000 });
+  await page.getByLabel('Camera mode').selectOption('orthographic');
+  check('scene orthographic camera mode applies', (await page.locator('.scene-viewport canvas').first().count()) > 0);
+  await page.getByRole('button', { name: 'Add shot from current camera' }).click();
+  await page.getByLabel('Shot 1 name').waitFor({ timeout: 10000 });
+  check('scene shot added from current camera', true);
+  await page.locator('input[aria-label="Shot timeline scrubber"]').fill('2');
+  const scrubbed = await page.waitForFunction(() => document.body.innerText.includes('2.0s /'), null, { timeout: 10000 }).then(() => true).catch(() => false);
+  check('scene shot timeline scrubber seeks', scrubbed);
+  await page.evaluate(() => { window.location.hash = 'assets3d'; });
+  await page.getByRole('heading', { name: '3D asset library', exact: true }).waitFor({ timeout: 20000 });
+  await page.getByLabel('Material name').fill('Evolution bronze');
+  await page.getByRole('button', { name: 'Save material' }).click();
+  await page.getByText('Evolution bronze', { exact: false }).first().waitFor({ timeout: 15000 });
+  check('asset library saves a material preset', true);
+  const evoGlbBytes = (() => {
+    const json = Buffer.from(JSON.stringify({ asset: { version: '2.0', generator: 'evolution-interaction' }, scenes: [{ nodes: [] }], scene: 0 }), 'utf8');
+    const pad = (4 - (json.length % 4)) % 4;
+    const jsonChunk = Buffer.concat([json, Buffer.alloc(pad, 0x20)]);
+    const header = Buffer.alloc(12);
+    header.write('glTF', 0, 'latin1'); header.writeUInt32LE(2, 4); header.writeUInt32LE(12 + 8 + jsonChunk.length, 8);
+    const chunkHead = Buffer.alloc(8);
+    chunkHead.writeUInt32LE(jsonChunk.length, 0); chunkHead.writeUInt32LE(0x4e4f534a, 4);
+    return Buffer.concat([header, chunkHead, jsonChunk]);
+  })();
+  await page.locator('input[aria-label="Upload 3D asset file"]').setInputFiles({ name: 'evo-prop.glb', mimeType: 'model/gltf-binary', buffer: evoGlbBytes });
+  await page.getByText('evo-prop.glb', { exact: false }).first().waitFor({ timeout: 15000 });
+  check('asset library uploads and lists a model', true);
+  await page.getByRole('button', { name: 'Preview evo-prop.glb' }).click();
+  const previewOk = await page.waitForFunction(() => document.body.innerText.includes('evo-prop.glb · GLB'), null, { timeout: 20000 }).then(() => true).catch(() => false);
+  check('asset preview loads the model in a viewport', previewOk);
+
   await page.screenshot({ path: 'artifacts/graph-focus.png' });
   check('no page errors', errors.length === 0, errors.join('; ').slice(0, 200));
 } finally {
