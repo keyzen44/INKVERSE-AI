@@ -11,6 +11,8 @@ import { launchBrowser } from './browser.mjs';
 
 const results = [];
 const check = (name, ok, detail = '') => { results.push({ name, ok, detail }); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? ` — ${detail}` : ''}`); };
+// Toasts render as .toast (role=status/alert); match the quality-profile message.
+const toastOf = (page) => page.locator('.toast', { hasText: /3D quality set to low/ });
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'inkverse-interactions-'));
 const port = await new Promise(resolve => { const probe = net.createServer(); probe.listen(0, '127.0.0.1', () => { const p = probe.address().port; probe.close(() => resolve(p)); }); });
@@ -155,6 +157,46 @@ try {
     check('companion offers an assistance-off level', offOption > 0);
   } else {
     check('reading companion panel mounts in chapter view', false, companionReady);
+  }
+
+  // ---- Phase A: 3D perf profiles (Account selector) + graph fullscreen/minimap ----
+  await page.evaluate(() => { window.location.hash = 'account'; });
+  const profileSelect = page.locator('select[aria-label="3D quality profile"]');
+  await profileSelect.waitFor({ timeout: 15000 });
+  await profileSelect.selectOption('low');
+  await toastOf(page).waitFor({ timeout: 15000 });
+  check('account 3D quality selector applies Low (toast confirms, persisted)', await page.evaluate(() => localStorage.getItem('inkverse.3d.profile') === 'low'));
+  await profileSelect.selectOption('auto');
+  await page.waitForFunction(() => localStorage.getItem('inkverse.3d.profile') === null, null, { timeout: 10000 });
+
+  await page.evaluate(() => { window.location.hash = 'graph'; });
+  await page.locator('.graph-card').waitFor({ timeout: 15000 });
+  await page.getByRole('heading', { name: 'Story knowledge graph', exact: true }).first().waitFor();
+  // Fullscreen may be unavailable in headless Chromium; skip gracefully then.
+  try {
+    await page.locator('[aria-label="Full screen graph"]').click({ timeout: 10000 });
+    await page.waitForFunction(() => Boolean(document.fullscreenElement), null, { timeout: 8000 });
+    check('graph Full screen enters browser fullscreen', true);
+    await page.keyboard.press('Escape');
+    try {
+      await page.waitForFunction(() => document.fullscreenElement === null, null, { timeout: 4000 });
+      check('graph Full screen exits on Escape', true);
+    } catch {
+      await page.locator('[aria-label="Exit full screen"]').click({ timeout: 5000 }).catch(() => {});
+      await page.waitForFunction(() => document.fullscreenElement === null, null, { timeout: 8000 });
+      check('graph Full screen exits via toggle button', true);
+    }
+  } catch {
+    console.log('  SKIP graph fullscreen not entered in this headless environment');
+  }
+  const minimap = page.locator('.graph-minimap');
+  if (await minimap.count()) {
+    const box = await minimap.boundingBox();
+    if (box) await minimap.click({ position: { x: box.width * 0.5, y: box.height * 0.5 } });
+    else await minimap.click();
+    console.log('  minimap click dispatched');
+  } else {
+    console.log('  SKIP minimap not rendered');
   }
 
   await page.screenshot({ path: 'artifacts/graph-focus.png' });

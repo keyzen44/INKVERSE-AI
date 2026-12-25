@@ -91,3 +91,31 @@ Server-class PostgreSQL, live S3 and live SMTP are operator-provided; the
 sandbox-verified paths are the JSON store, local/PGlite storage, and the local
 AI providers. Monetisation is disabled by design until a payment provider and
 legal/tax confirmation are configured (sandbox intents only for testing).
+
+## 3D rendering performance (Phase A)
+
+All WebGL scenes (story graph, hero, character studio, world builder, scene
+composer, relationship network, 3D timeline) share `src/perf3d.ts`:
+
+- **Capability probe** — WebGL2/WebGL1 presence is real (a disposable probe
+  context measures max texture size and detects software renderers such as
+  SwiftShader/llvmpipe). WebGPU presence is *detected and reported* in
+  Account settings; rendering stays on Three.js `WebGLRenderer` (WebGL2) for
+  maximum compatibility — no WebGPU renderer dependency yet.
+- **Profiles** — LOW/MEDIUM/HIGH budgets (pixel-ratio cap 1 / 1.5 / 2, shadow
+  policy, hero particle count). `auto` derives a profile from hardware
+  signals (mobile + low cores/RAM or software renderer → LOW; capable desktop
+  → HIGH; otherwise MEDIUM). Account → "3D rendering quality" persists the
+  choice in `localStorage` (`inkverse.3d.profile`); scenes read it on mount.
+- **Context loss** — `watchContextLoss` prevents the default on
+  `webglcontextlost` (allowing browser restore), shows a `.webgl-lost-overlay`
+  explaining the pause, and Three re-initialises on restore. Graph3D keeps
+  its own handler that falls back to the 2D graph.
+- **Asset pipeline** — GLTF/GLB loading (Character Studio "Import GLB model")
+  uses Three's bundled `GLTFLoader` as a lazy chunk with the Meshopt decoder;
+  uncompressed models work, Draco is not yet supported. Imported models
+  preview in-session only (25 MB cap); persisting model files to the
+  character library is Phase B.
+- **Idle cost** — scenes render on demand or via requestAnimationFrame
+  (browsers pause RAF in hidden tabs); Graph3D/HeroScene also pause via
+  IntersectionObserver. Writing and the 2D graph never depend on WebGL.

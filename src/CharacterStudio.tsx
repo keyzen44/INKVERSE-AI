@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Camera, Check, History, Plus, RotateCcw, Save, Shirt, Trash2 } from 'lucide-react';
+import { Camera, Check, History, Plus, RotateCcw, Save, Shirt, Trash2, Upload, X } from 'lucide-react';
 import { api } from './api';
 import { useApp } from './context';
 import { Badge, Button, Field, PageHeading } from './ui';
 import { FALLBACK_DESIGN, buildFigure, type DesignParams } from './figure3d';
+import { profileBudget, watchContextLoss } from './perf3d';
 
 interface Version extends DesignParams { label?: string; at?: string; }
 interface Outfit { id: string; name: string; params: Partial<DesignParams>; createdAt?: string; }
@@ -45,21 +46,26 @@ export default function CharacterStudioPage() {
   paramsRef.current = params;
   const turntableRef = useRef(true);
   turntableRef.current = turntable;
+  const modelImportedRef = useRef(false);
+  const modelMixerRef = useRef<any>(null);
+  const modelFileRef = useRef<HTMLInputElement | null>(null);
+  const [importedModel, setImportedModel] = useState<string | null>(null);
 
   const character = characters.find(c => c.id === characterId) || characters[0];
 
   const rebuildFigure = useCallback(() => {
     const refs = sceneRef.current;
     if (!refs) return;
-    refs.figureGroup.clear();
-    const figure = buildFigure(refs.THREE, paramsRef.current);
-    refs.figureGroup.add(figure);
-    figureRef.current = figure;
     const setup = LIGHT_SETUPS[paramsRef.current.lighting] || LIGHT_SETUPS.studio;
     refs.scene.background = new refs.THREE.Color(setup.bg);
     refs.key.intensity = setup.key;
     refs.fill.intensity = setup.fill;
     refs.rim.intensity = setup.rim;
+    if (modelImportedRef.current) return; // an imported GLB stays until explicitly cleared
+    refs.figureGroup.clear();
+    const figure = buildFigure(refs.THREE, paramsRef.current);
+    refs.figureGroup.add(figure);
+    figureRef.current = figure;
   }, []);
 
   useEffect(() => { rebuildFigure(); }, [params, rebuildFigure]);
@@ -73,9 +79,10 @@ export default function CharacterStudioPage() {
       if (disposed || !mountRef.current) return;
       const mount = mountRef.current;
       const renderer = new THREE.WebGLRenderer({ antialias: true });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, profileBudget().pixelRatioCap));
       renderer.setSize(mount.clientWidth, mount.clientHeight);
       mount.appendChild(renderer.domElement);
+      const unwatchContext = watchContextLoss(renderer.domElement, mount);
       const scene = new THREE.Scene();
       scene.background = new THREE.Color('#232733');
       const camera = new THREE.PerspectiveCamera(42, mount.clientWidth / mount.clientHeight, 0.1, 100);
@@ -100,8 +107,10 @@ export default function CharacterStudioPage() {
       sceneRef.current = { THREE, scene, camera, renderer, controls, key, fill, rim, figureGroup };
       rebuildFigure();
       let raf = 0;
+      const clock = new THREE.Clock();
       const loop = () => {
         raf = requestAnimationFrame(loop);
+        modelMixerRef.current?.update(clock.getDelta());
         if (turntableRef.current && figureRef.current) figureRef.current.rotation.y += 0.008;
         controls.update();
         renderer.render(scene, camera);
@@ -115,6 +124,7 @@ export default function CharacterStudioPage() {
       const observer = new ResizeObserver(resize);
       observer.observe(mount);
       cleanup = () => {
+        unwatchContext();
         cancelAnimationFrame(raf);
         observer.disconnect();
         controls.dispose();
@@ -132,6 +142,61 @@ export default function CharacterStudioPage() {
     refs.camera.position.set(2.4, 1.5, 3.4);
     refs.controls.target.set(0, 0.95, 0);
     refs.controls.update();
+  };
+
+  // Import a real GLB/glTF model for preview (Phase A asset pipeline).
+  // Meshopt-compressed and uncompressed models are supported; Draco is not
+  // yet. Imported models preview in this session — persisting model files
+  // into the character library (storage API + design reference) is the next
+  // step; the procedural designer always saves as before.
+  const importModel = async (file: File) => {
+    const refs = sceneRef.current;
+    if (!refs) return;
+    if (file.size > 25 * 1024 * 1024) { toast('That model is larger than 25 MB — export a lighter GLB (Meshopt compression helps a lot).', 'error'); return; }
+    setBusy('…');
+    try {
+      const [{ GLTFLoader }, meshopt]: any[] = await Promise.all([
+        import('three/addons/loaders/GLTFLoader.js'),
+        import('three/addons/libs/meshopt_decoder.module.js').catch(() => null),
+      ]);
+      const loader = new GLTFLoader();
+      const decoder = meshopt?.MeshoptDecoder || meshopt?.default;
+      if (decoder) loader.setMeshoptDecoder(decoder);
+      const url = URL.createObjectURL(file);
+      const gltf = await loader.loadAsync(url);
+      URL.revokeObjectURL(url);
+      const model = gltf.scene;
+      const box = new refs.THREE.Box3().setFromObject(model);
+      const size = new refs.THREE.Vector3(); box.getSize(size);
+      const center = new refs.THREE.Vector3(); box.getCenter(center);
+      const fit = size.y > 0 ? 1.7 / size.y : 1;
+      model.scale.setScalar(fit);
+      model.position.set(-center.x * fit, -box.min.y * fit, -center.z * fit);
+      refs.figureGroup.clear();
+      refs.figureGroup.add(model);
+      figureRef.current = model;
+      modelImportedRef.current = true;
+      setImportedModel(file.name);
+      if (gltf.animations?.length) {
+        const mixer = new refs.THREE.AnimationMixer(model);
+        mixer.clipAction(gltf.animations[0]).play();
+        modelMixerRef.current = mixer;
+        toast(`Imported “${file.name}” with ${gltf.animations.length} animation clip${gltf.animations.length === 1 ? '' : 's'} — playing the first.`);
+      } else {
+        modelMixerRef.current = null;
+        toast(`Imported “${file.name}”. It has no animation clips (static model).`);
+      }
+    } catch (error: any) {
+      toast(`Could not load that model (${error?.message || 'invalid GLB/glTF'}). Meshopt-compressed and uncompressed models are supported; Draco-compressed models are not yet.`, 'error');
+    } finally { setBusy(''); }
+  };
+
+  const clearImportedModel = () => {
+    modelImportedRef.current = false;
+    modelMixerRef.current = null;
+    setImportedModel(null);
+    rebuildFigure();
+    toast('Back to the procedural figure.');
   };
 
   const loadDesign = useCallback(async (id: string) => {
@@ -211,6 +276,13 @@ export default function CharacterStudioPage() {
             <Field label="Character"><select value={character.id} onChange={e => setCharacterId(e.target.value)}>{characters.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
             <label className="check-row"><input type="checkbox" checked={turntable} onChange={e => setTurntable(e.target.checked)} /> Turntable</label>
             <Button icon={Camera} onClick={resetCamera}>Reset camera</Button>
+            <input ref={modelFileRef} type="file" accept=".glb,.gltf,model/gltf-binary,model/gltf+json" className="hidden-file-input" aria-label="Import GLB model file" onChange={e => { const f = e.target.files?.[0]; if (f) void importModel(f); e.target.value = ''; }} />
+            {importedModel ? (
+              <span className="chip">Model: {importedModel}<button type="button" aria-label="Use procedural figure instead" onClick={clearImportedModel}><X size={13} /></button></span>
+            ) : (
+              <Button icon={Upload} onClick={() => modelFileRef.current?.click()} disabled={Boolean(busy)}>Import GLB model</Button>
+            )}
+            <span className="muted small">GLB/glTF imports preview here (Meshopt supported); saving models to your library is planned next.</span>
           </div>
           <div ref={mountRef} className="scene-viewport" role="img" aria-label={`3D preview of ${character.name}. Drag to orbit around the figure.`} />
           <p className="muted small">Design defaults are seeded from {character.name}'s profile (for example a stated height like “182 cm” or 5'9”). {design ? 'A saved design exists — edits are versioned on save.' : 'No saved design yet — saving creates the first version.'}</p>
