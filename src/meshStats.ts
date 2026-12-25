@@ -112,7 +112,7 @@ export function computeMeshStats(geometries: GeometryLike[]): MeshStats {
           const mShared = midpoint(u, v);
           const mFree = midpoint(w, free);
           const scale = Math.max(dist(points[u], points[v]), 1e-9);
-          if (dist(mShared, mFree) < scale * 0.08) {
+          if (dist(mShared, mFree) < scale * 0.12) {
             used[t] = true;
             used[nt] = true;
             quads++;
