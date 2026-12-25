@@ -7,7 +7,7 @@ import { api, getApiToken } from './api';
 import { useApp } from './context';
 import { Badge, Button, Field, PageHeading } from './ui';
 import { FALLBACK_DESIGN, buildFigure, type DesignParams } from './figure3d';
-import { profileBudget, effectiveProfile, watchContextLoss, watchVisibility } from './perf3d';
+import { profileBudget, effectiveProfile, getProfileSetting, setProfileSetting, watchContextLoss, watchVisibility } from './perf3d';
 import { createStudioRenderer, disposeObjectTree } from './sceneKit';
 import PerfHud, { usePerfHudSetting } from './PerfHud';
 
@@ -116,6 +116,7 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
   const [charAiSuggestion, setCharAiSuggestion] = useState<{ patch: any; summary: string } | null>(null);
   const [aiExtra, setAiExtra] = useState<{ names: string[]; traits: string[]; personality: string; backstory: string; appearance: string } | null>(null);
   // Topology inspector / turnaround / reference sheet state
+  const [renderQuality, setRenderQuality] = useState<string>(() => getProfileSetting());
   const [viewMode, setViewMode] = useState<'shaded' | 'wireframe' | 'overlay' | 'flow'>('shaded');
   const [loopHighlight, setLoopHighlight] = useState(false);
   const [figureTick, setFigureTick] = useState(0);
@@ -459,10 +460,9 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
       const clock = new THREE.Clock();
       let viewportVisible = true;
       const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      // Post-processing for High/Ultra profiles only: multisampled composer
+      // Post-processing: composer created once, enabled on High/Ultra profiles:
       // target (AA resolve) + subtle bloom. Captures never use this path.
-      if (['high', 'ultra'].includes(effectiveProfile())) {
-        try {
+      try {
           const [{ EffectComposer }, { RenderPass }, { UnrealBloomPass }, { OutputPass }] = await Promise.all([
             import('three/addons/postprocessing/EffectComposer.js'),
             import('three/addons/postprocessing/RenderPass.js'),
@@ -476,9 +476,8 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
           composer.addPass(new UnrealBloomPass(new THREE.Vector2(drawSize.x, drawSize.y), 0.22, 0.65, 0.85));
           composer.addPass(new OutputPass());
           composer.setSize(mount.clientWidth, mount.clientHeight);
-          postEnabled = true;
+          postEnabled = ['high', 'ultra'].includes(effectiveProfile());
         } catch { composer = null; postEnabled = false; }
-      }
       const renderOnce = () => { controls.update(); renderFrame(); };
       let elapsed = 0;
       const loop = () => {
@@ -647,6 +646,13 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
       if (k < 1) camTweenRef.current = requestAnimationFrame(step);
     };
     camTweenRef.current = requestAnimationFrame(step);
+  };
+
+  const applyRenderQuality = (value: string) => {
+    setProfileSetting(value as any);
+    setRenderQuality(value);
+    const eff = value === 'auto' ? effectiveProfile() : value;
+    (sceneRef.current as any)?.setRenderQuality?.(eff);
   };
 
   const resetCamera = () => {
@@ -1603,6 +1609,7 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
             <Field label="Eye shape"><select value={params.eyeShape || 'round'} onChange={e => set({ eyeShape: e.target.value })} aria-label="Eye shape">{EYE_SHAPES.map(x => <option key={x} value={x}>{titleCase(x)}</option>)}</select></Field>
             <Field label={`Brow thickness · ${Number(params.browThickness || 1).toFixed(2)}×`}><input type="range" min={0.6} max={1.6} step={0.01} value={params.browThickness || 1} aria-label="Brow thickness" onChange={e => set({ browThickness: Number(e.target.value) })} /></Field>
             <Field label={`Lip fullness · ${Number(params.lipFullness || 1).toFixed(2)}×`}><input type="range" min={0.7} max={1.5} step={0.01} value={params.lipFullness || 1} aria-label="Lip fullness" onChange={e => set({ lipFullness: Number(e.target.value) })} /></Field>
+            <Field label="Figure style"><span className="chip-row" role="group" aria-label="Figure style">{['realistic', 'blocky'].map(x => <button key={x} type="button" className={`chip ${(params.figureStyle || 'realistic') === x ? 'chip-active' : ''}`} aria-pressed={(params.figureStyle || 'realistic') === x} onClick={() => set({ figureStyle: x })}>{x === 'realistic' ? 'Realistic' : 'Blocky (legacy)'}</button>)}</span></Field>
             <Field label="Head construction"><select value={params.construction || 'sphere'} onChange={e => set({ construction: e.target.value })} aria-label="Head construction"><option value="sphere">Sphere base</option><option value="box">Box-subdivision base</option></select></Field>
             <Field label="Mouth topology"><select value={params.mouthTopology || 'a'} onChange={e => set({ mouthTopology: e.target.value })} aria-label="Mouth topology">{TOPOLOGY_OPTIONS.map(x => <option key={x.id} value={x.id}>{x.label}</option>)}</select></Field>
             <Field label="Nose topology"><select value={params.noseTopology || 'a'} onChange={e => set({ noseTopology: e.target.value })} aria-label="Nose topology">{TOPOLOGY_OPTIONS.map(x => <option key={x.id} value={x.id}>{x.label}</option>)}</select></Field>
@@ -1669,6 +1676,7 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
               {(design?.outfits || []).length === 0 && <p className="muted small">No saved outfits yet. Set the outfit fields, name it, and save.</p>}
             </div>
             <Field label="Preview lighting"><select value={params.lighting} onChange={e => set({ lighting: e.target.value })}>{LIGHTINGS.map(x => <option key={x} value={x}>{titleCase(x)}</option>)}</select></Field>
+            <Field label="Render quality"><select value={renderQuality} onChange={e => applyRenderQuality(e.target.value)} aria-label="Render quality"><option value="auto">Auto</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option></select></Field>
           </section>
 
           <section className="card char-sec-scroll" id="char-sec-accessories">
