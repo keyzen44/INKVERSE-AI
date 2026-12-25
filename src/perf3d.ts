@@ -11,7 +11,7 @@
  * their 2D modes; nothing in the writing flow depends on this module.
  */
 
-export type PerfProfile = 'low' | 'medium' | 'high';
+export type PerfProfile = 'low' | 'medium' | 'high' | 'ultra';
 export type ProfileSetting = PerfProfile | 'auto';
 
 export interface GpuCapabilities {
@@ -77,7 +77,7 @@ const STORAGE_KEY = 'inkverse.3d.profile';
 export function getProfileSetting(): ProfileSetting {
   try {
     const value = localStorage.getItem(STORAGE_KEY);
-    if (value === 'low' || value === 'medium' || value === 'high' || value === 'auto') return value;
+    if (value === 'low' || value === 'medium' || value === 'high' || value === 'ultra' || value === 'auto') return value;
   } catch { /* storage unavailable */ }
   return 'auto';
 }
@@ -105,6 +105,7 @@ export interface ProfileBudget {
 
 export function profileBudget(profile: PerfProfile = effectiveProfile()): ProfileBudget {
   if (profile === 'low') return { pixelRatioCap: 1, shadows: false, heroParticles: 0 };
+  if (profile === 'ultra') return { pixelRatioCap: 2, shadows: true, heroParticles: 300 };
   if (profile === 'high') return { pixelRatioCap: 2, shadows: true, heroParticles: 150 };
   return { pixelRatioCap: 1.5, shadows: true, heroParticles: 75 };
 }

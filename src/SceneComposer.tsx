@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, Clapperboard, MessageSquarePlus, Plus, Save, Trash2 , Copy } from 'lucide-react';
-import { api } from './api';
+import { Camera, Clapperboard, MessageSquarePlus, Plus, Save, Trash2, Copy, Upload } from 'lucide-react';
+import { api, getApiToken } from './api';
 import { useApp } from './context';
 import { Badge, Button, Field, PageHeading } from './ui';
 import { FALLBACK_DESIGN, buildFigure, buildKindMesh, makeLabel, type DesignParams } from './figure3d';
 import { profileBudget, watchContextLoss, watchVisibility } from './perf3d';
 import { createStudioRenderer, disposeObjectTree } from './sceneKit';
+import PerfHud, { usePerfHudSetting } from './PerfHud';
 
 interface SceneCharacter { entityId: string; x: number; z: number; rotY: number; pose: string; expression: string;  hidden?: boolean;}
-interface SceneObject { kind: string; label: string; x: number; z: number; rotY: number; scale: number;  hidden?: boolean; material?: string;}
+interface SceneObject { kind: string; label: string; x: number; z: number; rotY: number; scale: number;  hidden?: boolean; material?: string; locked?: boolean; }
 interface DialogueLine { characterId: string | null; text: string; seconds: number; }
 interface SceneCamera { preset: string; azimuth: number; elevation: number; distance: number; focusIndex: number; mode?: string; fov?: number; }
 interface SceneShot { id: string; name: string; duration: number; transition: string; camera: SceneCamera; }
@@ -19,11 +20,34 @@ interface Scene {
   lighting: string; transition?: string; camera: SceneCamera;
   characters: SceneCharacter[]; objects: SceneObject[]; dialogue: DialogueLine[];
   shots?: SceneShot[]; lightingRig?: LightingRig;
+  propTracks?: PropTrack[]; particles?: SceneParticles; worldId?: string | null;
   updatedAt?: string;
 }
 interface TemplateInfo { id: string; name: string; description: string; lighting: string; camera: SceneCamera; }
 
 /** Release Three.js allocations when scene previews rebuild or unmount. */
+
+
+// Local terrain decoders for imported worlds (mirrors WorldBuilder's format:
+// 33x33 grid, heights quantised x20, paint as 1089 chars '0'-'4').
+function decodeTerrainLocal(encoded?: string): number[] {
+  const out = new Array(1089).fill(0);
+  if (!encoded || typeof encoded !== 'string') return out;
+  const parts = encoded.split(',');
+  for (let i = 0; i < Math.min(out.length, parts.length); i++) {
+    const v = Number(parts[i]);
+    if (Number.isFinite(v)) out[i] = Math.max(-40, Math.min(120, v)) / 20;
+  }
+  return out;
+}
+function decodePaintLocal(encoded?: string): string[] {
+  const out = new Array(1089).fill('0');
+  if (encoded && typeof encoded === 'string') for (let i = 0; i < Math.min(out.length, encoded.length); i++) if ('01234'.includes(encoded[i])) out[i] = encoded[i];
+  return out;
+}
+interface PropKeyframe { t: number; x: number; z: number; rotY: number }
+interface PropTrack { propIndex: number; keys: PropKeyframe[] }
+interface SceneParticles { kind: string; density: number }
 
 const CAMERA_PRESETS = ['wide', 'medium', 'close-up', 'extreme-close-up', 'over-the-shoulder', 'high-angle', 'low-angle', 'custom'];
 const PRESET_DEFAULTS: Record<string, Partial<SceneCamera>> = {
@@ -104,6 +128,13 @@ export default function SceneComposerPage() {
   const selectedPropRef = useRef<number | null>(null);
   selectedPropRef.current = selectedPropIndex;
   const [shotPlaying, setShotPlaying] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [audioName, setAudioName] = useState('');
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioFileRef = useRef<HTMLInputElement | null>(null);
+  const perfFramesRef = useRef(0);
+  const [perfHud, togglePerfHud] = usePerfHudSetting();
   const [shotTime, setShotTime] = useState(0);
   const shotPlaybackRef = useRef<{ playing: boolean; elapsed: number }>({ playing: false, elapsed: 0 });
   // create-form state
@@ -137,6 +168,10 @@ export default function SceneComposerPage() {
 
   useEffect(() => { void loadScenes().then(list => { if (list[0]) { setScene(list[0]); setDraft(structuredClone(list[0])); } }).catch(() => undefined); void loadTemplates().catch(() => undefined); }, [loadScenes, loadTemplates]);
 
+  const modelMetaRef = useRef<Record<string, any>>({});
+  const glbCacheRef = useRef<Map<string, any>>(new Map());
+  const worldImportRef = useRef<any>(null);
+
   // Fetch designs for whoever is in the current scene.
   useEffect(() => {
     const needed = [...new Set((draft?.characters || []).map(c => c.entityId).filter(id => id && !designs[id]))];
@@ -148,12 +183,86 @@ export default function SceneComposerPage() {
         try {
           const result: any = await api(`/novels/${story.id}/characters/${id}/design?branchId=${story.branchId}`);
           found[id] = { ...FALLBACK_DESIGN, ...(result.design?.current || result.defaults || {}) };
+          if (result.design?.model) modelMetaRef.current[id] = result.design.model;
         } catch { found[id] = { ...FALLBACK_DESIGN }; }
       }
       if (!cancelled && Object.keys(found).length) setDesigns(current => ({ ...current, ...found }));
     })();
     return () => { cancelled = true; };
   }, [draft, designs, story.id, story.branchId]);
+
+  // Load saved character models (GLB/glTF/OBJ) so cast members render their
+  // actual saved model in scenes instead of the procedural figure.
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      for (const [id, meta] of Object.entries(modelMetaRef.current)) {
+        if (!meta || glbCacheRef.current.has(id)) continue;
+        try {
+          const token = getApiToken();
+          const response = await fetch(`/api/novels/${story.id}/characters/${id}/design/model?branchId=${story.branchId}`, {
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
+          });
+          if (!response.ok) continue;
+          const blob = await response.blob();
+          const head = await blob.slice(0, 4096).text().catch(() => '');
+          let parsed: any = null;
+          if (/^v\s+-?[\d.]/m.test(head) && /^f\s+[\d/]/m.test(head)) {
+            const { OBJLoader } = await import('three/addons/loaders/OBJLoader.js');
+            parsed = { scene: new OBJLoader().parse(await blob.text()), animations: [] };
+          } else {
+            const [{ GLTFLoader }, meshopt]: any[] = await Promise.all([
+              import('three/addons/loaders/GLTFLoader.js'),
+              import('three/addons/libs/meshopt_decoder.module.js').catch(() => null),
+            ]);
+            const loader = new GLTFLoader();
+            const decoder = meshopt?.MeshoptDecoder || meshopt?.default;
+            if (decoder && loader.setMeshoptDecoder) loader.setMeshoptDecoder(decoder);
+            try {
+              const { DRACOLoader } = await import('three/addons/loaders/DRACOLoader.js');
+              const draco = new DRACOLoader();
+              draco.setDecoderPath('/draco/');
+              draco.setDecoderConfig({ type: 'wasm' });
+              loader.setDRACOLoader(draco);
+            } catch { /* optional */ }
+            const url = URL.createObjectURL(blob);
+            try { parsed = await loader.loadAsync(url); } finally { URL.revokeObjectURL(url); }
+          }
+          if (!cancelled && parsed?.scene) {
+            glbCacheRef.current.set(id, parsed);
+            setDesigns(current => ({ ...current }));
+          }
+        } catch { /* procedural fallback stays */ }
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [designs, story.id, story.branchId]);
+
+  const [worlds, setWorlds] = useState<any[]>([]);
+  useEffect(() => {
+    void (async () => {
+      try {
+        const result: any = await api(`/novels/${story.id}/worlds3d?branchId=${story.branchId}`);
+        setWorlds(result.worlds || []);
+      } catch { setWorlds([]); }
+    })();
+  }, [story.id, story.branchId]);
+
+  useEffect(() => {
+    const worldId = draft?.worldId || null;
+    let cancelled = false;
+    void (async () => {
+      if (!worldId) { worldImportRef.current = null; syncViewport(); return; }
+      try {
+        const result: any = await api(`/novels/${story.id}/worlds3d?branchId=${story.branchId}`);
+        const found = (result.worlds || []).find((w: any) => w.id === worldId) || null;
+        if (!cancelled) { worldImportRef.current = found; syncViewport(); }
+      } catch {
+        if (!cancelled) { worldImportRef.current = null; syncViewport(); }
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [draft?.worldId, story.id, story.branchId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const syncViewport = useCallback(() => {
     const refs = sceneRef.current;
@@ -170,12 +279,73 @@ export default function SceneComposerPage() {
     if (refs.spot) { refs.spot.intensity = rig.spot; refs.spot.castShadow = profileBudget().shadows && rig.spot > 0; }
     if (refs.renderer) refs.renderer.toneMappingExposure = rig.exposure;
 
+    // Imported world backdrop (Evolution S4): saved terrain + objects + sky.
+    const importedWorld = worldImportRef.current;
+    const wSig = importedWorld ? `${importedWorld.id}|${importedWorld.updatedAt || ''}|${importedWorld.objects?.length || 0}` : '';
+    if (refs.worldSig !== wSig) {
+      refs.worldSig = wSig;
+      if (!refs.worldGroup) { refs.worldGroup = new THREE.Group(); refs.scene.add(refs.worldGroup); }
+      disposeObjectTree(refs.worldGroup);
+      if (importedWorld) {
+        const heights = decodeTerrainLocal(importedWorld.settings?.terrain);
+        const paint = decodePaintLocal(importedWorld.settings?.terrainPaint);
+        const geo = new THREE.PlaneGeometry(72, 72, 32, 32);
+        geo.rotateX(-Math.PI / 2);
+        const posAttr = geo.attributes.position;
+        const colors = new Float32Array(posAttr.count * 3);
+        const snowC = new THREE.Color('#eef2f5'); const bedC = new THREE.Color('#39544c');
+        const tmpC = new THREE.Color();
+        const paintHexes = ['', '#d9c08a', '#8a8378', '#eef2f5', '#4a6b5a'];
+        for (let i = 0; i < posAttr.count; i++) {
+          const x = posAttr.getX(i); const z = posAttr.getZ(i);
+          const gx = Math.max(0, Math.min(32, Math.round(((x + 36) / 72) * 32)));
+          const gz = Math.max(0, Math.min(32, Math.round(((z + 36) / 72) * 32)));
+          const idx = gz * 33 + gx;
+          const h = heights[idx] || 0;
+          posAttr.setY(i, h);
+          const p = paint[idx] || '0';
+          tmpC.set(p === '0' ? '#5a5148' : (paintHexes[Number(p)] || '#5a5148'));
+          if (h > 3.4) tmpC.lerp(snowC, Math.min(0.78, (h - 3.4) / 2.2));
+          else if (h < -0.9) tmpC.lerp(bedC, Math.min(0.62, (-0.9 - h) / 1.6));
+          colors[i * 3] = tmpC.r; colors[i * 3 + 1] = tmpC.g; colors[i * 3 + 2] = tmpC.b;
+        }
+        geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+        geo.computeVertexNormals();
+        const groundMesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
+        groundMesh.receiveShadow = profileBudget().shadows;
+        refs.worldGroup.add(groundMesh);
+        const sampleH = (x: number, z: number) => {
+          const gx = Math.max(0, Math.min(32, ((x + 36) / 72) * 32));
+          const gz = Math.max(0, Math.min(32, ((z + 36) / 72) * 32));
+          const x0 = Math.floor(gx); const z0 = Math.floor(gz); const x1 = Math.min(32, x0 + 1); const z1 = Math.min(32, z0 + 1);
+          const fx = gx - x0; const fz = gz - z0;
+          const at = (xx: number, zz: number) => heights[zz * 33 + xx] || 0;
+          return (at(x0, z0) * (1 - fx) + at(x1, z0) * fx) * (1 - fz) + (at(x0, z1) * (1 - fx) + at(x1, z1) * fx) * fz;
+        };
+        for (const obj of importedWorld.objects || []) {
+          if (obj.kind === 'character') continue;
+          const mesh = buildKindMesh(THREE, obj.kind, obj.color, obj.scale || 1, obj.material);
+          mesh.position.set(obj.x, sampleH(obj.x, obj.z) - 0.05, obj.z);
+          mesh.rotation.y = ((obj.rotY || 0) * Math.PI) / 180;
+          mesh.traverse((n: any) => { if (n.isMesh) { n.castShadow = profileBudget().shadows; n.receiveShadow = profileBudget().shadows; } });
+          refs.worldGroup.add(mesh);
+        }
+        if (!gradeBg) {
+          const skyHex: Record<string, string> = { dusk: '#2e3448', day: '#a8c8e8', night: '#141a2e', dawn: '#b98a6d' };
+          const skyColor = skyHex[importedWorld.settings?.sky || 'dusk'] || '#2e3448';
+          refs.scene.background = new THREE.Color(skyColor);
+          const rainy = importedWorld.settings?.weather === 'rain';
+          refs.scene.fog = importedWorld.settings?.fog === false ? null : new THREE.Fog(skyColor, rainy ? 13 : 26, rainy ? 52 : 85);
+        }
+      }
+    }
+
     // Characters: rebuild only when identity/design/pose signature changes.
     const seen = new Set<string>();
     for (const entry of current.characters) {
       seen.add(entry.entityId);
       const design = designsRef.current[entry.entityId] || FALLBACK_DESIGN;
-      const sig = JSON.stringify({ entry, design });
+      const sig = JSON.stringify({ entry, design, glb: glbCacheRef.current.has(entry.entityId) });
       let holder = refs.figures.get(entry.entityId);
       if (!holder) {
         holder = new THREE.Group();
@@ -183,8 +353,27 @@ export default function SceneComposerPage() {
         group.add(holder);
       }
       if (figureSigs.current.get(entry.entityId) !== sig) {
-        disposeObjectTree(holder);
-        const figure = buildFigure(THREE, { ...design, pose: entry.pose, expression: entry.expression });
+        if (holder.userData.glb) holder.clear(); else disposeObjectTree(holder);
+        holder.userData.glb = false;
+        if (refs.glbMixers) refs.glbMixers = refs.glbMixers.filter((m: any) => m.entityId !== entry.entityId);
+        const glb = glbCacheRef.current.get(entry.entityId);
+        let figure: any;
+        if (glb) {
+          figure = glb.scene.clone(true);
+          const box = new THREE.Box3().setFromObject(figure);
+          const size = new THREE.Vector3(); box.getSize(size);
+          const fit = size.y > 0 ? Number(design.height || 1.75) / size.y : 1;
+          figure.scale.setScalar(fit);
+          figure.position.y = -box.min.y * fit;
+          holder.userData.glb = true;
+          if (glb.animations?.length) {
+            const mixer = new THREE.AnimationMixer(figure);
+            mixer.clipAction(glb.animations[0]).play();
+            (refs.glbMixers ||= []).push({ mixer, entityId: entry.entityId });
+          }
+        } else {
+          figure = buildFigure(THREE, { ...design, pose: entry.pose, expression: entry.expression });
+        }
         holder.add(figure);
         figure.traverse((node: any) => { if (node.isMesh) { node.castShadow = profileBudget().shadows; node.receiveShadow = profileBudget().shadows; } });
         holder.userData.entityId = entry.entityId;
@@ -198,7 +387,7 @@ export default function SceneComposerPage() {
       holder.visible = !entry.hidden;
     }
     for (const [entityId, holder] of refs.figures) {
-      if (!seen.has(entityId)) { group.remove(holder); refs.figures.delete(entityId); figureSigs.current.delete(entityId); }
+      if (!seen.has(entityId)) { group.remove(holder); refs.figures.delete(entityId); figureSigs.current.delete(entityId); if (refs.glbMixers) refs.glbMixers = refs.glbMixers.filter((m: any) => m.entityId !== entityId); }
     }
 
     // Objects: rebuild the (small) prop group when they change.
@@ -218,6 +407,31 @@ export default function SceneComposerPage() {
         mesh.userData.index = index;
         refs.propGroup.add(mesh);
       });
+    }
+    // Particles (Evolution S4): budget-gated Points around the stage.
+    const particles = current.particles || { kind: 'none', density: 0.5 };
+    const pSig = `${particles.kind}|${particles.density}|${profileBudget().heroParticles}`;
+    if (refs.particleSig !== pSig) {
+      refs.particleSig = pSig;
+      if (refs.particlePoints) { refs.scene.remove(refs.particlePoints); disposeObjectTree(refs.particlePoints); refs.particlePoints = null; }
+      if (particles.kind !== 'none' && profileBudget().heroParticles > 0) {
+        const count = Math.max(50, Math.min(2400, Math.round(Number(particles.density || 0.5) * profileBudget().heroParticles * 12)));
+        const positions = new Float32Array(count * 3);
+        for (let i = 0; i < count; i++) {
+          positions[i * 3] = (Math.random() - 0.5) * 36;
+          positions[i * 3 + 1] = Math.random() * 12;
+          positions[i * 3 + 2] = (Math.random() - 0.5) * 36;
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        const palette: Record<string, number> = { rain: 0x9fc4e8, snow: 0xffffff, sparks: 0xffb35c, dust: 0xd8c9a3 };
+        const sizes: Record<string, number> = { rain: 0.06, snow: 0.09, sparks: 0.05, dust: 0.04 };
+        const points = new THREE.Points(geo, new THREE.PointsMaterial({ color: palette[particles.kind] || 0xffffff, size: sizes[particles.kind] || 0.06, transparent: true, opacity: 0.8, depthWrite: false }));
+        points.userData.kind = particles.kind;
+        points.frustumCulled = false;
+        refs.particlePoints = points;
+        refs.scene.add(points);
+      }
     }
     refs.attachPropGizmo?.(selectedPropRef.current);
   }, [nameOf]);
@@ -272,7 +486,31 @@ export default function SceneComposerPage() {
     applyCameraParams({ ...base, ...(refs.shotOverride || {}) });
   }, [applyCameraParams]);
 
+  const updateParticles = (dt: number) => {
+    const refs = sceneRef.current;
+    const points = refs?.particlePoints;
+    if (!points || !dt) return;
+    const kind = points.userData.kind;
+    const attr = points.geometry.attributes.position;
+    const fall = kind === 'rain' ? 26 : kind === 'snow' ? 2.2 : kind === 'sparks' ? -3 : 0.6;
+    const now = performance.now();
+    for (let i = 0; i < attr.count; i++) {
+      let y = attr.getY(i) - fall * dt;
+      let x = attr.getX(i);
+      if (kind === 'dust') x += Math.sin(now / 700 + i) * dt * 0.5;
+      if (kind === 'snow') x += Math.sin(now / 900 + i * 1.7) * dt * 0.8;
+      if (y > 12) y = 0.2;
+      if (y < 0) y = 12;
+      if (x > 18) x = -18; else if (x < -18) x = 18;
+      attr.setY(i, y); attr.setX(i, x);
+    }
+    attr.needsUpdate = true;
+  };
+
   const advanceShots = (dt: number) => {
+    const refsNow = sceneRef.current;
+    if (refsNow?.glbMixers?.length) for (const m of refsNow.glbMixers) m.mixer.update(dt);
+    updateParticles(dt);
     const playback = shotPlaybackRef.current;
     if (!playback.playing) return;
     const shots = draftRef.current?.shots || [];
@@ -286,6 +524,7 @@ export default function SceneComposerPage() {
     }
     const refs = sceneRef.current;
     if (refs) refs.shotOverride = shotParamsAt(shots, playback.elapsed);
+    posePropTracks(playback.elapsed);
     applyCamera();
     const t = Math.round(playback.elapsed * 10) / 10;
     setShotTime(prev => (Math.abs(prev - t) > 0.09 ? t : prev));
@@ -370,6 +609,7 @@ export default function SceneComposerPage() {
       const findPropTop = (index: number) => propGroup.children.find((c: any) => c.userData.index === index);
       const attachPropGizmo = (index: number | null) => {
         if (index === null || index === undefined) { propGizmo.detach(); propGizmo.enabled = false; return; }
+        if (draftRef.current?.objects?.[index]?.locked) { propGizmo.detach(); propGizmo.enabled = false; return; }
         const top = findPropTop(index);
         if (top) { propGizmo.attach(top); propGizmo.enabled = true; } else propGizmo.detach();
       };
@@ -397,6 +637,7 @@ export default function SceneComposerPage() {
       const loop = () => {
         if (!viewportVisible) { raf = 0; return; }
         raf = requestAnimationFrame(loop);
+        perfFramesRef.current++;
         const now = performance.now();
         const dt = Math.min(0.05, Math.max(0, (now - lastNow) / 1000));
         lastNow = now;
@@ -462,6 +703,7 @@ export default function SceneComposerPage() {
         const pi = pickPropIndex(event);
         if (pi !== null && pi !== undefined) {
           setSelectedPropIndex(pi);
+          if (draftRef.current?.objects?.[pi]?.locked) return;
           propDragIndex = pi;
           attachPropGizmo(pi);
           controls.enabled = false;
@@ -579,6 +821,9 @@ export default function SceneComposerPage() {
         dialogue: draft.dialogue,
         shots: draft.shots || [],
         lightingRig: draft.lightingRig || rigFromLighting(draft.lighting),
+        propTracks: draft.propTracks || [],
+        particles: draft.particles || { kind: 'none', density: 0.5 },
+        worldId: draft.worldId || null,
       }),
     });
     setScene(result.scene);
@@ -604,6 +849,9 @@ export default function SceneComposerPage() {
         dialogue: draft.dialogue,
         shots: draft.shots || [],
         lightingRig: draft.lightingRig || rigFromLighting(draft.lighting),
+        propTracks: draft.propTracks || [],
+        particles: draft.particles || { kind: 'none', density: 0.5 },
+        worldId: draft.worldId || null,
       }),
     });
     if (result.scene) { setScene(result.scene); setDraft(structuredClone(result.scene)); }
@@ -633,6 +881,211 @@ export default function SceneComposerPage() {
   const updateLine = (index: number, patch: Partial<DialogueLine>) => {
     if (!draft) return;
     patchDraft({ dialogue: draft.dialogue.map((l, i) => (i === index ? { ...l, ...patch } : l)) });
+  };
+
+
+  // ---- Evolution S4: prop animation tracks, capture, session audio ----
+  const posePropTracks = (time: number | null) => {
+    const refs = sceneRef.current;
+    const tracks = draftRef.current?.propTracks || [];
+    if (!refs?.propGroup || !tracks.length) return;
+    const objects = draftRef.current?.objects || [];
+    for (const track of tracks) {
+      const mesh = refs.propGroup.children.find((c: any) => c.userData.index === track.propIndex);
+      const obj = objects[track.propIndex];
+      if (!mesh) continue;
+      if (time === null || !track.keys?.length) {
+        if (obj) { mesh.position.set(obj.x, 0, obj.z); mesh.rotation.y = ((obj.rotY || 0) * Math.PI) / 180; }
+        continue;
+      }
+      const keys = track.keys;
+      let x = keys[0].x; let z = keys[0].z; let rotY = keys[0].rotY;
+      const last = keys[keys.length - 1];
+      if (time >= last.t) { x = last.x; z = last.z; rotY = last.rotY; }
+      else {
+        for (let i = 0; i < keys.length - 1; i++) {
+          const a = keys[i]; const b = keys[i + 1];
+          if (time >= a.t && time <= b.t) {
+            const f = b.t > a.t ? (time - a.t) / (b.t - a.t) : 0;
+            x = a.x + (b.x - a.x) * f; z = a.z + (b.z - a.z) * f; rotY = a.rotY + (b.rotY - a.rotY) * f;
+            break;
+          }
+        }
+      }
+      mesh.position.set(x, 0, z);
+      mesh.rotation.y = (rotY * Math.PI) / 180;
+    }
+  };
+
+  const addPropKeyframe = (propIndex: number) => {
+    if (!draft) return;
+    const obj = draft.objects[propIndex];
+    if (!obj) return;
+    const t = Math.round((shotPlaybackRef.current.elapsed || 0) * 10) / 10;
+    const prev = (draft.propTracks || []).find(tr => tr.propIndex === propIndex);
+    const keys = [...(prev?.keys || []), { t, x: obj.x, z: obj.z, rotY: obj.rotY || 0 }]
+      .filter((k, i, arr) => arr.findIndex(o => Math.abs(o.t - k.t) < 0.01) === i)
+      .sort((a, b) => a.t - b.t).slice(0, 20);
+    patchDraft({ propTracks: [...(draft.propTracks || []).filter(tr => tr.propIndex !== propIndex), { propIndex, keys }] });
+    toast(`Keyframe at ${t.toFixed(1)}s for “${obj.label}” — scrub or play the shot timeline to preview.`);
+  };
+  const removePropKeyframe = (propIndex: number, time: number) => {
+    if (!draft) return;
+    const tracks = (draft.propTracks || [])
+      .map(tr => (tr.propIndex === propIndex ? { ...tr, keys: tr.keys.filter(k => Math.abs(k.t - time) > 0.01) } : tr))
+      .filter(tr => tr.keys.length);
+    patchDraft({ propTracks: tracks });
+  };
+
+  const downloadBlob = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  };
+  const safeFileName = () => (draftRef.current?.name || 'scene').replace(/[^\w-]+/g, '-').toLowerCase() || 'scene';
+
+  const captureScreenshot = () => {
+    const refs = sceneRef.current;
+    const canvas = refs?.renderer?.domElement;
+    if (!canvas) { toast('The 3D viewport is not ready yet.', 'error'); return; }
+    refs.renderOnce?.();
+    canvas.toBlob((blob: Blob | null) => {
+      if (!blob) { toast('Screenshot capture failed in this browser.', 'error'); return; }
+      downloadBlob(blob, `${safeFileName()}.png`);
+      toast('Screenshot saved as PNG.');
+    }, 'image/png');
+  };
+
+  const toggleRecord = () => {
+    if (recording) {
+      const rec = recorderRef.current;
+      if (rec && rec.state !== 'inactive') rec.stop();
+      return;
+    }
+    const canvas = sceneRef.current?.renderer?.domElement;
+    if (!canvas || typeof MediaRecorder === 'undefined' || typeof (canvas as HTMLCanvasElement).captureStream !== 'function') {
+      toast('Video recording is not supported in this browser.', 'error');
+      return;
+    }
+    const stream = (canvas as HTMLCanvasElement).captureStream(30);
+    const mime = ['video/webm;codecs=vp9', 'video/webm'].find(m => { try { return MediaRecorder.isTypeSupported(m); } catch { return false; } }) || '';
+    const rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 8_000_000 } : undefined);
+    const chunks: BlobPart[] = [];
+    rec.ondataavailable = event => { if (event.data?.size) chunks.push(event.data); };
+    rec.onstop = () => {
+      setRecording(false);
+      downloadBlob(new Blob(chunks, { type: 'video/webm' }), `${safeFileName()}-shots.webm`);
+      toast('Shot recording saved as WebM.');
+    };
+    recorderRef.current = rec;
+    rec.start(200);
+    setRecording(true);
+    if (!shotPlaybackRef.current.playing && (draftRef.current?.shots || []).length) toggleShotPlayback();
+    toast('Recording the viewport — press “Stop recording” to download the WebM.');
+  };
+
+  const attachAudio = (file: File) => {
+    if (audioRef.current) URL.revokeObjectURL(audioRef.current.src);
+    const audio = new Audio(URL.createObjectURL(file));
+    audio.loop = true;
+    audioRef.current = audio;
+    setAudioName(file.name);
+    toast(`Audio “${file.name}” attached for this session — it plays along with shot playback (not saved with the scene).`);
+  };
+  const toggleAudio = () => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (audio.paused) void audio.play().catch(() => undefined);
+    else audio.pause();
+  };
+
+  const sceneImportRef = useRef<HTMLInputElement | null>(null);
+  const exportSceneJson = () => {
+    if (!draft) return;
+    downloadBlob(new Blob([JSON.stringify(draft, null, 2)], { type: 'application/json' }), `${safeFileName()}.scene.json`);
+    toast('Scene JSON exported.');
+  };
+  const importSceneJson = (file: File) => act(async () => {
+    let parsed: any;
+    try { parsed = JSON.parse(await file.text()); }
+    catch { toast('That file is not valid JSON.', 'error'); return; }
+    if (!parsed || typeof parsed !== 'object' || !parsed.camera || typeof parsed.camera !== 'object') {
+      toast('This JSON does not look like an Inkverse scene (camera settings missing).', 'error');
+      return;
+    }
+    const result: any = await api(`/novels/${story.id}/scenes3d`, {
+      method: 'POST',
+      body: JSON.stringify({
+        branchId: story.branchId,
+        name: `${typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name.trim() : 'Imported scene'} (imported)`,
+        chapterId: parsed.chapterId || null,
+        lighting: parsed.lighting || 'stage',
+        camera: parsed.camera,
+        characters: parsed.characters || [],
+        objects: parsed.objects || [],
+        dialogue: parsed.dialogue || [],
+        shots: parsed.shots || [],
+        lightingRig: parsed.lightingRig,
+        propTracks: parsed.propTracks || [],
+        particles: parsed.particles,
+        worldId: parsed.worldId || null,
+      }),
+    });
+    if (result.scene) {
+      setScene(result.scene);
+      setDraft(structuredClone(result.scene));
+      figureSigs.current.clear();
+      toast(`Imported as “${result.scene.name}”.`);
+    }
+  });
+
+
+  // ---- Scene Assistant (Evolution S7): description -> camera/light/particles ----
+  const [sceneAiPrompt, setSceneAiPrompt] = useState('');
+  const [sceneAiSuggestion, setSceneAiSuggestion] = useState<{ camera: Partial<SceneCamera>; grade: string; particles: SceneParticles; summary: string } | null>(null);
+  const suggestScene = () => {
+    const text = sceneAiPrompt.toLowerCase();
+    const camera: Partial<SceneCamera> = {};
+    const notes: string[] = [];
+    if (/close-up|close up|portrait/.test(text)) { camera.preset = 'close-up'; notes.push('close-up camera'); }
+    else if (/wide|epic|establishing|landscape/.test(text)) { camera.preset = 'wide'; notes.push('wide camera'); }
+    else if (/over-the-shoulder|over the shoulder/.test(text)) { camera.preset = 'over-the-shoulder'; notes.push('over-the-shoulder camera'); }
+    else if (/high-angle|high angle|bird/.test(text)) { camera.preset = 'high-angle'; notes.push('high-angle camera'); }
+    else if (/low-angle|low angle|heroic/.test(text)) { camera.preset = 'low-angle'; notes.push('low-angle camera'); }
+    if (/cinematic|film|movie|tracking shot/.test(text)) { camera.mode = 'cinematic'; notes.push('cinematic drift'); }
+    if (/first-person|pov|point of view/.test(text)) { camera.mode = 'first-person'; notes.push('first-person camera'); }
+    if (/top-down|overhead|orthographic|blueprint/.test(text)) { camera.mode = 'orthographic'; notes.push('orthographic camera'); }
+    const grade = /night|midnight|moonlight|dark alley/.test(text) ? 'moonlit'
+      : /noir|shadowy|mystery|detective/.test(text) ? 'noir'
+      : /warm|cozy|sunset|golden hour/.test(text) ? 'warm'
+      : /bright|daylight|morning|sunny/.test(text) ? 'daylight'
+      : /dusk|twilight/.test(text) ? 'dusk' : 'none';
+    if (grade !== 'none') notes.push(`${grade} colour grade`);
+    const particles: SceneParticles = /rain|storm/.test(text) ? { kind: 'rain', density: 0.7 }
+      : /snow/.test(text) ? { kind: 'snow', density: 0.6 }
+      : /spark|magic|fire|ember|spell/.test(text) ? { kind: 'sparks', density: 0.6 }
+      : /dust|desert|sand/.test(text) ? { kind: 'dust', density: 0.5 }
+      : { kind: 'none', density: 0.5 };
+    if (particles.kind !== 'none') notes.push(`${particles.kind} particles`);
+    if (!notes.length) {
+      setSceneAiSuggestion(null);
+      toast('The assistant could not map that description — try camera framing, lighting mood, or weather (rain, snow, sparks).', 'error');
+      return;
+    }
+    setSceneAiSuggestion({ camera, grade, particles, summary: notes.join(' · ') });
+  };
+  const applySceneSuggestion = () => {
+    if (!sceneAiSuggestion || !draft) return;
+    const camPatch: Partial<SceneCamera> = { ...sceneAiSuggestion.camera };
+    if (camPatch.preset && PRESET_DEFAULTS[camPatch.preset]) Object.assign(camPatch, PRESET_DEFAULTS[camPatch.preset]);
+    patchDraft({ camera: { ...draft.camera, ...camPatch }, particles: sceneAiSuggestion.particles });
+    if (sceneAiSuggestion.grade !== 'none') updateRig({ grade: sceneAiSuggestion.grade });
+    toast(`Applied: ${sceneAiSuggestion.summary}.`);
+    setSceneAiSuggestion(null);
+    setSceneAiPrompt('');
   };
 
   const totalSeconds = (draft?.dialogue || []).reduce((sum, l) => sum + (Number(l.seconds) || 0), 0);
@@ -701,10 +1154,16 @@ export default function SceneComposerPage() {
     if (playback.playing) {
       playback.playing = false;
       setShotPlaying(false);
+      audioRef.current?.pause();
     } else {
       if (playback.elapsed >= total) playback.elapsed = 0;
       playback.playing = true;
       setShotPlaying(true);
+      const audio = audioRef.current;
+      if (audio) {
+        if (playback.elapsed === 0) audio.currentTime = 0;
+        void audio.play().catch(() => undefined);
+      }
     }
   };
   const scrubShot = (value: number) => {
@@ -713,6 +1172,7 @@ export default function SceneComposerPage() {
     setShotPlaying(false);
     setShotTime(value);
     if (sceneRef.current) sceneRef.current.shotOverride = shotParamsAt(shots, value);
+    posePropTracks(value);
     applyCamera();
   };
   const stopShots = () => {
@@ -720,6 +1180,9 @@ export default function SceneComposerPage() {
     setShotPlaying(false);
     setShotTime(0);
     if (sceneRef.current) sceneRef.current.shotOverride = null;
+    posePropTracks(null);
+    const audio = audioRef.current;
+    if (audio) { audio.pause(); audio.currentTime = 0; }
     applyCamera();
   };
 
@@ -738,6 +1201,10 @@ export default function SceneComposerPage() {
           </div>
           <div className="scene-frame">
             <div ref={mountRef} className="scene-viewport" role="img" aria-label="3D cinematic scene preview with placed characters and props. Drag to orbit freely." />
+            <div className="button-row tight">
+              <Button onClick={togglePerfHud} aria-pressed={perfHud}>Perf HUD</Button>
+            </div>
+            {perfHud && draft && <PerfHud label="Scene" getStats={() => ({ frames: perfFramesRef.current, calls: sceneRef.current?.renderer?.info?.render?.calls || 0, triangles: sceneRef.current?.renderer?.info?.render?.triangles || 0 })} />}
             {aspect !== 'none' && <>
               <div className={`aspect-bar aspect-bar-top aspect-${aspect === '16:9' ? '169' : '239'}`} aria-hidden="true" />
               <div className={`aspect-bar aspect-bar-bottom aspect-${aspect === '16:9' ? '169' : '239'}`} aria-hidden="true" />
@@ -791,6 +1258,7 @@ export default function SceneComposerPage() {
                   </div>
                 )}
                 {(draft.camera?.mode || 'orbit') === 'cinematic' && <p className="muted small">Cinematic mode slowly drifts the azimuth around the focus character.</p>}
+                <Field label="Imported world backdrop"><select value={draft.worldId || ''} aria-label="Imported world backdrop" onChange={e => patchDraft({ worldId: e.target.value || null })}><option value="">None — studio stage</option>{worlds.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>
                 <h4>Lighting rig</h4>
                 <div className="field-grid-2">
                   <Field label={`Key light · ${Number(currentRig().key).toFixed(1)}`}><input type="range" min={0} max={4} step={0.1} value={currentRig().key} onChange={e => updateRig({ key: Number(e.target.value) })} /></Field>
@@ -801,6 +1269,20 @@ export default function SceneComposerPage() {
                   <Field label="Colour grade"><select value={currentRig().grade} onChange={e => updateRig({ grade: e.target.value })}>{Object.entries(GRADES).map(([id, g]) => <option key={id} value={id}>{g.label}</option>)}</select></Field>
                 </div>
                 <div className="field-grid-2">
+                  <Field label="Particles"><select value={draft.particles?.kind || 'none'} aria-label="Particle effect" onChange={e => patchDraft({ particles: { kind: e.target.value, density: draft.particles?.density ?? 0.5 } })}><option value="none">None</option><option value="rain">Rain</option><option value="snow">Snow</option><option value="sparks">Sparks</option><option value="dust">Dust</option></select></Field>
+                  <Field label={`Particle density · ${Math.round(Number(draft.particles?.density ?? 0.5) * 100)}%`}><input type="range" min={0} max={1} step={0.05} value={draft.particles?.density ?? 0.5} aria-label="Particle density" onChange={e => patchDraft({ particles: { kind: draft.particles?.kind || 'none', density: Number(e.target.value) } })} /></Field>
+                </div>
+                <div className="button-row tight">
+                  <Button icon={Camera} onClick={captureScreenshot}>Screenshot PNG</Button>
+                  <Button onClick={toggleRecord} aria-pressed={recording}>{recording ? 'Stop recording' : 'Record shots (WebM)'}</Button>
+                </div>
+                <div className="button-row tight">
+                  <input ref={audioFileRef} type="file" accept="audio/*" className="hidden-file-input" aria-label="Attach session audio" onChange={e => { const f = e.target.files?.[0]; if (f) attachAudio(f); e.target.value = ''; }} />
+                  <Button icon={Upload} onClick={() => audioFileRef.current?.click()}>Attach audio</Button>
+                  <Button onClick={toggleAudio} disabled={!audioName}>{audioName ? `Audio: ${audioName}` : 'No audio attached'}</Button>
+                </div>
+                <p className="muted small">Recording captures the viewport while shots play (WebM download). Attached audio is session-only and plays along with shot playback — it is not saved with the scene.</p>
+                <div className="field-grid-2">
                   <Field label={`Azimuth · ${draft.camera?.azimuth ?? 0}°`}><input type="range" min={-180} max={180} value={draft.camera?.azimuth ?? 0} onChange={e => patchDraft({ camera: { ...draft.camera, azimuth: Number(e.target.value), preset: 'custom' } })} /></Field>
                   <Field label={`Elevation · ${draft.camera?.elevation ?? 0}°`}><input type="range" min={2} max={80} value={draft.camera?.elevation ?? 0} onChange={e => patchDraft({ camera: { ...draft.camera, elevation: Number(e.target.value), preset: 'custom' } })} /></Field>
                   <Field label={`Distance · ${draft.camera?.distance ?? 8}m`}><input type="range" min={1} max={25} step={0.5} value={draft.camera?.distance ?? 8} onChange={e => patchDraft({ camera: { ...draft.camera, distance: Number(e.target.value), preset: 'custom' } })} /></Field>
@@ -809,6 +1291,9 @@ export default function SceneComposerPage() {
                   <Button icon={Save} variant="primary" onClick={saveScene} disabled={Boolean(busy)}>Save scene</Button>
                   <Button icon={Copy} onClick={duplicateScene} disabled={Boolean(busy)}>Duplicate</Button>
                   <Button icon={Trash2} variant="danger" onClick={deleteScene}>Delete</Button>
+                  <Button onClick={exportSceneJson} disabled={Boolean(busy)}>Export JSON</Button>
+                  <input ref={sceneImportRef} type="file" accept=".json,application/json" className="hidden-file-input" aria-label="Import scene JSON" onChange={e => { const f = e.target.files?.[0]; if (f) void importSceneJson(f); e.target.value = ''; }} />
+                  <Button onClick={() => sceneImportRef.current?.click()} disabled={Boolean(busy)}>Import JSON</Button>
                 </div>
                 {draft.mangaProjectId && <p className="muted small">Linked to a manga project — saving keeps that link; panel links are managed in Visual Studio.</p>}
               </section>
@@ -841,6 +1326,16 @@ export default function SceneComposerPage() {
                       <Field label="Z"><input type="number" step={0.5} value={obj.z} onChange={e => updateObject(i, { z: Number(e.target.value) })} /></Field>
                       <Field label={`Rotation · ${obj.rotY || 0}°`}><input type="range" min={-180} max={180} value={obj.rotY || 0} onChange={e => updateObject(i, { rotY: Number(e.target.value) })} /></Field>
                       <Field label="Material"><select value={obj.material || 'matte'} onChange={e => updateObject(i, { material: e.target.value })}><option value="matte">Matte</option><option value="satin">Satin</option><option value="glossy">Glossy</option><option value="metallic">Metallic</option></select></Field>
+                      <label className="check-row"><input type="checkbox" checked={Boolean(obj.locked)} aria-label={`Lock ${obj.label}`} onChange={e => updateObject(i, { locked: e.target.checked })} /> Locked (no drag or gizmo)</label>
+                      <div className="button-row tight">
+                        <Button onClick={() => addPropKeyframe(i)} aria-label={`Add keyframe for ${obj.label} at current shot time`}>Keyframe at {shotTime.toFixed(1)}s</Button>
+                      </div>
+                      {(draft.propTracks || []).filter(tr => tr.propIndex === i).flatMap(tr => tr.keys.map(k => (
+                        <div key={`${tr.propIndex}-${k.t}`} className="list-row">
+                          <span className="muted small">{k.t.toFixed(1)}s · x {k.x.toFixed(1)}, z {k.z.toFixed(1)}</span>
+                          <Button icon={Trash2} variant="danger" onClick={() => removePropKeyframe(i, k.t)} aria-label={`Delete keyframe at ${k.t.toFixed(1)}s for ${obj.label}`}>Delete</Button>
+                        </div>
+                      )))}
                     </div>
                   </div>
                 ))}
@@ -881,6 +1376,17 @@ export default function SceneComposerPage() {
                   </Field>
                 )}
                 <p className="muted small">Shot transitions are stored for animatic planning; preview playback always interpolates smoothly between consecutive shots.</p>
+              </section>
+
+              <section className="card">
+                <h3><Clapperboard size={15} /> Scene assistant</h3>
+                <p className="muted small">Describe the shot — the assistant suggests camera, lighting grade and particles for preview. Nothing changes until you apply.</p>
+                <Field label="Scene description"><textarea value={sceneAiPrompt} onChange={e => setSceneAiPrompt(e.target.value)} rows={2} placeholder="A cinematic night scene with two characters under blue moonlight and light rain" aria-label="Scene assistant description" /></Field>
+                <div className="button-row tight">
+                  <Button onClick={suggestScene}>Suggest scene</Button>
+                  {sceneAiSuggestion && <Button onClick={applySceneSuggestion}>Apply suggestion</Button>}
+                </div>
+                {sceneAiSuggestion && <p className="muted small" role="status">Suggested: {sceneAiSuggestion.summary}</p>}
               </section>
 
               <section className="card">

@@ -16,6 +16,7 @@ import { createStudioRenderer, disposeObjectTree } from './sceneKit';
 interface Asset3d {
   id: string; name: string; category: string; kind: string; format: string; size: number;
   thumbnail: string | null; material: { color: string; roughness: number; metalness: number } | null;
+  tags?: string[]; prefab?: { objects: { kind: string; name: string }[] } | null;
   createdAt?: string;
 }
 const CATEGORIES = [
@@ -30,6 +31,9 @@ export default function AssetLibraryPage() {
   const [busy, setBusy] = useState('');
   const [filter, setFilter] = useState('all');
   const [uploadCategory, setUploadCategory] = useState('prop');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [tagFilter, setTagFilter] = useState('all');
+  const [uploadTags, setUploadTags] = useState('');
   const [applyCharacterId, setApplyCharacterId] = useState('');
   const [previewName, setPreviewName] = useState('');
   const [previewStatus, setPreviewStatus] = useState('');
@@ -42,7 +46,14 @@ export default function AssetLibraryPage() {
   const previewCleanupRef = useRef<(() => void) | null>(null);
 
   const characters = useMemo(() => story.data.entities.filter(e => e.type === 'Character'), [story.data.entities]);
-  const visible = filter === 'all' ? assets : assets.filter(a => a.category === filter);
+  const allTags = useMemo(() => [...new Set(assets.flatMap(a => a.tags || []))].sort(), [assets]);
+  const visible = assets.filter(a => {
+    if (filter !== 'all' && a.category !== filter && !(filter === 'prefab' && a.kind === 'prefab')) return false;
+    if (tagFilter !== 'all' && !(a.tags || []).includes(tagFilter)) return false;
+    const q = searchQuery.trim().toLowerCase();
+    if (q && !`${a.name} ${a.category} ${a.kind} ${(a.tags || []).join(' ')}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
 
   const load = useCallback(async () => {
     try {
@@ -70,6 +81,7 @@ export default function AssetLibraryPage() {
         'Content-Type': 'application/octet-stream',
         'x-asset-name': encodeURIComponent(file.name),
         'x-asset-category': uploadCategory,
+        'x-asset-tags': uploadTags,
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
     });
@@ -83,7 +95,7 @@ export default function AssetLibraryPage() {
     if (!matName.trim()) return;
     const result: any = await api(`/novels/${story.id}/assets3d`, {
       method: 'POST',
-      body: JSON.stringify({ branchId: story.branchId, name: matName.trim(), category: 'material', material: { color: matColor, roughness: matRoughness, metalness: matMetalness } }),
+      body: JSON.stringify({ branchId: story.branchId, name: matName.trim(), category: 'material', material: { color: matColor, roughness: matRoughness, metalness: matMetalness }, tags: uploadTags.split(',').map(s => s.trim()).filter(Boolean) }),
     });
     setAssets(result.assets || []);
     setMatName('');
@@ -157,9 +169,15 @@ export default function AssetLibraryPage() {
       draco.setDecoderConfig({ type: 'wasm' });
       loader.setDRACOLoader(draco);
     } catch { /* optional */ }
-    const url = URL.createObjectURL(blob);
     let gltf: any;
-    try { gltf = await loader.loadAsync(url); } finally { URL.revokeObjectURL(url); }
+    const blobHead = await blob.slice(0, 4096).text().catch(() => '');
+    if (/^v\s+-?[\d.]/m.test(blobHead) && /^f\s+[\d/]/m.test(blobHead)) {
+      const { OBJLoader } = await import('three/addons/loaders/OBJLoader.js');
+      gltf = { scene: new OBJLoader().parse(await blob.text()), animations: [] };
+    } else {
+      const url = URL.createObjectURL(blob);
+      try { gltf = await loader.loadAsync(url); } finally { URL.revokeObjectURL(url); }
+    }
     const model = gltf.scene || new THREE.Group();
     const box = new THREE.Box3().setFromObject(model);
     const size = new THREE.Vector3(); box.getSize(size);
@@ -219,10 +237,11 @@ export default function AssetLibraryPage() {
       <div className="studio3d-layout">
         <section className="card studio3d-main">
           <div className="studio3d-toolbar">
-            <input ref={fileRef} type="file" accept=".glb,.gltf,model/gltf-binary,model/gltf+json" className="hidden-file-input" aria-label="Upload 3D asset file"
+            <input ref={fileRef} type="file" accept=".glb,.gltf,.obj,model/gltf-binary,model/gltf+json,model/obj" className="hidden-file-input" aria-label="Upload 3D asset file"
               onChange={e => { const f = e.target.files?.[0]; if (f) void uploadModel(f); e.target.value = ''; }} />
             <Field label="Upload category"><select value={uploadCategory} onChange={e => setUploadCategory(e.target.value)} aria-label="Asset upload category">{UPLOAD_CATEGORIES.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}</select></Field>
             <Button icon={Upload} onClick={() => fileRef.current?.click()} disabled={Boolean(busy)}>Upload model</Button>
+            <Field label="Tags (comma separated)"><input value={uploadTags} onChange={e => setUploadTags(e.target.value)} placeholder="castle, stone" aria-label="Asset tags" /></Field>
             <span className="muted small">GLB/glTF up to 25 MB — validated and stored privately, like character models.</span>
           </div>
           <div ref={previewMountRef} className="scene-viewport" style={{ height: 360 }} role="img" aria-label="3D asset preview viewport. Choose Preview on an asset to load it here." />
@@ -242,6 +261,15 @@ export default function AssetLibraryPage() {
         <aside className="studio3d-side">
           <section className="card">
             <h3>Library</h3>
+            <Field label="Search assets"><input value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Name, tag or category…" aria-label="Search assets" /></Field>
+            {allTags.length > 0 && (
+              <div className="chip-row" role="group" aria-label="Asset tag filter">
+                <button type="button" className={`chip ${tagFilter === 'all' ? 'chip-active' : ''}`} aria-pressed={tagFilter === 'all'} onClick={() => setTagFilter('all')}>All tags</button>
+                {allTags.map(tag => (
+                  <button key={tag} type="button" className={`chip ${tagFilter === tag ? 'chip-active' : ''}`} aria-pressed={tagFilter === tag} onClick={() => setTagFilter(tag)}>{tag}</button>
+                ))}
+              </div>
+            )}
             <div className="chip-row" role="group" aria-label="Asset category filter">
               <button type="button" className={`chip ${filter === 'all' ? 'chip-active' : ''}`} aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>All</button>
               {CATEGORIES.map(c => (
@@ -263,7 +291,8 @@ export default function AssetLibraryPage() {
                       : <Box size={18} />}
                   <span>
                     <strong>{asset.name}</strong>
-                    <span className="muted small"> · {asset.category} · {asset.kind === 'material' ? `roughness ${asset.material?.roughness ?? ''}, metalness ${asset.material?.metalness ?? ''}` : `${asset.format.toUpperCase()} · ${(asset.size / 1024).toFixed(0)} KB`}</span>
+                    <span className="muted small"> · {asset.category} · {asset.kind === 'material' ? `roughness ${asset.material?.roughness ?? ''}, metalness ${asset.material?.metalness ?? ''}` : asset.kind === 'prefab' ? `prefab · ${asset.prefab?.objects?.length || 0} objects` : `${asset.format.toUpperCase()} · ${(asset.size / 1024).toFixed(0)} KB`}{asset.tags?.length ? ` · ${asset.tags.join(', ')}` : ''}</span>
+                    {asset.kind === 'prefab' && <span className="muted small"> Insert from World Builder → World tools.</span>}
                   </span>
                   <span className="button-row tight">
                     {asset.kind === 'model' && <Button icon={Eye} onClick={() => void previewAsset(asset)} aria-label={`Preview ${asset.name}`}>Preview</Button>}
@@ -272,7 +301,7 @@ export default function AssetLibraryPage() {
                   </span>
                 </div>
               ))}
-              {visible.length === 0 && <p className="muted small">No assets in this category yet — upload a model or save a material preset.</p>}
+              {visible.length === 0 && <p className="muted small">No assets match — upload a model, save a material preset, or clear the search.</p>}
             </div>
             <Badge tone="neutral">Assets stay private to this story and reuse the hardened upload path.</Badge>
           </section>

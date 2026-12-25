@@ -21,6 +21,11 @@ export interface DesignParams {
   headScale?: number; breadth?: number; materialFinish?: string;
   poseJoints?: Record<string, number>;
   ikTarget?: { x: number; y: number } | null;
+  /** Evolution S2: facial proportions, limb lengths, muscle, material tuning. */
+  noseSize?: number; earSize?: number; jawWidth?: number; chinLength?: number; eyeScale?: number;
+  armLength?: number; legLength?: number; muscle?: number;
+  roughness?: number; metalness?: number;
+  skeletonPose?: Record<string, { x: number; y: number; z: number }>;
 }
 
 export const FALLBACK_DESIGN: DesignParams = {
@@ -61,13 +66,18 @@ export function solveTwoBoneIK(l1: number, l2: number, tx: number, ty: number) {
   return { shoulder: targetAngle - alpha, elbow: Math.PI - interior, reachable: Math.hypot(tx, ty) <= a + b };
 }
 
-const mat = (THREE: any, color: string, flat = true, finish?: string) => {
+const mat = (THREE: any, color: string, flat = true, finish?: string, tune?: { roughness?: number; metalness?: number }) => {
   const f = FIGURE_FINISHES[finish || ''] || FIGURE_FINISHES.matte;
-  return new THREE.MeshStandardMaterial({ color, roughness: f.roughness, metalness: f.metalness, flatShading: flat });
+  return new THREE.MeshStandardMaterial({
+    color,
+    roughness: tune?.roughness !== undefined ? tune.roughness : f.roughness,
+    metalness: tune?.metalness !== undefined ? tune.metalness : f.metalness,
+    flatShading: flat,
+  });
 };
 
-function limb(THREE: any, length: number, radius: number, color: string, finish?: string) {
-  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.82, radius, length, 10), mat(THREE, color, true, finish));
+function limb(THREE: any, length: number, radius: number, color: string, finish?: string, tune?: { roughness?: number; metalness?: number }) {
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.82, radius, length, 10), mat(THREE, color, true, finish, tune));
   mesh.position.y = -length / 2;
   const pivot = new THREE.Group();
   pivot.add(mesh);
@@ -78,19 +88,27 @@ function limb(THREE: any, length: number, radius: number, color: string, finish?
 export function buildFigure(THREE: any, design: DesignParams): any {
   const d = { ...FALLBACK_DESIGN, ...design };
   const H = Math.max(1.1, Math.min(2.4, Number(d.height) || 1.75));
-  const bulk = 0.8 + (Math.max(1, Math.min(5, Number(d.build) || 3)) - 1) * 0.16;
+  const muscle = Math.max(0, Math.min(1, Number(d.muscle) || 0));
+  const bulk = (0.8 + (Math.max(1, Math.min(5, Number(d.build) || 3)) - 1) * 0.16) * (1 + muscle * 0.25);
   const figure = new THREE.Group();
   const finish = d.materialFinish || 'matte';
-  const skin = mat(THREE, d.skinTone, true, finish);
-  const top = mat(THREE, d.outfitColor, true, finish);
-  const bottom = mat(THREE, shade(d.outfitColor, -28), true, finish);
-  const hair = mat(THREE, d.hairColor, true, finish);
-  const accent = mat(THREE, d.accentColor, true, finish);
+  const tuneNum = (v: any) => (v !== undefined && Number.isFinite(Number(v)) ? Math.max(0, Math.min(1, Number(v))) : undefined);
+  const tune = { roughness: tuneNum(d.roughness), metalness: tuneNum(d.metalness) };
+  const skin = mat(THREE, d.skinTone, true, finish, tune);
+  const top = mat(THREE, d.outfitColor, true, finish, tune);
+  const bottom = mat(THREE, shade(d.outfitColor, -28), true, finish, tune);
+  const hair = mat(THREE, d.hairColor, true, finish, tune);
+  const accent = mat(THREE, d.accentColor, true, finish, tune);
   const headScale = Math.max(0.8, Math.min(1.3, Number(d.headScale) || 1));
   const breadth = Math.max(0.8, Math.min(1.3, Number(d.breadth) || 1));
+  const faceScale = (v: any) => Math.max(0.7, Math.min(1.4, Number(v) || 1));
+  const noseScale = faceScale(d.noseSize); const earScale = faceScale(d.earSize);
+  const jawWidth = faceScale(d.jawWidth); const chinScale = faceScale(d.chinLength); const eyeScale = faceScale(d.eyeScale);
+  const armScale = Math.max(0.85, Math.min(1.15, Number(d.armLength) || 1));
+  const legScale = Math.max(0.85, Math.min(1.15, Number(d.legLength) || 1));
   const bulkX = bulk * breadth;
 
-  const legLen = H * 0.46;
+  const legLen = H * 0.46 * legScale;
   const torsoLen = H * 0.3;
   const headR = H * 0.075 * headScale;
 
@@ -98,7 +116,7 @@ export function buildFigure(THREE: any, design: DesignParams): any {
   const hipY = legLen;
   const legPivots: any[] = [];
   for (const side of [-1, 1]) {
-    const leg = limb(THREE, legLen, 0.045 * H * bulk, d.outfitBottom === 'skirt' ? d.skinTone : shade(d.outfitColor, -28), finish);
+    const leg = limb(THREE, legLen, 0.045 * H * bulk, d.outfitBottom === 'skirt' ? d.skinTone : shade(d.outfitColor, -28), finish, tune);
     leg.position.set(side * 0.055 * H * bulkX, hipY, 0);
     figure.add(leg);
     legPivots.push(leg);
@@ -121,7 +139,7 @@ export function buildFigure(THREE: any, design: DesignParams): any {
   figure.add(belt);
 
   // Arms (two-bone: shoulder pivot -> elbow pivot -> forearm + hand)
-  const armLen = H * 0.34;
+  const armLen = H * 0.34 * armScale;
   const upperLen = armLen * 0.55;
   const foreLen = armLen - upperLen;
   const buildArm = (side: number) => {
@@ -153,12 +171,13 @@ export function buildFigure(THREE: any, design: DesignParams): any {
   head.position.y = neckY + headR * 0.95;
   const skull = new THREE.Mesh(new THREE.SphereGeometry(headR, 18, 14), skin);
   skull.scale.y = 1.12;
+  skull.scale.x = jawWidth;
   head.add(skull);
   // Eyes
   const eyeMat = mat(THREE, d.eyeColor, false);
   for (const side of [-1, 1]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.11, 8, 8), eyeMat);
-    eye.position.set(side * headR * 0.36, headR * 0.08, headR * 0.92);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.11 * eyeScale, 8, 8), eyeMat);
+    eye.position.set(side * headR * 0.36 * jawWidth, headR * 0.08, headR * 0.92);
     head.add(eye);
   }
   // Mouth line varies with expression
@@ -170,6 +189,24 @@ export function buildFigure(THREE: any, design: DesignParams): any {
   mouth.position.set(0, -headR * 0.42, headR * 0.94);
   if (d.expression === 'sad') mouth.rotation.z = Math.PI;
   head.add(mouth);
+  // Facial proportions (Evolution S2): nose, ears, jaw mass, chin.
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(headR * 0.14 * noseScale, headR * 0.34 * noseScale, 8), skin);
+  nose.rotation.x = Math.PI / 2;
+  nose.position.set(0, -headR * 0.08, headR * (0.9 + 0.12 * noseScale));
+  head.add(nose);
+  for (const side of [-1, 1]) {
+    const ear = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.16 * earScale, 8, 8), skin);
+    ear.position.set(side * headR * 0.98 * jawWidth, headR * 0.02, 0);
+    ear.scale.set(0.55, 1, 0.8);
+    head.add(ear);
+  }
+  const jaw = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.62, 12, 10), skin);
+  jaw.position.set(0, -headR * 0.52, headR * 0.38);
+  jaw.scale.set(jawWidth, chinScale * 0.8, 1);
+  head.add(jaw);
+  const chin = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.2 * chinScale, 8, 8), skin);
+  chin.position.set(0, -headR * (0.72 + 0.1 * chinScale), headR * 0.62);
+  head.add(chin);
 
   // Hair
   addHair(THREE, head, d, headR, hair);

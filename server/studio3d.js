@@ -37,11 +37,13 @@ function detectModelFormat(buffer) {
     }
     return 'gltf';
   }
-  throw fail(400, 'That file is not a .glb or .gltf model.');
+  const head = buffer.subarray(0, 65536).toString('utf8');
+  if (!head.includes('\u0000') && /^v\s+-?[\d.]/m.test(head) && /^f\s+[\d/]/m.test(head)) return 'obj';
+  throw fail(400, 'That file is not a .glb, .gltf or .obj model.');
 }
 
-export const WORLD_KINDS = ['location', 'building', 'mountain', 'forest', 'river', 'ocean', 'landmark', 'custom'];
-export const WORLD_SETTING_KEYS = ['sky', 'fog', 'grid', 'mountainCount', 'forestCount', 'waterLevel', 'terrain', 'terrainPaint', 'timeOfDay', 'dayCycle', 'weather', 'wind', 'clouds'];
+export const WORLD_KINDS = ['location', 'building', 'mountain', 'forest', 'river', 'ocean', 'landmark', 'custom', 'character'];
+export const WORLD_SETTING_KEYS = ['sky', 'fog', 'grid', 'mountainCount', 'forestCount', 'waterLevel', 'terrain', 'terrainPaint', 'timeOfDay', 'dayCycle', 'weather', 'wind', 'clouds', 'seed', 'vegetation'];
 export const CAMERA_MODES = ['orbit', 'first-person', 'third-person', 'cinematic', 'orthographic'];
 export const MATERIAL_FINISHES = ['matte', 'satin', 'glossy', 'metallic'];
 export const ASSET_CATEGORIES = ['character', 'world', 'prop', 'effect', 'material'];
@@ -71,6 +73,10 @@ function cleanDesignParams(input) {
   if (Array.isArray(src.accessories)) out.accessories = src.accessories.filter(v => typeof v === 'string').map(v => v.slice(0, 30)).slice(0, 10);
   if (src.poseJoints !== undefined) out.poseJoints = cleanPoseJoints(src.poseJoints);
   if (src.ikTarget !== undefined) out.ikTarget = cleanIkTarget(src.ikTarget);
+  for (const key of ['noseSize', 'earSize', 'jawWidth', 'chinLength', 'eyeScale']) if (Number.isFinite(Number(src[key]))) out[key] = clampNum(src[key], 1, 0.7, 1.4);
+  for (const key of ['armLength', 'legLength']) if (Number.isFinite(Number(src[key]))) out[key] = clampNum(src[key], 1, 0.85, 1.15);
+  for (const key of ['muscle', 'roughness', 'metalness']) if (Number.isFinite(Number(src[key]))) out[key] = clampNum(src[key], key === 'roughness' ? 0.75 : 0, 0, 1);
+  if (src.skeletonPose !== undefined) out.skeletonPose = cleanSkeletonPose(src.skeletonPose);
   return out;
 }
 export const CAMERA_PRESETS = ['wide', 'medium', 'close-up', 'extreme-close-up', 'over-the-shoulder', 'high-angle', 'low-angle', 'custom'];
@@ -79,6 +85,7 @@ export const DESIGN_DEFAULTS = {
   outfitTop: 'tunic', outfitBottom: 'trousers', outfitColor: '#3f6d8e', accentColor: '#c9a45c',
   pose: 'stand', expression: 'neutral', accessories: [], lighting: 'studio',
   headScale: 1, breadth: 1, materialFinish: 'matte', poseJoints: {}, ikTarget: null,
+  noseSize: 1, earSize: 1, jawWidth: 1, chinLength: 1, eyeScale: 1, armLength: 1, legLength: 1, muscle: 0, roughness: 0.75, metalness: 0, skeletonPose: {},
 };
 
 export function defaultDesignFor(entity) {
@@ -159,7 +166,7 @@ function cleanSceneObjects(list) {
   if (!Array.isArray(list) || list.length > 30) throw fail(400, 'A scene can hold at most 30 background objects.');
   return list.map((entry, i) => {
     if (!entry || typeof entry !== 'object' || typeof entry.label !== 'string' || !entry.label.trim()) throw fail(400, `Scene object ${i + 1} needs a label.`);
-    return { kind: String(entry.kind || 'custom').slice(0, 30), label: entry.label.trim().slice(0, 80), x: num(entry.x, 0), z: num(entry.z, 0), rotY: num(entry.rotY, 0), scale: num(entry.scale, 1), hidden: entry.hidden === true, material: MATERIAL_FINISHES.includes(entry.material) ? entry.material : 'matte' };
+    return { kind: String(entry.kind || 'custom').slice(0, 30), label: entry.label.trim().slice(0, 80), x: num(entry.x, 0), z: num(entry.z, 0), rotY: num(entry.rotY, 0), scale: num(entry.scale, 1), hidden: entry.hidden === true, locked: entry.locked === true, material: MATERIAL_FINISHES.includes(entry.material) ? entry.material : 'matte' };
   });
 }
 function cleanSceneDialogue(list, data) {
@@ -207,6 +214,48 @@ function cleanLightingRig(input) {
     exposure: clampNum(input.exposure, 1.05, 0.4, 2),
     grade: grades.includes(input.grade) ? input.grade : 'none',
   };
+}
+
+function cleanSkeletonPose(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const out = {};
+  for (const [name, rot] of Object.entries(value).slice(0, 200)) {
+    if (typeof name !== 'string' || !name || rot === null || typeof rot !== 'object') continue;
+    out[name.slice(0, 60)] = { x: clampNum(rot.x, 0, -180, 180), y: clampNum(rot.y, 0, -180, 180), z: clampNum(rot.z, 0, -180, 180) };
+  }
+  return out;
+}
+function cleanPropTracks(list) {
+  if (list === undefined) return undefined;
+  if (!Array.isArray(list) || list.length > 30) throw fail(400, 'Prop animation tracks are invalid.');
+  return list.map((track, i) => {
+    if (!track || typeof track !== 'object' || Array.isArray(track)) throw fail(400, `Prop track ${i + 1} is invalid.`);
+    const keys = Array.isArray(track.keys) ? track.keys.slice(0, 20).map(k => ({
+      t: clampNum(k?.t, 0, 0, 60), x: clampNum(k?.x, 0, -30, 30), z: clampNum(k?.z, 0, -30, 30), rotY: clampNum(k?.rotY, 0, -180, 180),
+    })).sort((a, b) => a.t - b.t) : [];
+    return { propIndex: Math.min(29, Math.max(0, Math.floor(num(track.propIndex, 0)))), keys };
+  });
+}
+const PARTICLE_KINDS = ['none', 'rain', 'snow', 'sparks', 'dust'];
+function cleanParticles(input) {
+  if (input === undefined) return undefined;
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw fail(400, 'Particle settings are invalid.');
+  return { kind: PARTICLE_KINDS.includes(input.kind) ? input.kind : 'none', density: clampNum(input.density, 0.5, 0, 1) };
+}
+function cleanTags(value) {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.filter(v => typeof v === 'string').map(v => v.trim().slice(0, 30)).filter(Boolean))].slice(0, 8);
+}
+function cleanPrefabObjects(list) {
+  if (!Array.isArray(list) || list.length > 60) throw fail(400, 'Prefab object lists can hold at most 60 objects.');
+  return list.map((o, i) => {
+    if (!o || typeof o !== 'object' || Array.isArray(o)) throw fail(400, `Prefab object ${i + 1} is invalid.`);
+    return {
+      kind: WORLD_KINDS.includes(o.kind) ? o.kind : 'custom',
+      name: typeof o.name === 'string' && o.name.trim() ? o.name.trim().slice(0, 80) : `Object ${i + 1}`,
+      x: clampNum(o.x, 0, -60, 60), z: clampNum(o.z, 0, -60, 60), rotY: clampNum(o.rotY, 0, -180, 180), scale: clampNum(o.scale, 1, 0.2, 4),
+    };
+  });
 }
 
 export function attachStudio3d(app, store, storage = createStorage()) {
@@ -388,7 +437,7 @@ export function attachStudio3d(app, store, storage = createStorage()) {
     });
   }));
 
-  const DESIGN_KEYS = ['height', 'build', 'skinTone', 'eyeColor', 'hairStyle', 'hairColor', 'outfitTop', 'outfitBottom', 'outfitColor', 'accentColor', 'pose', 'expression', 'accessories', 'lighting', 'headScale', 'breadth', 'materialFinish', 'poseJoints', 'ikTarget'];
+  const DESIGN_KEYS = ['height', 'build', 'skinTone', 'eyeColor', 'hairStyle', 'hairColor', 'outfitTop', 'outfitBottom', 'outfitColor', 'accentColor', 'pose', 'expression', 'accessories', 'lighting', 'headScale', 'breadth', 'materialFinish', 'poseJoints', 'ikTarget', 'noseSize', 'earSize', 'jawWidth', 'chinLength', 'eyeScale', 'armLength', 'legLength', 'muscle', 'roughness', 'metalness', 'skeletonPose'];
   app.put('/api/novels/:id/characters/:characterId/design', route((req, res) => {
     const { novel, branch } = branchOf(store, req);
     const character = findCharacter(branch.data, req.params.characterId);
@@ -404,6 +453,7 @@ export function attachStudio3d(app, store, storage = createStorage()) {
     for (const key of DESIGN_KEYS) if (req.body[key] !== undefined) entry.current[key] = req.body[key];
     if (req.body.poseJoints !== undefined) entry.current.poseJoints = cleanPoseJoints(req.body.poseJoints);
     if (req.body.ikTarget !== undefined) entry.current.ikTarget = cleanIkTarget(req.body.ikTarget);
+    if (req.body.skeletonPose !== undefined) entry.current.skeletonPose = cleanSkeletonPose(req.body.skeletonPose);
     entry.updatedAt = nowIso();
     touch(store, novel);
     res.json({ design: publicEntry(entry) });
@@ -551,9 +601,13 @@ export function attachStudio3d(app, store, storage = createStorage()) {
 
   app.post('/api/novels/:id/assets3d', route((req, res) => {
     const { novel } = branchOf(store, req); ensure(novel);
-    if (req.body.category !== 'material') throw fail(400, 'Model assets are uploaded as files; JSON assets in this library are material presets.');
+    const prefab = req.body.kind === 'prefab';
+    if (prefab && !['world', 'prop', 'character', 'effect'].includes(req.body.category)) throw fail(400, 'Choose a category (world, prop, character or effect) for this prefab.');
+    if (!prefab && req.body.category !== 'material') throw fail(400, 'Model assets are uploaded as files; JSON assets in this library are material presets or prefabs.');
     if (novel.assets3d.length >= 200) throw fail(400, 'Asset library is full (200 maximum).');
-    const asset = { id: uid('asset'), name: req.body.name, category: 'material', kind: 'material', format: 'material', size: 0, thumbnail: null, material: cleanMaterial(req.body.material), createdAt: nowIso() };
+    const asset = prefab
+      ? { id: uid('asset'), name: req.body.name, category: req.body.category, kind: 'prefab', format: 'prefab', size: 0, thumbnail: null, material: null, prefab: { objects: cleanPrefabObjects(req.body.prefab?.objects) }, tags: cleanTags(req.body.tags), createdAt: nowIso() }
+      : { id: uid('asset'), name: req.body.name, category: 'material', kind: 'material', format: 'material', size: 0, thumbnail: null, material: cleanMaterial(req.body.material), tags: cleanTags(req.body.tags), createdAt: nowIso() };
     novel.assets3d.push(asset);
     touch(store, novel);
     res.status(201).json({ asset: publicAsset(asset), assets: novel.assets3d.map(publicAsset) });
@@ -573,7 +627,7 @@ export function attachStudio3d(app, store, storage = createStorage()) {
     if (!name) name = `asset.${format}`;
     const key = `novels/${novel.id}/assets/${uid('asset')}.${format}`;
     await storage.put(key, buffer);
-    const asset = { id: uid('asset'), name, category, kind: 'model', format, size: buffer.length, thumbnail: null, material: null, key, createdAt: nowIso() };
+    const asset = { id: uid('asset'), name, category, kind: 'model', format, size: buffer.length, thumbnail: null, material: null, tags: cleanTags(String(req.headers['x-asset-tags'] || '').split(',').map(s => s.trim()).filter(Boolean)), key, createdAt: nowIso() };
     novel.assets3d.push(asset);
     touch(store, novel);
     res.status(201).json({ asset: publicAsset(asset) });
@@ -684,6 +738,8 @@ export function attachStudio3d(app, store, storage = createStorage()) {
       objects: cleanSceneObjects(req.body.objects) || [],
       dialogue: cleanSceneDialogue(req.body.dialogue, branch.data) || [],
       shots: cleanShots(req.body.shots) || [], lightingRig: cleanLightingRig(req.body.lightingRig) || cleanLightingRig({}),
+      propTracks: cleanPropTracks(req.body.propTracks) || [], particles: cleanParticles(req.body.particles) || { kind: 'none', density: 0.5 },
+      worldId: typeof req.body.worldId === 'string' && req.body.worldId ? req.body.worldId.slice(0, 60) : null,
       createdAt: at, updatedAt: at,
     };
     novel.scenes3d.push(scene);
@@ -705,6 +761,9 @@ export function attachStudio3d(app, store, storage = createStorage()) {
     const dialogue = cleanSceneDialogue(req.body.dialogue, branch.data); if (dialogue) scene.dialogue = dialogue;
     const shots = cleanShots(req.body.shots); if (shots) scene.shots = shots;
     const rig = cleanLightingRig(req.body.lightingRig); if (rig) scene.lightingRig = rig;
+    const tracks = cleanPropTracks(req.body.propTracks); if (tracks) scene.propTracks = tracks;
+    const particles = cleanParticles(req.body.particles); if (particles) scene.particles = particles;
+    if (req.body.worldId !== undefined) scene.worldId = typeof req.body.worldId === 'string' && req.body.worldId ? req.body.worldId.slice(0, 60) : null;
     scene.updatedAt = nowIso();
     touch(store, novel);
     res.json({ scene });

@@ -6,6 +6,7 @@ import { Badge, Button, Field, PageHeading } from './ui';
 import { FALLBACK_DESIGN, buildFigure, type DesignParams } from './figure3d';
 import { profileBudget, watchContextLoss, watchVisibility } from './perf3d';
 import { createStudioRenderer, disposeObjectTree } from './sceneKit';
+import PerfHud, { usePerfHudSetting } from './PerfHud';
 
 interface Version extends DesignParams { label?: string; at?: string; }
 interface Outfit { id: string; name: string; params: Partial<DesignParams>; createdAt?: string; }
@@ -71,6 +72,54 @@ export default function CharacterStudioPage() {
   const clipIndexRef = useRef(0);
   clipIndexRef.current = clipIndex;
   const [rigInfo, setRigInfo] = useState('');
+  const [boneList, setBoneList] = useState<string[]>([]);
+  const [selectedBone, setSelectedBone] = useState('');
+  const boneByNameRef = useRef<Map<string, any>>(new Map());
+  const perfFramesRef = useRef(0);
+const [charAiPrompt, setCharAiPrompt] = useState('');
+  const [charAiSuggestion, setCharAiSuggestion] = useState<{ patch: any; summary: string } | null>(null);
+  const suggestCharacter = () => {
+    const text = charAiPrompt.toLowerCase();
+    const patch: any = {};
+    const notes: string[] = [];
+    if (/\btall\b|towering/.test(text)) { patch.height = 1.95; notes.push('tall (1.95m)'); }
+    if (/\bshort\b|petite/.test(text)) { patch.height = 1.55; notes.push('short (1.55m)'); }
+    if (/muscular|buff|huge/.test(text)) { patch.muscle = 0.85; patch.build = 5; notes.push('muscular build'); }
+    if (/slim|lean|slender/.test(text)) { patch.build = 1; patch.muscle = 0.1; notes.push('slim build'); }
+    if (/long hair/.test(text)) { patch.hairStyle = 'long'; notes.push('long hair'); }
+    if (/mohawk/.test(text)) { patch.hairStyle = 'mohawk'; notes.push('mohawk'); }
+    if (/bald|shaved/.test(text)) { patch.hairStyle = 'bald'; notes.push('bald'); }
+    if (/bun|ponytail/.test(text)) { patch.hairStyle = /ponytail/.test(text) ? 'ponytail' : 'bun'; notes.push('tied-up hair'); }
+    if (/blonde|blond/.test(text)) { patch.hairColor = '#d9b96a'; notes.push('blonde hair'); }
+    if (/red hair|ginger/.test(text)) { patch.hairColor = '#a34a24'; notes.push('red hair'); }
+    if (/dark hair|black hair/.test(text)) { patch.hairColor = '#1c1712'; notes.push('dark hair'); }
+    if (/dark (clothes|outfit|uniform)|tactical|black clothes/.test(text)) { patch.outfitColor = '#23272e'; notes.push('dark outfit'); }
+    if (/red (clothes|outfit|cloak|dress|armor)/.test(text)) { patch.outfitColor = '#8e2f26'; notes.push('red outfit'); }
+    if (/blue (clothes|outfit|robes|armor)/.test(text)) { patch.outfitColor = '#2f4d8e'; notes.push('blue outfit'); }
+    if (/green (clothes|outfit|cloak)/.test(text)) { patch.outfitColor = '#2f5d3a'; notes.push('green outfit'); }
+    if (/white (clothes|outfit|robes)/.test(text)) { patch.outfitColor = '#d8d4c8'; notes.push('white outfit'); }
+    if (/metal|futuristic|robot|cyber|mech/.test(text)) { patch.materialFinish = 'metallic'; notes.push('metallic finish'); }
+    if (/helmet|hooded|hood/.test(text)) { patch.accessories = ['hat']; notes.push('headwear (hat)'); }
+    if (/glasses|spectacles/.test(text)) { patch.accessories = ['glasses']; notes.push('glasses'); }
+    if (/elf|pointed ears/.test(text)) { patch.earSize = 1.3; notes.push('larger ears'); }
+    if (/smile|cheerful|happy|joyful/.test(text)) { patch.expression = 'smile'; notes.push('smiling expression'); }
+    if (/fierce|angry|stern/.test(text)) { patch.expression = 'fierce'; notes.push('fierce expression'); }
+    if (/sad|somber|grim|serious/.test(text)) { patch.expression = /serious/.test(text) ? 'serious' : 'sad'; notes.push('somber expression'); }
+    if (!Object.keys(patch).length) {
+      setCharAiSuggestion(null);
+      toast('The assistant could not map that description to supported parameters — try build, hair, outfit colours, or expression.', 'error');
+      return;
+    }
+    setCharAiSuggestion({ patch, summary: notes.join(' · ') });
+  };
+  const applyCharacterSuggestion = () => {
+    if (!charAiSuggestion) return;
+    set(charAiSuggestion.patch);
+    toast(`Applied: ${charAiSuggestion.summary}.`);
+    setCharAiSuggestion(null);
+    setCharAiPrompt('');
+  };
+  const [perfHud, togglePerfHud] = usePerfHudSetting();
   const [animPlaying, setAnimPlaying] = useState(false);
   const [animSpeed, setAnimSpeed] = useState(1);
   const animSpeedRef = useRef(1);
@@ -167,6 +216,7 @@ export default function CharacterStudioPage() {
       const loop = () => {
         if (!viewportVisible) { raf = 0; return; }
         raf = requestAnimationFrame(loop);
+        perfFramesRef.current++;
         const delta = Math.min(clock.getDelta(), 0.05);
         elapsed += delta;
         modelMixerRef.current?.update(delta);
@@ -306,11 +356,20 @@ export default function CharacterStudioPage() {
     modelImportedRef.current = true;
     const clips = (gltf.animations || []) as any[];
     let bones = 0; let skinned = 0; let meshes = 0;
+    const boneMap = new Map<string, any>();
     model.traverse((node: any) => {
-      if (node.isBone) bones++;
+      if (node.isBone) { bones++; if (node.name && !boneMap.has(node.name)) boneMap.set(node.name, node); }
       if (node.isSkinnedMesh) skinned++;
       if (node.isMesh) meshes++;
     });
+    boneByNameRef.current = boneMap;
+    setBoneList([...boneMap.keys()].slice(0, 200));
+    setSelectedBone(prev => (prev && boneMap.has(prev) ? prev : [...boneMap.keys()][0] || ''));
+    const savedPose = (params.skeletonPose || {}) as Record<string, { x: number; y: number; z: number }>;
+    for (const [boneName, rot] of Object.entries(savedPose)) {
+      const bone = boneMap.get(boneName);
+      if (bone) bone.rotation.set(refs.THREE.MathUtils.degToRad(rot.x || 0), refs.THREE.MathUtils.degToRad(rot.y || 0), refs.THREE.MathUtils.degToRad(rot.z || 0));
+    }
     setRigInfo(`Imported rig · ${bones} bones · ${skinned} skinned meshes · ${meshes} meshes · ${clips.length} clips${bones === 0 ? ' · warning: no skeleton found' : ''}`);
     modelActionsRef.current = [];
     setModelClips(clips.map(c => c.name || ''));
@@ -334,6 +393,22 @@ export default function CharacterStudioPage() {
       setAnimPlaying(false);
     }
     return true;
+  };
+
+  const rotateBone = (axis: 'x' | 'y' | 'z', degrees: number) => {
+    const bone = boneByNameRef.current.get(selectedBone);
+    const THREE_NS = sceneRef.current?.THREE;
+    if (!bone || !THREE_NS) return;
+    bone.rotation[axis] = THREE_NS.MathUtils.degToRad(degrees);
+    setParams(p => ({
+      ...p,
+      skeletonPose: { ...(p.skeletonPose || {}), [selectedBone]: { ...((p.skeletonPose || {})[selectedBone] || { x: 0, y: 0, z: 0 }), [axis]: degrees } },
+    }));
+  };
+  const resetSkeletonPose = () => {
+    const saved = (params.skeletonPose || {}) as Record<string, unknown>;
+    for (const boneName of Object.keys(saved)) boneByNameRef.current.get(boneName)?.rotation.set(0, 0, 0);
+    setParams(p => ({ ...p, skeletonPose: {} }));
   };
 
   const playClip = (index: number) => {
@@ -394,6 +469,13 @@ export default function CharacterStudioPage() {
 
   const loadModelFromBlob = async (blob: Blob) => {
     if (!sceneRef.current) return false;
+    const head = await blob.slice(0, 4096).text().catch(() => '');
+    if (/^v\s+-?[\d.]/m.test(head) && /^f\s+[\d/]/m.test(head)) {
+      const { OBJLoader } = await import('three/addons/loaders/OBJLoader.js');
+      const text = await blob.text();
+      const sceneObj = new OBJLoader().parse(text);
+      return showModel({ scene: sceneObj, animations: [] });
+    }
     const loader = await createModelLoader();
     const url = URL.createObjectURL(blob);
     try {
@@ -408,10 +490,15 @@ export default function CharacterStudioPage() {
     if (file.size > 25 * 1024 * 1024) { toast('That model is larger than 25 MB — export a lighter GLB (Meshopt compression helps a lot).', 'error'); return; }
     setBusy('…');
     try {
-      const loader = await createModelLoader();
-      const url = URL.createObjectURL(file);
       let gltf: any;
-      try { gltf = await loader.loadAsync(url); } finally { URL.revokeObjectURL(url); }
+      if (file.name.toLowerCase().endsWith('.obj')) {
+        const { OBJLoader } = await import('three/addons/loaders/OBJLoader.js');
+        gltf = { scene: new OBJLoader().parse(await file.text()), animations: [] };
+      } else {
+        const loader = await createModelLoader();
+        const url = URL.createObjectURL(file);
+        try { gltf = await loader.loadAsync(url); } finally { URL.revokeObjectURL(url); }
+      }
       if (!showModel(gltf)) throw new Error('3D stage is not ready yet');
       setImportedModel(file.name);
       const clipCount = (gltf.animations || []).length;
@@ -442,6 +529,9 @@ export default function CharacterStudioPage() {
     modelActionsRef.current = [];
     setModelClips([]);
     setImportedModel(null);
+    boneByNameRef.current = new Map();
+    setBoneList([]);
+    setSelectedBone('');
     if (hadSaved && character) {
       setSavedModel(null);
       savedLoadKeyRef.current = '';
@@ -598,7 +688,7 @@ export default function CharacterStudioPage() {
               <button type="button" className="chip" onClick={() => setCameraView('threequarter')}>¾ view</button>
               <button type="button" className="chip" onClick={() => setCameraView('top')}>Top</button>
             </span>
-            <input ref={modelFileRef} type="file" accept=".glb,.gltf,model/gltf-binary,model/gltf+json" className="hidden-file-input" aria-label="Import GLB model file" onChange={e => { const f = e.target.files?.[0]; if (f) void importModel(f); e.target.value = ''; }} />
+            <input ref={modelFileRef} type="file" accept=".glb,.gltf,.obj,model/gltf-binary,model/gltf+json,model/obj" className="hidden-file-input" aria-label="Import GLB model file" onChange={e => { const f = e.target.files?.[0]; if (f) void importModel(f); e.target.value = ''; }} />
             {importedModel ? (
               <span className="chip">Model: {importedModel}{savedModel ? ' · saved' : ''}<button type="button" aria-label={savedModel ? 'Remove saved model and use procedural figure' : 'Use procedural figure instead'} onClick={() => void removeModel()}><X size={13} /></button></span>
             ) : (
@@ -610,6 +700,10 @@ export default function CharacterStudioPage() {
             <span className="muted small">GLB/glTF models (Meshopt + Draco) save to this character's library — up to 25 MB. The procedural designer always remains available.</span>
           </div>
           <div ref={mountRef} className="scene-viewport" role="img" aria-label={`3D preview of ${character.name}. Drag to orbit around the figure.`} />
+          <div className="button-row tight">
+            <Button onClick={togglePerfHud} aria-pressed={perfHud}>Perf HUD</Button>
+          </div>
+          {perfHud && <PerfHud label="Character" getStats={() => ({ frames: perfFramesRef.current, calls: sceneRef.current?.renderer?.info?.render?.calls || 0, triangles: sceneRef.current?.renderer?.info?.render?.triangles || 0 })} />}
           <p className="muted small">Design defaults are seeded from {character.name}'s profile (for example a stated height like “182 cm” or 5'9”). {design ? 'A saved design exists — edits are versioned on save.' : 'No saved design yet — saving creates the first version.'}</p>
 
           <h3 className="studio3d-subtitle"><History size={16} /> Version history</h3>
@@ -641,6 +735,14 @@ export default function CharacterStudioPage() {
             {(design?.outfits || []).length === 0 && <p className="muted small">No saved outfits yet. Set the outfit fields, name it, and save.</p>}
           </div>
 
+          <h3 className="studio3d-subtitle">Character assistant</h3>
+          <p className="muted small">Describe a character — the assistant suggests supported design parameters for preview. Nothing changes until you apply.</p>
+          <Field label="Character description"><textarea value={charAiPrompt} onChange={e => setCharAiPrompt(e.target.value)} rows={2} placeholder="A tall futuristic explorer with a metallic finish, dark tactical clothing and a helmet" aria-label="Character assistant description" /></Field>
+          <div className="button-row tight">
+            <Button onClick={suggestCharacter}>Suggest design</Button>
+            {charAiSuggestion && <Button onClick={applyCharacterSuggestion}>Apply suggestion</Button>}
+          </div>
+          {charAiSuggestion && <p className="muted small" role="status">Suggested: {charAiSuggestion.summary}</p>}
           <h3 className="studio3d-subtitle"><Shirt size={16} /> Character presets</h3>
           <p className="muted small">Full-design presets shared by every character in this story — apply one, tweak it, then Save design.</p>
           <div className="inline-form">
@@ -667,6 +769,16 @@ export default function CharacterStudioPage() {
             <Field label={`Height · ${Number(params.height).toFixed(2)} m`}><input type="range" min={1.1} max={2.4} step={0.01} value={params.height} onChange={e => set({ height: Number(e.target.value) })} /></Field>
             <Field label={`Build · ${params.build} of 5`}><input type="range" min={1} max={5} step={1} value={params.build} onChange={e => set({ build: Number(e.target.value) })} /></Field>
             <Field label={`Head size · ${Number(params.headScale || 1).toFixed(2)}×`}><input type="range" min={0.8} max={1.3} step={0.01} value={params.headScale || 1} onChange={e => set({ headScale: Number(e.target.value) })} /></Field>
+            <Field label={`Nose size · ${Number(params.noseSize || 1).toFixed(2)}×`}><input type="range" min={0.7} max={1.4} step={0.01} value={params.noseSize || 1} aria-label="Nose size" onChange={e => set({ noseSize: Number(e.target.value) })} /></Field>
+            <Field label={`Ear size · ${Number(params.earSize || 1).toFixed(2)}×`}><input type="range" min={0.7} max={1.4} step={0.01} value={params.earSize || 1} aria-label="Ear size" onChange={e => set({ earSize: Number(e.target.value) })} /></Field>
+            <Field label={`Jaw width · ${Number(params.jawWidth || 1).toFixed(2)}×`}><input type="range" min={0.7} max={1.4} step={0.01} value={params.jawWidth || 1} aria-label="Jaw width" onChange={e => set({ jawWidth: Number(e.target.value) })} /></Field>
+            <Field label={`Chin length · ${Number(params.chinLength || 1).toFixed(2)}×`}><input type="range" min={0.7} max={1.4} step={0.01} value={params.chinLength || 1} aria-label="Chin length" onChange={e => set({ chinLength: Number(e.target.value) })} /></Field>
+            <Field label={`Eye size · ${Number(params.eyeScale || 1).toFixed(2)}×`}><input type="range" min={0.7} max={1.4} step={0.01} value={params.eyeScale || 1} aria-label="Eye size" onChange={e => set({ eyeScale: Number(e.target.value) })} /></Field>
+            <Field label={`Arm length · ${Number(params.armLength || 1).toFixed(2)}×`}><input type="range" min={0.85} max={1.15} step={0.01} value={params.armLength || 1} aria-label="Arm length" onChange={e => set({ armLength: Number(e.target.value) })} /></Field>
+            <Field label={`Leg length · ${Number(params.legLength || 1).toFixed(2)}×`}><input type="range" min={0.85} max={1.15} step={0.01} value={params.legLength || 1} aria-label="Leg length" onChange={e => set({ legLength: Number(e.target.value) })} /></Field>
+            <Field label={`Muscle · ${Math.round(Number(params.muscle || 0) * 100)}%`}><input type="range" min={0} max={1} step={0.01} value={params.muscle || 0} aria-label="Muscle definition" onChange={e => set({ muscle: Number(e.target.value) })} /></Field>
+            <Field label={`Surface roughness · ${Number(params.roughness ?? 0.75).toFixed(2)}`}><input type="range" min={0} max={1} step={0.01} value={params.roughness ?? 0.75} aria-label="Surface roughness" onChange={e => set({ roughness: Number(e.target.value) })} /></Field>
+            <Field label={`Surface metalness · ${Number(params.metalness ?? 0).toFixed(2)}`}><input type="range" min={0} max={1} step={0.01} value={params.metalness ?? 0} aria-label="Surface metalness" onChange={e => set({ metalness: Number(e.target.value) })} /></Field>
             <Field label={`Breadth · ${Number(params.breadth || 1).toFixed(2)}×`}><input type="range" min={0.8} max={1.3} step={0.01} value={params.breadth || 1} onChange={e => set({ breadth: Number(e.target.value) })} /></Field>
             <Field label="Material finish"><select value={params.materialFinish || 'matte'} onChange={e => set({ materialFinish: e.target.value })}><option value="matte">Matte</option><option value="satin">Satin</option><option value="glossy">Glossy</option><option value="metallic">Metallic</option></select></Field>
             <Field label="Skin tone"><span className="swatch-row">{SKIN_TONES.map(tone => <button key={tone} type="button" className={`swatch ${params.skinTone === tone ? 'swatch-active' : ''}`} style={{ background: tone }} aria-label={`Skin tone ${tone}`} aria-pressed={params.skinTone === tone} onClick={() => set({ skinTone: tone })} />)}<input type="color" value={params.skinTone} onChange={e => set({ skinTone: e.target.value })} aria-label="Custom skin tone" /></span></Field>
@@ -707,6 +819,18 @@ export default function CharacterStudioPage() {
           <section className="card">
             <h3>Rig &amp; animation</h3>
             <p className="muted small" role="status">{rigInfo || 'Rig report appears after the preview loads.'}</p>
+            {boneList.length > 0 && (
+              <>
+                <Field label="Skeleton bone"><select value={selectedBone} aria-label="Skeleton bone" onChange={e => setSelectedBone(e.target.value)}>{boneList.map(name => <option key={name} value={name}>{name}</option>)}</select></Field>
+                <div className="field-grid-2">
+                  <Field label={`Bone X · ${Math.round(Number(params.skeletonPose?.[selectedBone]?.x || 0))}°`}><input type="range" min={-180} max={180} step={1} value={params.skeletonPose?.[selectedBone]?.x || 0} aria-label="Bone rotation X" onChange={e => rotateBone('x', Number(e.target.value))} /></Field>
+                  <Field label={`Bone Y · ${Math.round(Number(params.skeletonPose?.[selectedBone]?.y || 0))}°`}><input type="range" min={-180} max={180} step={1} value={params.skeletonPose?.[selectedBone]?.y || 0} aria-label="Bone rotation Y" onChange={e => rotateBone('y', Number(e.target.value))} /></Field>
+                  <Field label={`Bone Z · ${Math.round(Number(params.skeletonPose?.[selectedBone]?.z || 0))}°`}><input type="range" min={-180} max={180} step={1} value={params.skeletonPose?.[selectedBone]?.z || 0} aria-label="Bone rotation Z" onChange={e => rotateBone('z', Number(e.target.value))} /></Field>
+                </div>
+                <div className="button-row tight"><Button onClick={resetSkeletonPose}>Reset skeleton pose</Button></div>
+                <p className="muted small">FK bone rotations save with the design and reapply on load. Playing clips still drives the skeleton.</p>
+              </>
+            )}
             {importedModel ? <>
               <div className="button-row">
                 <Button onClick={toggleAnimPause} disabled={!modelActionsRef.current.length}>{animPlaying ? 'Pause animation' : 'Play animation'}</Button>
