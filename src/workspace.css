@@ -788,3 +788,40 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px
 
 @media (max-height: 800px) and (min-width: 851px) { .engine-card { display: none; } }
 @media (prefers-reduced-motion: reduce) { *, *:before, *:after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }
+
+/* ------------------------------------------------------------------ */
+/* Story knowledge graph — 3D scene + accessible SVG overlay           */
+/* ------------------------------------------------------------------ */
+.graph-3d { position: absolute; inset: 0; overflow: hidden; }
+.graph-3d canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.graph-3d canvas:active { cursor: grabbing; }
+.graph-3d-loading { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; color: #9aacc7; font-size: 11px; background: #0e1622; }
+.graph-3d-overlay { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; touch-action: none; user-select: none; -webkit-user-select: none; }
+.graph-3d-node { pointer-events: auto; cursor: pointer; outline: none; touch-action: none; }
+.graph-3d-hit { fill: transparent; pointer-events: all; }
+.graph-3d-label { pointer-events: none; font-size: 11px; font-weight: 500; fill: #d6deea; text-anchor: middle; paint-order: stroke; stroke: #0e1725; stroke-width: 2.5px; stroke-linejoin: round; }
+.graph-3d-role { font-size: 9px; font-weight: 500; fill: #8da4b7; pointer-events: none; text-anchor: middle; paint-order: stroke; stroke: #0e1725; stroke-width: 2.5px; stroke-linejoin: round; }
+.graph-3d-node:hover .graph-3d-label, .graph-3d-node:focus-visible .graph-3d-label { fill: #eef6ff; }
+.graph-3d-node.selected .graph-3d-label { font-weight: 650; fill: #eaf7f3; }
+.graph-3d-node:focus-visible .graph-3d-hit { stroke: var(--teal); stroke-width: 2.5px; stroke-opacity: 1; }
+.graph-3d-selection { fill: none; stroke: var(--teal); stroke-width: 1.6px; stroke-opacity: .95; pointer-events: none; stroke-dasharray: 6 5; animation: graph-node-pulse 1.8s linear infinite; }
+@keyframes graph-node-pulse { to { stroke-dashoffset: -22; } }
+.graph-3d-edge { pointer-events: none; outline: none; }
+.graph-3d-edge-hit { pointer-events: stroke; stroke: transparent; fill: none; stroke-width: 14px; cursor: pointer; }
+.graph-3d-edge:focus-visible .graph-3d-edge-hit { stroke: var(--teal); stroke-opacity: .45; }
+.graph-3d-edge-label { pointer-events: auto; cursor: pointer; }
+.graph-3d-edge-label rect { fill: #111925; fill-opacity: .92; }
+.graph-3d-edge-label text { fill: #a5b4ca; font-size: 10px; pointer-events: none; }
+.graph-3d-edge:hover .graph-3d-edge-label rect { fill-opacity: 1; }
+.graph-card.compact .graph-3d-label { font-size: 12px; }
+@media (max-width: 680px) {
+  .graph-3d-label { font-size: 13px; }
+  .graph-3d-role { font-size: 10px; }
+  .graph-3d-edge-label text { font-size: 11px; }
+}
+:root[data-theme=light] .graph-3d-label { fill: #263b55; stroke: #f1f5fa; }
+:root[data-theme=light] .graph-3d-edge-label rect { fill: #ffffff; }
+:root[data-theme=light] .graph-3d-edge-label text { fill: #3a5069; }
+:root[data-theme=light] .graph-3d-role { fill: #52657f; stroke: #f1f5fa; }
+:root[data-theme=light] .graph-3d-node.selected .graph-3d-label { fill: #0f3b31; }
+:root[data-theme=light] .graph-3d-loading { background: #f1f5fa; color: #52657f; }
