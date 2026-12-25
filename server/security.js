@@ -52,12 +52,13 @@ export function securityMiddleware(config, store) {
     res.setHeader('Referrer-Policy', 'same-origin');
     if (!req.path.startsWith('/api')) return next();
     res.setHeader('Cache-Control', 'no-store');
+    if (req.secure || req.get('x-forwarded-proto') === 'https') res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     const origin = req.get('origin');
     if (origin && config.origins.includes(origin)) { res.setHeader('Access-Control-Allow-Origin', origin); res.setHeader('Vary', 'Origin'); res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization'); res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS'); }
     if (req.method === 'OPTIONS' && sameOrigin(req, origin, config.origins)) return res.sendStatus(204);
     if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method) && (!sameOrigin(req, origin, config.origins) || req.get('sec-fetch-site') === 'cross-site')) return next(fail(403, 'Cross-origin requests are not allowed.'));
     const normalized = req.path.replace(/\/+$/, '');
-    if (['/api/health', '/api/options', '/api/account/status', '/api/account/register', '/api/account/login', '/api/account/recover', '/api/account/reset'].includes(normalized) || normalized === '/api/reader' || (normalized.startsWith('/api/reader/') && ['GET','HEAD'].includes(req.method))) return next();
+    if (['/api/health', '/api/options', '/api/account/status', '/api/account/register', '/api/account/login', '/api/account/recover', '/api/account/reset', '/api/account/verify'].includes(normalized) || normalized === '/api/reader' || (normalized.startsWith('/api/reader/') && ['GET','HEAD'].includes(req.method))) return next();
     const authorization = req.get('authorization');
     const token = authorization?.startsWith('Bearer ') ? authorization.slice(7) : '';
     if (authorization && (!token || token.length > 4096)) return next(fail(401, 'A valid bearer token is required.'));
