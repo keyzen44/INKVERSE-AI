@@ -26,6 +26,11 @@ export interface DesignParams {
   armLength?: number; legLength?: number; muscle?: number;
   roughness?: number; metalness?: number;
   skeletonPose?: Record<string, { x: number; y: number; z: number }>;
+  /** Character Creator v2 (additive): face, hair, wardrobe, accessories. */
+  eyeSpacing?: number; eyeShape?: string; browThickness?: number; lipFullness?: number;
+  cheekFullness?: number; expressionIntensity?: number; handScale?: number;
+  hairLength?: number; hairHighlight?: string; bangs?: boolean;
+  bottomColor?: string; shoeColor?: string; shoeStyle?: string; backdrop?: string; gloveColor?: string;
 }
 
 export const FALLBACK_DESIGN: DesignParams = {
@@ -112,12 +117,48 @@ export function buildFigure(THREE: any, design: DesignParams): any {
   const torsoLen = H * 0.3;
   const headR = H * 0.075 * headScale;
 
-  // Legs (pivot at hip height)
+  // Legs (pivot at hip height) — bottom-style variants.
   const hipY = legLen;
   const legPivots: any[] = [];
+  const bottomColorHex = d.bottomColor || shade(d.outfitColor, -28);
+  const bottomMat = mat(THREE, bottomColorHex, true, finish, tune);
+  const legRadius = 0.045 * H * bulk * (d.outfitBottom === 'leggings' ? 0.8 : d.outfitBottom === 'cargo' ? 1.12 : 1);
   for (const side of [-1, 1]) {
-    const leg = limb(THREE, legLen, 0.045 * H * bulk, d.outfitBottom === 'skirt' ? d.skinTone : shade(d.outfitColor, -28), finish, tune);
+    let leg: any;
+    if (d.outfitBottom === 'shorts') {
+      leg = new THREE.Group();
+      const thighLen = legLen * 0.45;
+      const thigh = new THREE.Mesh(new THREE.CylinderGeometry(legRadius * 0.85, legRadius, thighLen, 10), bottomMat);
+      thigh.position.y = -thighLen / 2;
+      const shin = new THREE.Mesh(new THREE.CylinderGeometry(legRadius * 0.7, legRadius * 0.82, legLen - thighLen, 10), skin);
+      shin.position.y = -(thighLen + (legLen - thighLen) / 2);
+      leg.add(thigh, shin);
+    } else {
+      leg = limb(THREE, legLen, legRadius, d.outfitBottom === 'skirt' ? d.skinTone : bottomColorHex, finish, tune);
+    }
     leg.position.set(side * 0.055 * H * bulkX, hipY, 0);
+    if (d.outfitBottom === 'cargo') {
+      const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.028 * H, 0.11 * H, 0.07 * H), mat(THREE, shade(bottomColorHex, -18), true, finish, tune));
+      pocket.position.set(side * (legRadius + 0.012 * H), -legLen * 0.38, 0);
+      leg.add(pocket);
+    }
+    // Footwear (parented to the leg pivot so stride animation carries it).
+    const shoeStyle = d.shoeStyle || 'flats';
+    const shoeMat = mat(THREE, d.shoeColor || '#23252c', true, finish, tune);
+    const shoe = new THREE.Group();
+    const soleH = shoeStyle === 'platform' ? 0.055 * H : shoeStyle === 'sneakers' ? 0.028 * H : 0.016 * H;
+    const upperH = shoeStyle === 'boots' ? 0.05 * H : 0.038 * H;
+    const sole = new THREE.Mesh(new THREE.BoxGeometry(0.075 * H, soleH, 0.16 * H), shoeStyle === 'sneakers' ? mat(THREE, '#e8e4da', false) : shoeMat);
+    sole.position.set(0, -legLen + soleH / 2, 0.028 * H);
+    const upper = new THREE.Mesh(new THREE.BoxGeometry(0.068 * H, upperH, 0.14 * H), shoeMat);
+    upper.position.set(0, -legLen + soleH + upperH / 2 - 0.004 * H, 0.02 * H);
+    shoe.add(sole, upper);
+    if (shoeStyle === 'boots') {
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(legRadius * 1.05, legRadius * 1.12, 0.17 * H, 10), shoeMat);
+      shaft.position.y = -legLen + 0.11 * H;
+      shoe.add(shaft);
+    }
+    leg.add(shoe);
     figure.add(leg);
     legPivots.push(leg);
   }
@@ -137,6 +178,41 @@ export function buildFigure(THREE: any, design: DesignParams): any {
   const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.075 * H * bulk, 0.075 * H * bulk, H * 0.03, 14), accent);
   belt.position.y = hipY + H * 0.02;
   figure.add(belt);
+  // Top-style variants (legacy tunic/shirt keep the plain torso).
+  if (d.outfitTop === 'dress' || d.outfitTop === 'robe') {
+    const gown = new THREE.Mesh(new THREE.ConeGeometry(0.17 * H * bulk, legLen * 0.62, 14, 1, true), d.outfitTop === 'robe' ? mat(THREE, shade(d.outfitColor, -32), true, finish, tune) : top);
+    gown.position.y = hipY - legLen * 0.18;
+    figure.add(gown);
+  }
+  if (d.outfitTop === 'hoodie') {
+    const hood = new THREE.Mesh(new THREE.SphereGeometry(0.095 * H * bulk, 12, 10), top);
+    hood.scale.set(1.15, 0.8, 0.75);
+    hood.position.set(0, shouldersY + H * 0.012, -0.075 * H);
+    figure.add(hood);
+    const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.11 * H * bulk, 0.07 * H, 0.02 * H), mat(THREE, shade(d.outfitColor, -14), true, finish, tune));
+    pocket.position.set(0, hipY + torsoLen * 0.32, 0.082 * H * bulk);
+    figure.add(pocket);
+  }
+  if (d.outfitTop === 'jacket') {
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.062 * H * bulk, 0.018 * H, 8, 18), mat(THREE, shade(d.outfitColor, -22), true, finish, tune));
+    collar.rotation.x = Math.PI / 2 - 0.35;
+    collar.position.y = shouldersY - H * 0.012;
+    figure.add(collar);
+    const zip = new THREE.Mesh(new THREE.BoxGeometry(0.014 * H, torsoLen * 0.92, 0.008 * H), accent);
+    zip.position.set(0, hipY + torsoLen / 2, 0.088 * H * bulk);
+    figure.add(zip);
+  }
+  if (d.outfitTop === 'armor') {
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.15 * H * bulk, torsoLen * 0.62, 0.03 * H), accent);
+    plate.position.set(0, hipY + torsoLen * 0.58, 0.078 * H * bulk);
+    figure.add(plate);
+    for (const side of [-1, 1]) {
+      const pad = new THREE.Mesh(new THREE.SphereGeometry(0.048 * H * bulk, 10, 8), accent);
+      pad.position.set(side * 0.105 * H * bulkX, shouldersY + H * 0.005, 0);
+      pad.scale.y = 0.75;
+      figure.add(pad);
+    }
+  }
 
   // Arms (two-bone: shoulder pivot -> elbow pivot -> forearm + hand)
   const armLen = H * 0.34 * armScale;
@@ -145,16 +221,20 @@ export function buildFigure(THREE: any, design: DesignParams): any {
   const buildArm = (side: number) => {
     const shoulder = new THREE.Group();
     shoulder.position.set(side * 0.105 * H * bulkX, shouldersY - H * 0.02, 0);
-    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.03 * H * bulk, 0.034 * H * bulk, upperLen, 10), top);
+    const sleeveless = d.outfitTop === 'sleeveless' || d.outfitTop === 'dress';
+    const upperMat = sleeveless ? skin : top;
+    const foreMat = sleeveless || d.outfitTop === 'shirt' ? skin : top;
+    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.03 * H * bulk, 0.034 * H * bulk, upperLen, 10), upperMat);
     upper.position.y = -upperLen / 2;
     shoulder.add(upper);
     const elbow = new THREE.Group();
     elbow.position.y = -upperLen;
     shoulder.add(elbow);
-    const fore = new THREE.Mesh(new THREE.CylinderGeometry(0.025 * H * bulk, 0.03 * H * bulk, foreLen, 10), top);
+    const fore = new THREE.Mesh(new THREE.CylinderGeometry(0.025 * H * bulk, 0.03 * H * bulk, foreLen, 10), foreMat);
     fore.position.y = -foreLen / 2;
     elbow.add(fore);
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.032 * H, 10, 8), skin);
+    const handScaleF = Math.max(0.8, Math.min(1.3, Number(d.handScale) || 1));
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.032 * H * handScaleF, 10, 8), (d.accessories || []).includes('gloves') ? mat(THREE, (d as any).gloveColor || '#1c1e24', true, finish, tune) : skin);
     hand.position.y = -foreLen;
     elbow.add(hand);
     figure.add(shoulder);
@@ -173,22 +253,61 @@ export function buildFigure(THREE: any, design: DesignParams): any {
   skull.scale.y = 1.12;
   skull.scale.x = jawWidth;
   head.add(skull);
-  // Eyes
-  const eyeMat = mat(THREE, d.eyeColor, false);
+  // Eyes + brows + mouth, shaped by expression preset × intensity.
+  const cl01 = (v: number) => Math.max(0, Math.min(1, v));
+  const exprI = cl01(Number(d.expressionIntensity ?? 1));
+  const SHAPES: Record<string, { browAng: number; browY: number; mouthW: number; mouthH: number; mouthRot: number; eyeY: number }> = {
+    neutral: { browAng: 0, browY: 0, mouthW: 0.42, mouthH: 0.14, mouthRot: 0, eyeY: 1 },
+    smile: { browAng: 0, browY: 0.05, mouthW: 0.56, mouthH: 0.13, mouthRot: 0, eyeY: 0.78 },
+    happy: { browAng: 0, browY: 0.11, mouthW: 0.62, mouthH: 0.2, mouthRot: 0, eyeY: 0.55 },
+    sad: { browAng: 0.5, browY: 0.04, mouthW: 0.4, mouthH: 0.13, mouthRot: 0, eyeY: 0.9 },
+    angry: { browAng: -0.55, browY: -0.07, mouthW: 0.4, mouthH: 0.1, mouthRot: 0, eyeY: 0.62 },
+    fierce: { browAng: -0.5, browY: -0.05, mouthW: 0.4, mouthH: 0.09, mouthRot: 0, eyeY: 0.66 },
+    serious: { browAng: -0.12, browY: -0.03, mouthW: 0.38, mouthH: 0.1, mouthRot: 0, eyeY: 0.95 },
+    surprised: { browAng: 0, browY: 0.15, mouthW: 0.22, mouthH: 0.22, mouthRot: 0, eyeY: 1.3 },
+    confused: { browAng: 0.25, browY: 0.12, mouthW: 0.36, mouthH: 0.12, mouthRot: 0.18, eyeY: 1 },
+    nervous: { browAng: 0.32, browY: 0.08, mouthW: 0.3, mouthH: 0.09, mouthRot: 0, eyeY: 1.08 },
+  };
+  const shp = SHAPES[d.expression] || SHAPES.neutral;
+  const neu = SHAPES.neutral;
+  const blend = (k: keyof typeof neu) => neu[k] + (shp[k] - neu[k]) * exprI;
+  const eyeMat = mat(THREE, d.eyeColor, false, finish, tune);
+  const eyeSpacingF = Math.max(0.8, Math.min(1.25, Number(d.eyeSpacing) || 1));
+  const eyeShapeScale: Record<string, [number, number]> = { round: [1, 1], almond: [1.3, 0.75], narrow: [1.1, 0.5] };
+  const [esx, esy] = eyeShapeScale[d.eyeShape || 'round'] || [1, 1];
+  const eyeMeshes: any[] = [];
+  const browMeshes: any[] = [];
+  const browThick = Math.max(0.6, Math.min(1.6, Number(d.browThickness) || 1));
+  const browMat = mat(THREE, d.hairColor === '#3a2a1c' ? '#2a1e14' : d.hairColor, true, finish, tune);
   for (const side of [-1, 1]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.11 * eyeScale, 8, 8), eyeMat);
-    eye.position.set(side * headR * 0.36 * jawWidth, headR * 0.08, headR * 0.92);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.115 * eyeScale, 10, 8), eyeMat);
+    eye.position.set(side * headR * 0.36 * jawWidth * eyeSpacingF, headR * 0.08, headR * 0.92);
+    eye.scale.set(esx, esy * blend('eyeY'), 0.7);
     head.add(eye);
+    eyeMeshes.push(eye);
+    const brow = new THREE.Mesh(new THREE.BoxGeometry(headR * 0.34, headR * 0.07 * browThick, headR * 0.05), browMat);
+    brow.position.set(side * headR * 0.36 * jawWidth * eyeSpacingF, headR * (0.36 + blend('browY')), headR * 0.95);
+    brow.rotation.z = -side * blend('browAng') * (d.expression === 'confused' && side === 1 ? 0.25 : 1);
+    head.add(brow);
+    browMeshes.push(brow);
   }
-  // Mouth line varies with expression
-  const mouthW = d.expression === 'surprised' ? headR * 0.22 : headR * 0.42;
-  const mouth = new THREE.Mesh(
-    new THREE.BoxGeometry(mouthW, headR * (d.expression === 'fierce' || d.expression === 'serious' ? 0.09 : 0.14), headR * 0.06),
-    mat(THREE, '#7c4a3a', false),
-  );
-  mouth.position.set(0, -headR * 0.42, headR * 0.94);
-  if (d.expression === 'sad') mouth.rotation.z = Math.PI;
+  const lipF = Math.max(0.7, Math.min(1.5, Number(d.lipFullness) || 1));
+  let mouth: any;
+  if ((d.expression === 'smile' || d.expression === 'happy' || d.expression === 'sad') && exprI > 0.35) {
+    mouth = new THREE.Mesh(new THREE.TorusGeometry(headR * 0.3 * lipF, headR * 0.045 * lipF, 8, 20, Math.PI), mat(THREE, '#7c4a3a', false));
+    mouth.rotation.z = d.expression === 'sad' ? 0 : Math.PI;
+    if (d.expression === 'happy') mouth.scale.set(1.15, 1.25, 1);
+    mouth.position.set(0, -headR * 0.38, headR * 0.93);
+  } else {
+    mouth = new THREE.Mesh(
+      new THREE.BoxGeometry(headR * blend('mouthW') * lipF, headR * blend('mouthH') * (0.75 + 0.25 * lipF), headR * 0.06),
+      mat(THREE, '#7c4a3a', false),
+    );
+    mouth.rotation.z = blend('mouthRot');
+    mouth.position.set(0, -headR * 0.42, headR * 0.94);
+  }
   head.add(mouth);
+  figure.userData.faceParts = { eyes: eyeMeshes, brows: browMeshes, mouth };
   // Facial proportions (Evolution S2): nose, ears, jaw mass, chin.
   const nose = new THREE.Mesh(new THREE.ConeGeometry(headR * 0.14 * noseScale, headR * 0.34 * noseScale, 8), skin);
   nose.rotation.x = Math.PI / 2;
@@ -200,9 +319,10 @@ export function buildFigure(THREE: any, design: DesignParams): any {
     ear.scale.set(0.55, 1, 0.8);
     head.add(ear);
   }
+  const cheekF = Math.max(0.8, Math.min(1.3, Number(d.cheekFullness) || 1));
   const jaw = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.62, 12, 10), skin);
   jaw.position.set(0, -headR * 0.52, headR * 0.38);
-  jaw.scale.set(jawWidth, chinScale * 0.8, 1);
+  jaw.scale.set(jawWidth * cheekF, chinScale * 0.8, cheekF);
   head.add(jaw);
   const chin = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.2 * chinScale, 8, 8), skin);
   chin.position.set(0, -headR * (0.72 + 0.1 * chinScale), headR * 0.62);
@@ -211,7 +331,7 @@ export function buildFigure(THREE: any, design: DesignParams): any {
   // Hair
   addHair(THREE, head, d, headR, hair);
   // Accessories
-  addAccessories(THREE, head, figure, armR, d, headR, accent, H, shouldersY);
+  addAccessories(THREE, head, figure, armR, armRa.elbow, d, headR, accent, H, shouldersY);
   figure.add(head);
 
   // Named joint pivots (rig) — consumed by pose editing, IK and procedural animation.
@@ -228,20 +348,65 @@ export function buildFigure(THREE: any, design: DesignParams): any {
 
 function addHair(THREE: any, head: any, d: DesignParams, headR: number, hair: any) {
   if (d.hairStyle === 'bald') return;
-  const cap = new THREE.Mesh(new THREE.SphereGeometry(headR * 1.06, 18, 12, 0, Math.PI * 2, 0, Math.PI * (d.hairStyle === 'buzz' ? 0.42 : 0.55)), hair);
+  const len = Math.max(0.5, Math.min(1.8, Number(d.hairLength) || 1));
+  const capTheta = d.hairStyle === 'buzz' ? 0.42 : d.hairStyle === 'layered' ? 0.62 : 0.55;
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(headR * 1.06, 18, 12, 0, Math.PI * 2, 0, Math.PI * capTheta), hair);
   cap.position.y = headR * 0.12;
   cap.scale.y = 1.12;
   head.add(cap);
+  if (d.hairHighlight) {
+    const hi = new THREE.Mesh(new THREE.SphereGeometry(headR * 1.085, 18, 12, 0, Math.PI * 2, 0, Math.PI * capTheta * 0.62), mat(THREE, d.hairHighlight, true, d.materialFinish as string));
+    hi.position.y = headR * 0.14;
+    hi.scale.y = 1.12;
+    head.add(hi);
+  }
+  if (d.hairStyle === 'layered') {
+    for (let i = -2; i <= 2; i++) {
+      const lock = new THREE.Mesh(new THREE.BoxGeometry(headR * 0.3, headR * (0.55 + (i === 0 ? 0.18 : 0)), headR * 0.16), hair);
+      lock.position.set(i * headR * 0.34, headR * 0.52, headR * 0.88);
+      lock.rotation.x = 0.35;
+      lock.rotation.z = -i * 0.12;
+      head.add(lock);
+    }
+    const back = new THREE.Mesh(new THREE.BoxGeometry(headR * 1.7, headR * 0.9 * len, headR * 0.4), hair);
+    back.position.set(0, -headR * 0.18, -headR * 0.85);
+    head.add(back);
+  }
+  if (d.bangs && !['buzz', 'mohawk'].includes(d.hairStyle)) {
+    const fringe = new THREE.Mesh(new THREE.BoxGeometry(headR * 1.45, headR * 0.38, headR * 0.2), hair);
+    fringe.position.set(0, headR * 0.34, headR * 0.9);
+    fringe.rotation.x = 0.22;
+    head.add(fringe);
+  }
   if (d.hairStyle === 'long') {
-    const fall = new THREE.Mesh(new THREE.BoxGeometry(headR * 1.5, headR * 2.4, headR * 0.5), hair);
-    fall.position.set(0, -headR * 0.9, -headR * 0.82);
+    const fall = new THREE.Mesh(new THREE.BoxGeometry(headR * 1.5, headR * 2.4 * len, headR * 0.5), hair);
+    fall.position.set(0, -headR * (0.15 + 1.2 * len) + headR * 0.3, -headR * 0.82);
     head.add(fall);
   }
   if (d.hairStyle === 'ponytail') {
-    const tail = new THREE.Mesh(new THREE.CylinderGeometry(headR * 0.22, headR * 0.3, headR * 1.9, 8), hair);
-    tail.position.set(0, -headR * 0.75, -headR * 1.05);
+    const tail = new THREE.Mesh(new THREE.CylinderGeometry(headR * 0.22, headR * 0.3, headR * 1.9 * len, 8), hair);
+    tail.position.set(0, headR * 0.42 - headR * 0.95 * len, -headR * 1.05);
     tail.rotation.x = 0.18;
     head.add(tail);
+  }
+  if (d.hairStyle === 'twintails') {
+    for (const side of [-1, 1]) {
+      const tail = new THREE.Mesh(new THREE.CylinderGeometry(headR * 0.24, headR * 0.34, headR * 1.8 * len, 8), hair);
+      tail.position.set(side * headR * 1.02, headR * 0.3 - headR * 0.9 * len, -headR * 0.18);
+      tail.rotation.z = side * 0.16;
+      head.add(tail);
+      const tie = new THREE.Mesh(new THREE.TorusGeometry(headR * 0.17, headR * 0.07, 6, 12), mat(THREE, d.accentColor || '#c9a45c', false));
+      tie.position.set(side * headR * 1.0, headR * 0.42, -headR * 0.16);
+      head.add(tie);
+    }
+  }
+  if (d.hairStyle === 'braid') {
+    const segments = 6;
+    for (let i = 0; i < segments; i++) {
+      const seg = new THREE.Mesh(new THREE.SphereGeometry(headR * (0.3 - i * 0.025) * (1 + (i % 2) * 0.12), 8, 8), hair);
+      seg.position.set((i % 2 ? 1 : -1) * headR * 0.07, headR * (0.35 - i * 0.34 * len), -headR * (0.95 + i * 0.03));
+      head.add(seg);
+    }
   }
   if (d.hairStyle === 'bun') {
     const bun = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.42, 12, 10), hair);
@@ -249,13 +414,12 @@ function addHair(THREE: any, head: any, d: DesignParams, headR: number, hair: an
     head.add(bun);
   }
   if (d.hairStyle === 'mohawk') {
-    const fin = new THREE.Mesh(new THREE.BoxGeometry(headR * 0.28, headR * 0.85, headR * 1.7), hair);
-    fin.position.y = headR * 1.15;
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(headR * 0.28, headR * 0.85 * len, headR * 1.7), hair);
+    fin.position.y = headR * (0.72 + 0.42 * len);
     head.add(fin);
   }
 }
-
-function addAccessories(THREE: any, head: any, figure: any, armR: any, d: DesignParams, headR: number, accent: any, H: number, shouldersY: number) {
+function addAccessories(THREE: any, head: any, figure: any, armR: any, elbowR: any, d: DesignParams, headR: number, accent: any, H: number, shouldersY: number) {
   const accessories = d.accessories || [];
   if (accessories.includes('glasses')) {
     for (const side of [-1, 1]) {
@@ -286,6 +450,48 @@ function addAccessories(THREE: any, head: any, figure: any, armR: any, d: Design
     const cloak = new THREE.Mesh(new THREE.ConeGeometry(H * 0.21, H * 0.62, 16, 1, true), mat(THREE, shade(d.outfitColor, -45)));
     cloak.position.set(0, shouldersY - H * 0.26, -H * 0.045);
     figure.add(cloak);
+  }
+  if (accessories.includes('headphones')) {
+    const bandMat = mat(THREE, '#1d1f26', false);
+    const band = new THREE.Mesh(new THREE.TorusGeometry(headR * 1.08, headR * 0.09, 8, 24, Math.PI), bandMat);
+    band.position.y = headR * 0.18;
+    head.add(band);
+    for (const side of [-1, 1]) {
+      const cup = new THREE.Mesh(new THREE.CylinderGeometry(headR * 0.34, headR * 0.34, headR * 0.24, 14), bandMat);
+      cup.rotation.z = Math.PI / 2;
+      cup.position.set(side * headR * 1.08, headR * 0.1, 0);
+      head.add(cup);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(headR * 0.2, headR * 0.045, 8, 18), accent);
+      ring.rotation.y = Math.PI / 2;
+      ring.position.set(side * headR * 1.22, headR * 0.1, 0);
+      head.add(ring);
+    }
+  }
+  if (accessories.includes('earrings')) {
+    for (const side of [-1, 1]) {
+      const stud = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.11, 8, 8), mat(THREE, '#e8c96a', false));
+      stud.position.set(side * headR * 1.02, -headR * 0.28, 0);
+      head.add(stud);
+    }
+  }
+  if (accessories.includes('belt')) {
+    const beltBand = new THREE.Mesh(new THREE.CylinderGeometry(0.082 * H, 0.082 * H, H * 0.045, 14), mat(THREE, '#26221e', true));
+    beltBand.position.y = shouldersY - H * 0.3 + H * 0.03;
+    figure.add(beltBand);
+    const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.045 * H, 0.03 * H, 0.012 * H), accent);
+    buckle.position.set(0, shouldersY - H * 0.3 + H * 0.03, 0.082 * H);
+    figure.add(buckle);
+  }
+  if (accessories.includes('bracelet') && elbowR) {
+    const bracelet = new THREE.Mesh(new THREE.TorusGeometry(H * 0.032, H * 0.008, 8, 18), mat(THREE, '#d8b45e', false));
+    bracelet.rotation.x = Math.PI / 2;
+    bracelet.position.y = -H * 0.17;
+    elbowR.add(bracelet);
+  }
+  if (accessories.includes('gloves') && elbowR) {
+    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(H * 0.036, H * 0.04, H * 0.05, 10), mat(THREE, (d as any).gloveColor || '#1c1e24', true));
+    cuff.position.y = -H * 0.13;
+    elbowR.add(cuff);
   }
   if (accessories.includes('sword')) {
     const sword = new THREE.Group();

@@ -67,7 +67,7 @@ function cleanDesignParams(input) {
   if (Number.isFinite(Number(src.build))) out.build = Math.round(clampNum(src.build, 3, 1, 5));
   if (Number.isFinite(Number(src.headScale))) out.headScale = clampNum(src.headScale, 1, 0.8, 1.3);
   if (Number.isFinite(Number(src.breadth))) out.breadth = clampNum(src.breadth, 1, 0.8, 1.3);
-  for (const key of ['skinTone', 'eyeColor', 'hairColor', 'outfitColor', 'accentColor']) str(key, 30);
+  for (const key of ['skinTone', 'eyeColor', 'hairColor', 'outfitColor', 'accentColor', 'bottomColor', 'shoeColor', 'hairHighlight', 'backdrop', 'gloveColor']) str(key, 30);
   for (const key of ['hairStyle', 'outfitTop', 'outfitBottom', 'pose', 'expression', 'lighting']) str(key, 40);
   if (MATERIAL_FINISHES.includes(src.materialFinish)) out.materialFinish = src.materialFinish;
   if (Array.isArray(src.accessories)) out.accessories = src.accessories.filter(v => typeof v === 'string').map(v => v.slice(0, 30)).slice(0, 10);
@@ -76,6 +76,10 @@ function cleanDesignParams(input) {
   for (const key of ['noseSize', 'earSize', 'jawWidth', 'chinLength', 'eyeScale']) if (Number.isFinite(Number(src[key]))) out[key] = clampNum(src[key], 1, 0.7, 1.4);
   for (const key of ['armLength', 'legLength']) if (Number.isFinite(Number(src[key]))) out[key] = clampNum(src[key], 1, 0.85, 1.15);
   for (const key of ['muscle', 'roughness', 'metalness']) if (Number.isFinite(Number(src[key]))) out[key] = clampNum(src[key], key === 'roughness' ? 0.75 : 0, 0, 1);
+  if (['round', 'almond', 'narrow'].includes(src.eyeShape)) out.eyeShape = src.eyeShape;
+  if (['sneakers', 'boots', 'platform', 'formal', 'flats'].includes(src.shoeStyle)) out.shoeStyle = src.shoeStyle;
+  if (typeof src.bangs === 'boolean') out.bangs = src.bangs;
+  for (const [key, lo, hi] of [['eyeSpacing', 0.8, 1.25], ['cheekFullness', 0.8, 1.3], ['lipFullness', 0.7, 1.5], ['browThickness', 0.6, 1.6], ['handScale', 0.8, 1.3], ['expressionIntensity', 0, 1], ['hairLength', 0.5, 1.8]]) if (Number.isFinite(Number(src[key]))) out[key] = clampNum(src[key], 1, lo, hi);
   if (src.skeletonPose !== undefined) out.skeletonPose = cleanSkeletonPose(src.skeletonPose);
   return out;
 }
@@ -86,6 +90,8 @@ export const DESIGN_DEFAULTS = {
   pose: 'stand', expression: 'neutral', accessories: [], lighting: 'studio',
   headScale: 1, breadth: 1, materialFinish: 'matte', poseJoints: {}, ikTarget: null,
   noseSize: 1, earSize: 1, jawWidth: 1, chinLength: 1, eyeScale: 1, armLength: 1, legLength: 1, muscle: 0, roughness: 0.75, metalness: 0, skeletonPose: {},
+  eyeSpacing: 1, eyeShape: 'round', browThickness: 1, lipFullness: 1, cheekFullness: 1, expressionIntensity: 1, handScale: 1,
+  hairLength: 1, hairHighlight: '', bangs: false, bottomColor: '', shoeColor: '#23252c', shoeStyle: 'flats', backdrop: '', gloveColor: '#1c1e24',
 };
 
 export function defaultDesignFor(entity) {
@@ -437,7 +443,7 @@ export function attachStudio3d(app, store, storage = createStorage()) {
     });
   }));
 
-  const DESIGN_KEYS = ['height', 'build', 'skinTone', 'eyeColor', 'hairStyle', 'hairColor', 'outfitTop', 'outfitBottom', 'outfitColor', 'accentColor', 'pose', 'expression', 'accessories', 'lighting', 'headScale', 'breadth', 'materialFinish', 'poseJoints', 'ikTarget', 'noseSize', 'earSize', 'jawWidth', 'chinLength', 'eyeScale', 'armLength', 'legLength', 'muscle', 'roughness', 'metalness', 'skeletonPose'];
+  const DESIGN_KEYS = ['height', 'build', 'skinTone', 'eyeColor', 'hairStyle', 'hairColor', 'outfitTop', 'outfitBottom', 'outfitColor', 'accentColor', 'pose', 'expression', 'accessories', 'lighting', 'headScale', 'breadth', 'materialFinish', 'poseJoints', 'ikTarget', 'noseSize', 'earSize', 'jawWidth', 'chinLength', 'eyeScale', 'armLength', 'legLength', 'muscle', 'roughness', 'metalness', 'skeletonPose', 'eyeSpacing', 'eyeShape', 'browThickness', 'lipFullness', 'cheekFullness', 'expressionIntensity', 'handScale', 'hairLength', 'hairHighlight', 'bangs', 'bottomColor', 'shoeColor', 'shoeStyle', 'backdrop', 'gloveColor'];
   app.put('/api/novels/:id/characters/:characterId/design', route((req, res) => {
     const { novel, branch } = branchOf(store, req);
     const character = findCharacter(branch.data, req.params.characterId);
@@ -459,7 +465,7 @@ export function attachStudio3d(app, store, storage = createStorage()) {
     res.json({ design: publicEntry(entry) });
   }));
 
-  const OUTFIT_KEYS = ['outfitTop', 'outfitBottom', 'outfitColor', 'accentColor', 'accessories'];
+  const OUTFIT_KEYS = ['outfitTop', 'outfitBottom', 'outfitColor', 'accentColor', 'bottomColor', 'shoeColor', 'shoeStyle', 'accessories'];
   app.post('/api/novels/:id/characters/:characterId/design/outfits', route((req, res) => {
     const { novel, branch } = branchOf(store, req);
     const character = findCharacter(branch.data, req.params.characterId);
