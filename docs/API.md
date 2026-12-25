@@ -146,3 +146,52 @@ All routes are token/session-authenticated, project-scoped, and validated (`serv
 
 - `GET /novels/:id/writing-context?chapterId=` — characters mentioned in the chapter (with latest state snapshot and secret-knowledge count), locations mentioned, events set in that chapter, open consistency issues (project + chapter-filtered), top-5 retrieved project memories for the chapter text, and world objects linked to the chapter. Powers the Writing Studio “3D Context” tab.
 - `GET /novels/:id/timeline-3d` → `{ events (all branches, chapter-sorted), lanes (branches), conflicts, maxChapter }`. Conflicts flag events set beyond the current manuscript, negative chapters, and dangling entity references; Historical/Flashback events are exempt from the chapter bound.
+
+
+## Phase 3 — consistency lock, animatic, rooms, companion, community, monetisation
+
+### Character Consistency Lock (`server/consistency-lock.js`)
+
+- `GET /novels/:id/character-locks/alerts` — latest-verification warnings/suggestions per locked character (register before `:entityId`).
+- `GET /novels/:id/character-locks`; `GET …/character-locks/:entityId` → `{ lock|null, defaults }`. A lock snapshots profile appearance text (structured hair/eyes/clothing synthesized when no freeform text), 3D design params, reference images, and derived hair/eye colour words.
+- `PUT …/character-locks/:entityId` `{ notes?, outfitLocked? }` — creates/updates the snapshot; previous snapshots kept in `history[]` (last 20).
+- `DELETE …/character-locks/:entityId`.
+- `POST …/character-locks/:entityId/verify` `{ chapterId?, mangaProjectId?, sceneId? }` — heuristic drift checks (design params, profile text, references, prose colour words with subject tracking, manga appearance variants, locked-outfit scene drift) returned as findings with evidence and stored in `verifications[]` (last 20). Advisory only: never edits material, never guarantees consistency.
+
+### Animatic (`server/animatic.js`)
+
+- `GET /novels/:id/animatic/:projectId` → playback plan: per panel `{ duration (from speech), motion {type, from, to} camera move, transitionIn, dialogue cues with timings }`, linked-scene transition inheritance, music slot note, and an explicit “not full animation” honesty field. No video is rendered.
+- `GET/PATCH /novels/:id/animatic/settings` `{ defaultTransition: cut|fade|dissolve|wipe, musicLabel, speed 0.5–2 }`.
+
+### Collaborative Writing Rooms (`server/rooms.js`)
+
+Routes live under `/api/rooms` because `/api/novels/*` is owner-scoped by middleware; membership (owner/editor/viewer) is enforced in-handler with 404s for non-members.
+
+- `POST /api/rooms` `{ novelId, branchId?, name, chapterId? }` (creator becomes owner); `GET /api/rooms?novelId=` (rooms I belong to); `GET/PATCH /api/rooms/:roomId`.
+- Members: `POST …/members { email, role: editor|viewer }` (owner only; account must exist), `PATCH …/members/:userId { role }`, `DELETE …/members/:userId`.
+- Presence: `POST/GET …/presence` (45s ephemeral window, in-memory); `GET …/events` — SSE stream of presence/comment/suggestion/member events.
+- Comments: `POST …/comments`, `PATCH …/comments/:commentId { resolved?, text? }`, `DELETE …/comments/:commentId`.
+- Suggestions: `POST …/suggestions { chapterId, originalText, suggestedText }` (editor/owner); `PATCH …/suggestions/:suggestionId { status: accepted|rejected }` — accept applies the exact replacement to the chapter with the standard version snapshot + revision bump, or 409s if the original text no longer matches verbatim; `DELETE` withdraws (author/owner). Viewers can read and comment only.
+
+### Reading Companion (`server/companion.js`, spoiler-safe)
+
+Identity required; novel must be publicly accessible. The boundary is the reader's reading-record chapter: only published chapters at or below it are ever consulted.
+
+- `GET /reader/:id/companion` → boundary + level + marks/highlights/notes/questions.
+- `PUT …/companion/progress { chapterId }` (published only), `PUT …/companion/level { simple|standard|detailed }`.
+- Marks/highlights/notes CRUD under `…/companion/marks|highlights|notes[/:id]`.
+- `POST …/companion/questions { text, chapterId? }` — extractive answers (top cited sentences from the allowed corpus; depth by level) stored with the boundary they were answered at. With no progress, answers are empty with an honest “read further first” note.
+
+### Community additions (`server/community.js`)
+
+Built on the existing reader community items (comments/reviews/ratings/likes/follows):
+
+- `GET /reader/:id/rating-summary` (public) — average, count, distribution, caller's own rating.
+- Collections: `GET/POST /api/collections`, `PATCH/DELETE /api/collections/:id`, `POST …/:id/items { novelId }` (public stories only), `DELETE …/:id/items/:novelId`.
+- `GET /api/community/feed` — followed authors' public novels with latest chapter + recent reviews; suggestions when following nobody.
+
+### Monetisation (`server/monetization.js`) — disabled by design
+
+- `GET /api/monetization/status` — `{ provider, mode, configured, legalTaxConfirmed, ready, enabled, blockers }` (configuration booleans only; secrets never returned). Blockers: no provider (`INKVERSE_PAYMENTS_PROVIDER`), missing Stripe key, or legal/tax not acknowledged (`INKVERSE_LEGAL_TAX_CONFIRMED=1`).
+- `GET /api/novels/:id/monetization`; `PATCH …/monetization/settings { supportIntent, message }` — enabling support is refused (400 + blockers) until ready.
+- `POST …/monetization/checkout-intent { amountCents? }` — 403 when support is off, 503 `payments_disabled` when not ready, sandbox-mode intent (no charges) when the sandbox provider is ready, 503 `provider_not_wired` for live providers. The validated body accepts no card fields — raw card data cannot be submitted or stored.
