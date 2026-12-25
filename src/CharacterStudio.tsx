@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Camera, Check, Copy, Download, History, Maximize, Plus, Redo2, RotateCcw, Save, Shirt, Sparkles, Trash2, Undo2, Upload, X } from 'lucide-react';
+import { Camera, Check, Copy, Download, FileText, History, Layers, Maximize, Plus, Redo2, RotateCcw, Save, Shirt, Sparkles, Trash2, Undo2, Upload, X } from 'lucide-react';
+import { computeMeshStats, collectGeometries, type MeshStats } from './meshStats';
+import { toCharacterSpec, fromCharacterSpec, formatHeight } from './characterSpec';
+import { SHEET_TEMPLATES, composeReferenceSheet, sheetToPdfBlob } from './referenceSheet';
 import { api, getApiToken } from './api';
 import { useApp } from './context';
 import { Badge, Button, Field, PageHeading } from './ui';
@@ -27,7 +30,20 @@ const PROCEDURAL_MOTIONS = [
 ];
 
 const HAIR_STYLES = ['bald', 'buzz', 'short', 'layered', 'long', 'ponytail', 'twintails', 'braid', 'bun', 'mohawk'];
-const POSES = ['stand', 'heroic', 'relaxed', 'action', 'seated'];
+const POSES = ['stand', 'heroic', 'relaxed', 'action', 'seated', 'a-pose', 't-pose'];
+const VIEW_MODES = [
+  { id: 'shaded', label: 'Shaded' },
+  { id: 'wireframe', label: 'Wireframe' },
+  { id: 'overlay', label: 'Shaded + wire' },
+  { id: 'flow', label: 'Edge-flow' },
+] as const;
+const TOPOLOGY_OPTIONS = [
+  { id: 'a', label: 'a · Soft' },
+  { id: 'b', label: 'b · Defined' },
+  { id: 'c', label: 'c · Stylized minimal' },
+  { id: 'd', label: 'd · Anime simple' },
+];
+const BUILD_TYPE_OPTIONS = ['neutral', 'lean', 'athletic', 'curvy', 'heavy'];
 const EXPRESSIONS = ['neutral', 'smile', 'happy', 'serious', 'fierce', 'angry', 'sad', 'surprised', 'confused', 'nervous'];
 const EXPRESSION_LABELS: Record<string, string> = { neutral: 'Neutral', smile: 'Smile', happy: 'Happy', serious: 'Serious', fierce: 'Fierce', angry: 'Angry', sad: 'Sad', surprised: 'Surprised', confused: 'Confused', nervous: 'Nervous' };
 const LIGHTINGS = ['studio', 'warm', 'noir', 'daylight', 'moonlit'];
@@ -99,6 +115,29 @@ export default function CharacterStudioPage() {
 const [charAiPrompt, setCharAiPrompt] = useState('');
   const [charAiSuggestion, setCharAiSuggestion] = useState<{ patch: any; summary: string } | null>(null);
   const [aiExtra, setAiExtra] = useState<{ names: string[]; traits: string[]; personality: string; backstory: string; appearance: string } | null>(null);
+  // Topology inspector / turnaround / reference sheet state
+  const [viewMode, setViewMode] = useState<'shaded' | 'wireframe' | 'overlay' | 'flow'>('shaded');
+  const [loopHighlight, setLoopHighlight] = useState(false);
+  const [figureTick, setFigureTick] = useState(0);
+  const [meshStats, setMeshStats] = useState<MeshStats | null>(null);
+  const [subdivUI, setSubdivUI] = useState(0);
+  const [turnPose, setTurnPose] = useState('a-pose');
+  const [turnBg, setTurnBg] = useState<'light' | 'transparent'>('light');
+  const [turnShadow, setTurnShadow] = useState(true);
+  const [turnBusy, setTurnBusy] = useState(false);
+  const [turnPreview, setTurnPreview] = useState<string | null>(null);
+  const [sheetTemplateId, setSheetTemplateId] = useState('portrait-tall');
+  const [sheetScale, setSheetScale] = useState(2);
+  const [sheetBusy, setSheetBusy] = useState(false);
+  const [sheetPreview, setSheetPreview] = useState<string | null>(null);
+  const [refColors, setRefColors] = useState<string[]>([]);
+  const overlayRef = useRef<any[]>([]);
+  const markerRef = useRef<any[]>([]);
+  const wireframeMatsRef = useRef<Array<{ mat: any; wireframe: boolean }>>([]);
+  const turnViewsRef = useRef<Record<string, HTMLCanvasElement>>({});
+  const turnStripRef = useRef<HTMLCanvasElement | null>(null);
+  const sheetCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const refImageInputRef = useRef<HTMLInputElement | null>(null);
   const hashStr = (text: string) => { let h = 7; for (const ch of text) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h; };
   const suggestCharacter = () => {
     const text = charAiPrompt.toLowerCase();
@@ -111,6 +150,13 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
     if (/muscular|buff|huge/.test(text)) { patch.muscle = 0.85; patch.build = 5; notes.push('muscular build'); }
     else if (/athletic/.test(text)) { patch.muscle = 0.55; patch.build = 4; notes.push('athletic build'); }
     if (/slim|lean|slender/.test(text)) { patch.build = 1; patch.muscle = 0.1; notes.push('slim build'); }
+    const ageMatch = text.match(/(\d{1,3})[\s-]year[\s-]old/);
+    if (ageMatch) { const age = Number(ageMatch[1]); if (age >= 3 && age <= 120) { patch.age = age; notes.push(`age ${age}`); } }
+    if (/athletic|sporty/.test(text)) patch.buildType = 'athletic';
+    else if (/curvy/.test(text)) patch.buildType = 'curvy';
+    else if (/heavy[\s-]built|stocky/.test(text)) patch.buildType = 'heavy';
+    else if (/lean|slim|slender/.test(text)) patch.buildType = 'lean';
+    if (patch.buildType) notes.push(`${patch.buildType} build type`);
     // Hair
     if (/braid/.test(text)) { patch.hairStyle = 'braid'; notes.push('braided hair'); }
     else if (/twin ?tails|pigtails/.test(text)) { patch.hairStyle = 'twintails'; notes.push('twin-tail hair'); }
@@ -118,6 +164,8 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
     else if (/ponytail/.test(text)) { patch.hairStyle = 'ponytail'; notes.push('ponytail'); }
     else if (/bun\b/.test(text)) { patch.hairStyle = 'bun'; notes.push('bun hairstyle'); }
     else if (/layered|shaggy|messy hair/.test(text)) { patch.hairStyle = 'layered'; notes.push('layered haircut'); }
+    else if (/swept[\s-]back|slicked/.test(text)) { patch.hairStyle = 'short'; notes.push('swept-back hair'); }
+    else if (/bob cut|bob hairstyle/.test(text)) { patch.hairStyle = 'layered'; notes.push('bob haircut'); }
     else if (/short hair|short black/.test(text)) { patch.hairStyle = patch.hairStyle || 'short'; notes.push('short hair'); }
     if (/mohawk/.test(text)) { patch.hairStyle = 'mohawk'; notes.push('mohawk'); }
     if (/bald|shaved/.test(text)) { patch.hairStyle = 'bald'; notes.push('bald'); }
@@ -141,6 +189,7 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
     if (/dark skin/.test(text)) { patch.skinTone = '#7d4f2a'; notes.push('dark skin'); }
     if (/deep skin|ebony/.test(text)) { patch.skinTone = '#53331b'; notes.push('deep skin'); }
     if (/elf|pointed ears/.test(text)) { patch.earSize = 1.3; notes.push('larger ears'); }
+    if (/anime/.test(text)) { patch.mouthTopology = 'd'; patch.noseTopology = 'd'; notes.push('anime-simple face topology'); }
     // Outfit pieces
     if (/sleeveless|tank top/.test(text)) { patch.outfitTop = 'sleeveless'; notes.push('sleeveless top'); }
     if (/hoodie/.test(text)) { patch.outfitTop = 'hoodie'; notes.push('hoodie'); }
@@ -154,6 +203,8 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
     if (/skirt/.test(text)) { patch.outfitBottom = 'skirt'; notes.push('skirt'); }
     if (/suit|formal trousers|formal pants/.test(text)) { patch.outfitBottom = 'formal'; notes.push('formal pants'); }
     if (/leggings/.test(text)) { patch.outfitBottom = 'leggings'; notes.push('leggings'); }
+    if (/raglan/.test(text)) { patch.outfitTop = 'shirt'; notes.push('raglan shirt'); }
+    if (/joggers|jogging pants/.test(text)) { patch.outfitBottom = 'leggings'; notes.push('joggers'); }
     if (/platform shoes|platform boots|chunky shoes/.test(text)) { patch.shoeStyle = 'platform'; notes.push('platform shoes'); }
     if (/boots/.test(text)) { patch.shoeStyle = patch.shoeStyle || 'boots'; notes.push('boots'); }
     if (/sneakers|trainers/.test(text)) { patch.shoeStyle = 'sneakers'; notes.push('sneakers'); }
@@ -220,7 +271,7 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
     const p = { ...paramsRef.current, ...patch };
     const hairWords: Record<string, string> = { bald: 'bald', buzz: 'close-cropped', short: 'short', layered: 'short layered', long: 'long', ponytail: 'ponytail', twintails: 'twin-tail', braid: 'braided', bun: 'bun', mohawk: 'mohawk' };
     const eyeWords: Record<string, string> = { '#3f7a4a': 'green', '#3a5f8a': 'blue', '#7a4a8c': 'violet', '#8a2f3a': 'red', '#6b7280': 'grey', '#4a3521': 'brown' };
-    const appearance = `A ${Number(p.height) >= 1.9 ? 'tall' : Number(p.height) <= 1.6 ? 'petite' : ''} ${p.build >= 4 ? 'powerfully built' : p.build <= 1 ? 'slim' : ''} figure with ${hairWords[p.hairStyle] || p.hairStyle} hair and ${eyeWords[p.eyeColor] || 'dark'} eyes, wearing a ${p.outfitTop} and ${p.outfitBottom}${(patch.accessories || []).length ? `, accessorised with ${[...new Set(patch.accessories)].join(', ')}` : ''}.`.replace(/\s+/g, ' ').trim();
+    const appearance = `A ${Number(p.age) > 0 ? `${Math.round(Number(p.age))}-year-old ` : ''}${p.buildType && p.buildType !== 'neutral' ? `${p.buildType} ` : ''}${Number(p.height) >= 1.9 ? 'tall' : Number(p.height) <= 1.6 ? 'petite' : ''} ${p.build >= 4 ? 'powerfully built' : p.build <= 1 ? 'slim' : ''} figure with ${hairWords[p.hairStyle] || p.hairStyle} hair and ${eyeWords[p.eyeColor] || 'dark'} eyes, wearing a ${p.outfitTop} and ${p.outfitBottom}${(patch.accessories || []).length ? `, accessorised with ${[...new Set(patch.accessories)].join(', ')}` : ''}.`.replace(/\s+/g, ' ').trim();
     setCharAiSuggestion({ patch, summary: notes.join(' · ') });
     setAiExtra({ names, traits, personality, backstory, appearance });
   };
@@ -296,6 +347,7 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
     const figure = buildFigure(refs.THREE, paramsRef.current);
     refs.figureGroup.add(figure);
     figureRef.current = figure;
+    setFigureTick(t => t + 1);
     const joints = figure.userData?.joints || {};
     const base = new Map<string, { x: number; y: number; z: number }>();
     for (const [name, joint] of Object.entries<any>(joints)) {
@@ -318,7 +370,7 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
       if (disposed || !mountRef.current) return;
       const mount = mountRef.current;
       const budget = profileBudget();
-      const renderer = createStudioRenderer(THREE);
+      const renderer = createStudioRenderer(THREE, 1.05, { alpha: true });
       renderer.domElement.setAttribute('aria-label', 'Interactive 3D character preview. Drag to orbit and scroll to zoom.');
       renderer.domElement.style.touchAction = 'pan-y';
       renderer.setSize(mount.clientWidth, mount.clientHeight);
@@ -868,27 +920,37 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
       else toast('PNG export failed — the preview was not ready.', 'error');
     }, 'image/png');
   };
+  const stripNoExport = (root: any) => {
+    const removed: Array<{ node: any; parent: any }> = [];
+    root.traverse((n: any) => { if (n.userData?.noExport && n.parent) removed.push({ node: n, parent: n.parent }); });
+    for (const { node, parent } of removed) parent.remove(node);
+    return { count: removed.length, restore: () => { for (const { node, parent } of removed) parent.add(node); } };
+  };
   const exportGLB = async () => {
     const refs = sceneRef.current;
     if (!refs || !figureRef.current) { toast('No figure is loaded to export yet.', 'error'); return; }
+    const strip = stripNoExport(figureRef.current);
     try {
       const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');
       const result: any = await new GLTFExporter().parseAsync(figureRef.current, { binary: true });
       downloadBlob(new Blob([result], { type: 'model/gltf-binary' }), `${slugFor()}.glb`);
-      toast('GLB exported: posed meshes with materials. Skeletal animation is not baked into the export — use PNG/JSON to share animated previews.');
+      toast(`GLB exported: posed meshes with materials${strip.count ? ` (${strip.count} outline/inspector layers excluded)` : ''}. Skeletal animation is not baked into the export — use PNG/JSON to share animated previews.`);
     } catch (error: any) { toast(`GLB export failed: ${error.message || error}`, 'error'); }
+    finally { strip.restore(); }
   };
   const exportJSON = () => {
-    downloadBlob(new Blob([JSON.stringify({ character: character.name, params: paramsRef.current }, null, 2)], { type: 'application/json' }), `${slugFor()}-design.json`);
-    toast('Design configuration exported as JSON.');
+    const spec = toCharacterSpec(paramsRef.current, character.name);
+    downloadBlob(new Blob([JSON.stringify(spec, null, 2)], { type: 'application/json' }), `${slugFor()}-spec-v2.json`);
+    toast('Character spec v2 exported (meta, head, body, outfit, hair, eyes, style, palette).');
   };
   const importJSON = async (file: File) => {
     try {
       const data = JSON.parse(await file.text());
-      const patch = data && typeof data === 'object' && data.params && typeof data.params === 'object' ? data.params : data;
-      if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new Error('bad shape');
+      const raw = data && typeof data === 'object' && data.params && typeof data.params === 'object' ? data.params : data;
+      const patch = fromCharacterSpec(raw);
+      if (!patch || typeof patch !== 'object' || Array.isArray(patch) || !Object.keys(patch).length) throw new Error('bad shape');
       set(patch as Partial<DesignParams>);
-      toast('Design configuration imported — review it, then Save design.');
+      toast('Design configuration imported (flat params or spec v2) — review it, then Save design.');
     } catch { toast('Could not import that JSON configuration.', 'error'); }
   };
   const duplicateCharacter = () => act(async () => {
@@ -988,6 +1050,354 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
     return <><PageHeading eyebrow="PHASE 2 · 3D CHARACTER CREATOR" title="3D character creator" description="Design each character's appearance once, then reuse it across scenes." /><p className="muted">Add a character to your story first — designs attach to characters.</p></>;
   }
 
+  // --- Topology inspector: view modes, loop highlight, stats ---
+  useEffect(() => {
+    const refs = sceneRef.current;
+    const figure = figureRef.current;
+    for (const node of overlayRef.current) { node.parent?.remove(node); node.material?.dispose?.(); }
+    overlayRef.current = [];
+    for (const node of markerRef.current) { node.parent?.remove(node); node.material?.dispose?.(); node.geometry?.dispose?.(); }
+    markerRef.current = [];
+    for (const saved of wireframeMatsRef.current) saved.mat.wireframe = saved.wireframe;
+    wireframeMatsRef.current = [];
+    if (!refs || !figure || !figure.userData?.joints) return; // topology tools target the procedural figure
+    const THREE = refs.THREE;
+    if (viewMode === 'wireframe') {
+      const seen = new Set<any>();
+      figure.traverse((n: any) => {
+        if (n.isMesh && n.material && !n.userData?.noExport && !seen.has(n.material)) {
+          seen.add(n.material);
+          wireframeMatsRef.current.push({ mat: n.material, wireframe: n.material.wireframe });
+          n.material.wireframe = true;
+        }
+      });
+    }
+    if (viewMode === 'overlay' || viewMode === 'flow' || loopHighlight) {
+      const baseColor = viewMode === 'flow' ? '#35e0d0' : '#aeb9c6';
+      const tagColors: Record<string, string> = { eye: '#ff5da2', mouth: '#ffc857', brow: '#4cc9f0', jaw: '#7ee081', nose: '#ff9f43', ear: '#b388ff', skull: '#64748b' };
+      figure.traverse((n: any) => {
+        if (!n.isMesh || !n.geometry || n.userData?.noExport) return;
+        const tag = n.userData?.feature as string | undefined;
+        const tagged = Boolean(tag && tagColors[tag]);
+        const color = loopHighlight ? (tagColors[tag || ''] || '#8fa3b8') : baseColor;
+        const overlay = new THREE.Mesh(n.geometry, new THREE.MeshBasicMaterial({ color, wireframe: true, transparent: true, opacity: loopHighlight ? (tagged ? 0.95 : 0.3) : 0.45 }));
+        overlay.userData.noExport = true;
+        overlay.userData.overlay = true;
+        overlay.raycast = () => {};
+        n.add(overlay);
+        overlayRef.current.push(overlay);
+      });
+    }
+    if (loopHighlight) {
+      const size = (Number(paramsRef.current.height) || 1.75) * 0.035;
+      for (const joint of Object.values<any>(figure.userData.joints || {})) {
+        const marker = new THREE.Mesh(
+          new THREE.SphereGeometry(size, 10, 8),
+          new THREE.MeshBasicMaterial({ color: '#ff5da2', wireframe: true, depthTest: false, transparent: true, opacity: 0.9 }),
+        );
+        marker.renderOrder = 999;
+        marker.userData.noExport = true;
+        marker.raycast = () => {};
+        joint.add(marker);
+        markerRef.current.push(marker);
+      }
+    }
+  }, [viewMode, loopHighlight, figureTick]);
+
+  useEffect(() => {
+    setMeshStats(figureRef.current ? computeMeshStats(collectGeometries(figureRef.current)) : null);
+  }, [figureTick, importedModel]);
+
+  useEffect(() => { setSubdivUI(Math.round(Number(params.subdivisionLevel) || 0)); }, [params.subdivisionLevel]);
+
+  // --- Capture helpers (turnaround + reference sheet) ---
+  const withCleanCapture = (fn: () => HTMLCanvasElement | null) => {
+    const nodes = [...overlayRef.current, ...markerRef.current];
+    for (const n of nodes) n.visible = false;
+    for (const saved of wireframeMatsRef.current) saved.mat.wireframe = false;
+    const out = fn();
+    for (const n of nodes) n.visible = true;
+    if (viewMode === 'wireframe') for (const saved of wireframeMatsRef.current) saved.mat.wireframe = true;
+    return out;
+  };
+  const copyWebglCanvas = (): HTMLCanvasElement | null => {
+    const refs = sceneRef.current;
+    if (!refs) return null;
+    const src = refs.renderer.domElement;
+    const c = document.createElement('canvas');
+    c.width = src.width; c.height = src.height;
+    c.getContext('2d')?.drawImage(src, 0, 0);
+    return c;
+  };
+  const applyCaptureBackdrop = (bg: 'light' | 'transparent', shadow: boolean) => {
+    const refs = sceneRef.current!;
+    const prev = { background: refs.scene.background, groundVisible: refs.ground?.visible ?? true, clearAlpha: refs.renderer.getClearAlpha() };
+    refs.scene.background = bg === 'transparent' ? null : new refs.THREE.Color('#e9e7e2');
+    refs.renderer.setClearAlpha(bg === 'transparent' ? 0 : 1);
+    if (refs.ground) refs.ground.visible = shadow;
+    return prev;
+  };
+  const restoreBackdrop = (prev: any) => {
+    const refs = sceneRef.current;
+    if (!refs || !prev) return;
+    refs.scene.background = prev.background;
+    refs.renderer.setClearAlpha(prev.clearAlpha);
+    if (refs.ground) refs.ground.visible = prev.groundVisible;
+  };
+  const withCaptureSize = (w: number, h: number, pr: number, render: () => HTMLCanvasElement | null) => {
+    const refs = sceneRef.current!;
+    const prevSize = refs.renderer.getSize(new refs.THREE.Vector3());
+    const prevPR = refs.renderer.getPixelRatio();
+    refs.renderer.setPixelRatio(pr);
+    refs.renderer.setSize(w, h, false);
+    const out = render();
+    refs.renderer.setPixelRatio(prevPR);
+    refs.renderer.setSize(prevSize.x, prevSize.y, false);
+    return out;
+  };
+  const captureOrtho = (dirName: string, w: number, h: number, pr: number, bg: 'light' | 'transparent', shadow: boolean, frustumFactor = 1.24): HTMLCanvasElement | null => {
+    const refs = sceneRef.current;
+    if (!refs || !figureRef.current) return null;
+    const THREE = refs.THREE;
+    const H = Number(paramsRef.current.height) || 1.75;
+    const fh = H * frustumFactor, fw = fh * (w / h);
+    const cam = new THREE.OrthographicCamera(-fw / 2, fw / 2, fh / 2, -fh / 2, 0.1, 60);
+    const dirs: Record<string, [number, number, number]> = { front: [0, 0, 1], side: [1, 0, 0], back: [0, 0, -1], tqf: [0.72, 0.16, 0.72], tqb: [0.72, 0.16, -0.72] };
+    const d = dirs[dirName] || dirs.front;
+    const len = Math.hypot(d[0], d[1], d[2]);
+    const cy = H * 0.52;
+    cam.position.set((d[0] / len) * 10, cy + (d[1] / len) * 10, (d[2] / len) * 10);
+    cam.lookAt(0, cy, 0);
+    const prev = applyCaptureBackdrop(bg, shadow);
+    const out = withCaptureSize(w, h, pr, () => withCleanCapture(() => { refs.renderer.render(refs.scene, cam); return copyWebglCanvas(); }));
+    restoreBackdrop(prev);
+    return out;
+  };
+  const capturePersp = (pos: [number, number, number], tgt: [number, number, number], w: number, h: number, pr: number, bg: 'light' | 'transparent', shadow: boolean): HTMLCanvasElement | null => {
+    const refs = sceneRef.current;
+    if (!refs || !figureRef.current) return null;
+    const prevPos = refs.camera.position.clone();
+    const prevTgt = refs.controls.target.clone();
+    const prevAspect = refs.camera.aspect;
+    refs.camera.aspect = w / h;
+    refs.camera.updateProjectionMatrix();
+    refs.camera.position.set(pos[0], pos[1], pos[2]);
+    refs.controls.target.set(tgt[0], tgt[1], tgt[2]);
+    const prev = applyCaptureBackdrop(bg, shadow);
+    const out = withCaptureSize(w, h, pr, () => withCleanCapture(() => { refs.renderOnce?.(); return copyWebglCanvas(); }));
+    restoreBackdrop(prev);
+    refs.camera.position.copy(prevPos);
+    refs.controls.target.copy(prevTgt);
+    refs.camera.aspect = prevAspect;
+    refs.camera.updateProjectionMatrix();
+    refs.controls.update();
+    return out;
+  };
+  const cropCanvas = (src: HTMLCanvasElement, fx: number, fy: number, fw: number, fh: number) => {
+    const c = document.createElement('canvas');
+    c.width = Math.max(2, Math.round(src.width * fw));
+    c.height = Math.max(2, Math.round(src.height * fh));
+    c.getContext('2d')?.drawImage(src, src.width * fx, src.height * fy, src.width * fw, src.height * fh, 0, 0, c.width, c.height);
+    return c;
+  };
+  const waitForFigureRebuild = async (prev: any) => {
+    for (let i = 0; i < 80; i++) {
+      if (figureRef.current && figureRef.current !== prev) return true;
+      await new Promise(r => setTimeout(r, 50));
+    }
+    return false;
+  };
+
+  const captureTurnaround = async () => {
+    if (!sceneRef.current || !figureRef.current || turnBusy) return;
+    setTurnBusy(true);
+    try {
+      const prevPose = paramsRef.current.pose;
+      if (prevPose !== turnPose) {
+        const before = figureRef.current;
+        set({ pose: turnPose });
+        await waitForFigureRebuild(before);
+      }
+      const fig = figureRef.current;
+      if (!fig) throw new Error('figure not ready');
+      const prevRotY = fig.rotation.y;
+      fig.rotation.y = 0;
+      const views: Record<string, HTMLCanvasElement | null> = {};
+      for (const dir of ['front', 'side', 'back', 'tqf', 'tqb']) views[dir] = captureOrtho(dir, 640, 900, 2, turnBg, turnShadow);
+      fig.rotation.y = prevRotY;
+      if (prevPose !== turnPose) set({ pose: prevPose }); // restore the user's pose after the shoot
+      turnViewsRef.current = Object.fromEntries(Object.entries(views).filter(([, v]) => v)) as Record<string, HTMLCanvasElement>;
+      const strip = document.createElement('canvas');
+      strip.width = 640 * 5; strip.height = 900 + 44;
+      const ctx = strip.getContext('2d')!;
+      ctx.fillStyle = turnBg === 'transparent' ? '#f3f1ec' : '#e9e7e2';
+      ctx.fillRect(0, 0, strip.width, strip.height);
+      const labels: Record<string, string> = { front: 'Front', side: 'Side', back: 'Back', tqf: '¾ front', tqb: '¾ back' };
+      ['front', 'side', 'back', 'tqf', 'tqb'].forEach((dir, i) => {
+        const c = views[dir];
+        if (c) ctx.drawImage(c, i * 640, 0);
+        ctx.fillStyle = '#33353d';
+        ctx.font = '600 26px Inter, system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(labels[dir], i * 640 + 320, 900 + 32);
+      });
+      ctx.textAlign = 'left';
+      turnStripRef.current = strip;
+      setTurnPreview(strip.toDataURL('image/png'));
+      toast('Turnaround captured — download individual views or the combined strip.');
+    } catch (e: any) { toast(`Turnaround capture failed: ${e.message || e}`, 'error'); }
+    finally { setTurnBusy(false); }
+  };
+  const downloadTurnView = (dir: string) => {
+    const c = turnViewsRef.current[dir];
+    if (c) c.toBlob(b => { if (b) downloadBlob(b, `${slugFor()}-turnaround-${dir}.png`); });
+  };
+  const downloadTurnStrip = () => {
+    turnStripRef.current?.toBlob(b => { if (b) downloadBlob(b, `${slugFor()}-turnaround-strip.png`); });
+  };
+
+  const generateReferenceSheet = async () => {
+    if (!sceneRef.current || !figureRef.current || sheetBusy) {
+      if (!sheetBusy) toast('Load the studio preview first.', 'error');
+      return;
+    }
+    setSheetBusy(true);
+    try {
+      const template = SHEET_TEMPLATES.find(t => t.id === sheetTemplateId) || SHEET_TEMPLATES[0];
+      const H = Number(paramsRef.current.height) || 1.75;
+      const prC = Math.min(sheetScale, 3);
+      const images: Record<string, HTMLCanvasElement | undefined> = {};
+      const fig = figureRef.current;
+      const prevRotY = fig.rotation.y;
+      fig.rotation.y = 0;
+      const turnRegion = template.regions.find(r => r.id === 'turnFront');
+      const turnW = 800;
+      const turnH = turnRegion ? Math.max(200, Math.round(turnW / (turnRegion.w / turnRegion.h))) : 680;
+      images.turnFront = captureOrtho('front', turnW, turnH, prC, 'light', false) || undefined;
+      images.turnSide = captureOrtho('side', turnW, turnH, prC, 'light', false) || undefined;
+      images.turnBack = captureOrtho('back', turnW, turnH, prC, 'light', false) || undefined;
+      const heroRegion = template.regions.find(r => r.id === 'hero');
+      const heroH = 720;
+      const heroW = heroRegion ? Math.max(200, Math.round(heroH * (heroRegion.w / heroRegion.h))) : 480;
+      images.hero = captureOrtho('tqf', heroW, heroH, prC, 'light', true, 1.12) || undefined;
+      const facePos = (az: number): [number, number, number] => [Math.sin(az) * H * 0.62, H * 0.9, Math.cos(az) * H * 0.62];
+      const faceTgt: [number, number, number] = [0, H * 0.87, 0];
+      images.faceFront = capturePersp(facePos(0), faceTgt, 760, 760, prC, 'light', false) || undefined;
+      images.faceThreeQuarter = capturePersp(facePos(0.65), faceTgt, 760, 760, prC, 'light', false) || undefined;
+      {
+        const head = (fig.userData?.joints || {}).head;
+        const saved = head ? { x: head.rotation.x, y: head.rotation.y, z: head.rotation.z } : null;
+        if (head) head.rotation.x -= 0.55; // look up
+        images.faceUp = capturePersp(facePos(0), faceTgt, 760, 760, prC, 'light', false) || undefined;
+        if (head && saved) { head.rotation.x = saved.x; head.rotation.y = saved.y; head.rotation.z = saved.z; }
+      }
+      const prevExpr = paramsRef.current.expression || 'neutral';
+      const altExpr = (prevExpr === 'smile' || prevExpr === 'happy') ? 'serious' : 'happy';
+      {
+        const before = figureRef.current;
+        set({ expression: altExpr });
+        if (await waitForFigureRebuild(before)) {
+          const altFig = figureRef.current!;
+          const ar = altFig.rotation.y;
+          altFig.rotation.y = 0;
+          images.faceAlt = capturePersp(facePos(0), faceTgt, 760, 760, prC, 'light', false) || undefined;
+          altFig.rotation.y = ar;
+        }
+        set({ expression: prevExpr });
+        await waitForFigureRebuild(figureRef.current);
+      }
+      if (figureRef.current) figureRef.current.rotation.y = prevRotY;
+      if (images.faceFront) images.eyeCrop = cropCanvas(images.faceFront, 0.3, 0.36, 0.4, 0.26);
+      if (images.turnFront) {
+        // Figure occupies ~11%–92% of the capture height (frustum 1.24 × H, centred at 0.52H).
+        images.calloutCollar = cropCanvas(images.turnFront, 0.38, 0.2, 0.24, 0.14);
+        images.calloutSleeve = cropCanvas(images.turnFront, 0.3, 0.26, 0.22, 0.24);
+        images.calloutPants = cropCanvas(images.turnFront, 0.38, 0.5, 0.24, 0.28);
+        images.calloutFootwear = cropCanvas(images.turnFront, 0.38, 0.84, 0.24, 0.1);
+      }
+      const spec = toCharacterSpec(paramsRef.current, character.name);
+      const { cm, feetInches } = formatHeight(Number(paramsRef.current.height) || 1.75);
+      const canvas = composeReferenceSheet(template, images, {
+        name: character.name,
+        age: Number(paramsRef.current.age) || 0,
+        heightCm: cm,
+        feetInches,
+        build: paramsRef.current.buildType || 'neutral',
+        notes: (character.description || '').slice(0, 220),
+        palette: spec.palette,
+      }, sheetScale);
+      sheetCanvasRef.current = canvas;
+      setSheetPreview(canvas.toDataURL('image/jpeg', 0.72));
+      toast('Reference sheet composed — export PNG, PDF or the v2 spec JSON below.');
+    } catch (e: any) { toast(`Reference sheet failed: ${e.message || e}`, 'error'); }
+    finally { setSheetBusy(false); }
+  };
+  const downloadSheetPNG = () => {
+    sheetCanvasRef.current?.toBlob(b => { if (b) downloadBlob(b, `${slugFor()}-reference-sheet.png`); });
+  };
+  const downloadSheetPDF = async () => {
+    const c = sheetCanvasRef.current;
+    if (!c) return;
+    try {
+      const blob = await sheetToPdfBlob(c);
+      downloadBlob(blob, `${slugFor()}-reference-sheet.pdf`);
+      toast('Reference sheet PDF exported (A4 page, sheet full-bleed).');
+    } catch (e: any) { toast(`PDF export failed: ${e.message || e}`, 'error'); }
+  };
+  const downloadSpecJSON = () => {
+    const spec = toCharacterSpec(paramsRef.current, character.name);
+    downloadBlob(new Blob([JSON.stringify(spec, null, 2)], { type: 'application/json' }), `${slugFor()}-spec-v2.json`);
+    toast('Character spec v2 JSON exported.');
+  };
+
+  // Reference-image colours: local dominant-colour extraction (no vision model connected).
+  const extractRefColors = async (file: File) => {
+    try {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      await new Promise<void>((resolve, reject) => {
+        img.onload = () => resolve();
+        img.onerror = () => reject(new Error('image load failed'));
+        img.src = url;
+      });
+      const c = document.createElement('canvas');
+      c.width = 48; c.height = 48;
+      const ctx = c.getContext('2d')!;
+      ctx.drawImage(img, 0, 0, 48, 48);
+      URL.revokeObjectURL(url);
+      const data = ctx.getImageData(0, 0, 48, 48).data;
+      const buckets = new Map<string, { r: number; g: number; b: number; n: number }>();
+      for (let i = 0; i < data.length; i += 16) {
+        const r = data[i], g = data[i + 1], b = data[i + 2], a = data[i + 3];
+        if (a < 200) continue;
+        const key = `${r >> 5},${g >> 5},${b >> 5}`;
+        const cur = buckets.get(key) || { r: 0, g: 0, b: 0, n: 0 };
+        cur.r += r; cur.g += g; cur.b += b; cur.n++;
+        buckets.set(key, cur);
+      }
+      const toHex = (r: number, g: number, b: number) => '#' + [r, g, b].map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
+      const ranked = [...buckets.values()].map(b => {
+        const r = b.r / b.n, g = b.g / b.n, bl = b.b / b.n;
+        return { hex: toHex(r, g, bl), n: b.n, lum: 0.299 * r + 0.587 * g + 0.114 * bl, sat: Math.max(r, g, bl) - Math.min(r, g, bl) };
+      }).sort((x, y) => y.n - x.n);
+      if (!ranked.length) throw new Error('no usable pixels');
+      const main = ranked[0];
+      const dark = [...ranked].filter(x => x.lum < 90).sort((x, y) => y.n - x.n)[0] || main;
+      const accent = [...ranked].filter(x => x.sat > 70).sort((x, y) => y.sat - x.sat)[0] || ranked[1] || main;
+      const light = [...ranked].filter(x => x.lum > 170).sort((x, y) => y.n - x.n)[0];
+      const colors = [dark.hex, main.hex, accent.hex];
+      if (light && !colors.includes(light.hex)) colors.push(light.hex);
+      setRefColors(colors.filter((v, i, a) => a.indexOf(v) === i).slice(0, 4));
+      toast('Colours extracted locally from your image — review the swatches, then apply as suggestions.');
+    } catch { toast('Could not read that reference image.', 'error'); }
+  };
+  const applyRefColors = () => {
+    if (refColors.length < 2) return;
+    const [dark, main, accent] = refColors;
+    set({ hairColor: dark, outfitColor: main, bottomColor: dark, accentColor: accent || main });
+    toast('Reference colours applied (hair, outfit, bottom, accent) — adjust freely, then Save design.');
+  };
+
   const scrollToSection = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
   const titleCase = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
 
@@ -1054,7 +1464,7 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
 
         <aside className="studio3d-side">
           <div className="studio3d-tabs" role="group" aria-label="Character creator sections">
-            {[['char-sec-presets', 'Presets'], ['char-sec-face', 'Face'], ['char-sec-body', 'Body'], ['char-sec-hair', 'Hair'], ['char-sec-clothing', 'Clothing'], ['char-sec-accessories', 'Accessories'], ['char-sec-expressions', 'Expressions'], ['char-sec-animation', 'Animation'], ['char-sec-ai', 'AI Generator']].map(([id, label]) => (
+            {[['char-sec-presets', 'Presets'], ['char-sec-face', 'Face'], ['char-sec-body', 'Body'], ['char-sec-hair', 'Hair'], ['char-sec-clothing', 'Clothing'], ['char-sec-accessories', 'Accessories'], ['char-sec-expressions', 'Expressions'], ['char-sec-topology', 'Topology'], ['char-sec-animation', 'Animation'], ['char-sec-turnaround', 'Turnaround'], ['char-sec-sheet', 'Reference Sheet'], ['char-sec-ai', 'AI Generator']].map(([id, label]) => (
               <button key={id} type="button" className="chip" onClick={() => scrollToSection(id)}>{label}</button>
             ))}
           </div>
@@ -1102,6 +1512,10 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
             <Field label="Eye shape"><select value={params.eyeShape || 'round'} onChange={e => set({ eyeShape: e.target.value })} aria-label="Eye shape">{EYE_SHAPES.map(x => <option key={x} value={x}>{titleCase(x)}</option>)}</select></Field>
             <Field label={`Brow thickness · ${Number(params.browThickness || 1).toFixed(2)}×`}><input type="range" min={0.6} max={1.6} step={0.01} value={params.browThickness || 1} aria-label="Brow thickness" onChange={e => set({ browThickness: Number(e.target.value) })} /></Field>
             <Field label={`Lip fullness · ${Number(params.lipFullness || 1).toFixed(2)}×`}><input type="range" min={0.7} max={1.5} step={0.01} value={params.lipFullness || 1} aria-label="Lip fullness" onChange={e => set({ lipFullness: Number(e.target.value) })} /></Field>
+            <Field label="Head construction"><select value={params.construction || 'sphere'} onChange={e => set({ construction: e.target.value })} aria-label="Head construction"><option value="sphere">Sphere base</option><option value="box">Box-subdivision base</option></select></Field>
+            <Field label="Mouth topology"><select value={params.mouthTopology || 'a'} onChange={e => set({ mouthTopology: e.target.value })} aria-label="Mouth topology">{TOPOLOGY_OPTIONS.map(x => <option key={x.id} value={x.id}>{x.label}</option>)}</select></Field>
+            <Field label="Nose topology"><select value={params.noseTopology || 'a'} onChange={e => set({ noseTopology: e.target.value })} aria-label="Nose topology">{TOPOLOGY_OPTIONS.map(x => <option key={x.id} value={x.id}>{x.label}</option>)}</select></Field>
+            <p className="muted small">Construction swaps the cranium's underlying quad flow (sphere lat/long vs spherified box grid) — face layout stays identical. Mouth/nose presets reshape the lip line and nose geometry; expressions still drive the final shape. Compare them in Face close-up with the Topology inspector's wireframe.</p>
             <Field label="Skin tone"><span className="swatch-row">{SKIN_TONES.map(tone => <button key={tone} type="button" className={`swatch ${params.skinTone === tone ? 'swatch-active' : ''}`} style={{ background: tone }} aria-label={`Skin tone ${tone}`} aria-pressed={params.skinTone === tone} onClick={() => set({ skinTone: tone })} />)}<input type="color" value={params.skinTone} onChange={e => set({ skinTone: e.target.value })} aria-label="Custom skin tone" /></span></Field>
             <Field label="Eye colour"><span className="swatch-row">{EYE_COLORS.map(c => <button key={c} type="button" className={`swatch ${params.eyeColor === c ? 'swatch-active' : ''}`} style={{ background: c }} aria-label={`Eye colour ${c}`} aria-pressed={params.eyeColor === c} onClick={() => set({ eyeColor: c })} />)}<input type="color" value={params.eyeColor} onChange={e => set({ eyeColor: e.target.value })} aria-label="Custom eye colour" /></span></Field>
           </section>
@@ -1110,12 +1524,15 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
             <h3>Body</h3>
             <Field label={`Height · ${Number(params.height).toFixed(2)} m`}><input type="range" min={1.1} max={2.4} step={0.01} value={params.height} onChange={e => set({ height: Number(e.target.value) })} /></Field>
             <Field label={`Build · ${params.build} of 5`}><input type="range" min={1} max={5} step={1} value={params.build} onChange={e => set({ build: Number(e.target.value) })} /></Field>
+            <Field label="Build type"><span className="chip-row" role="group" aria-label="Build type">{BUILD_TYPE_OPTIONS.map(x => <button key={x} type="button" className={`chip ${(params.buildType || 'neutral') === x ? 'chip-active' : ''}`} aria-pressed={(params.buildType || 'neutral') === x} onClick={() => set({ buildType: x })}>{titleCase(x)}</button>)}</span></Field>
             <Field label={`Muscle · ${Math.round(Number(params.muscle || 0) * 100)}%`}><input type="range" min={0} max={1} step={0.01} value={params.muscle || 0} aria-label="Muscle definition" onChange={e => set({ muscle: Number(e.target.value) })} /></Field>
-            <Field label={`Breadth · ${Number(params.breadth || 1).toFixed(2)}×`}><input type="range" min={0.8} max={1.3} step={0.01} value={params.breadth || 1} onChange={e => set({ breadth: Number(e.target.value) })} /></Field>
+            <Field label={`Shoulder width · ${Number(params.breadth || 1).toFixed(2)}×`}><input type="range" min={0.8} max={1.3} step={0.01} value={params.breadth || 1} aria-label="Shoulder width" onChange={e => set({ breadth: Number(e.target.value) })} /></Field>
+            <Field label={`Hip width · ${Number(params.hipScale || 1).toFixed(2)}×`}><input type="range" min={0.8} max={1.35} step={0.01} value={params.hipScale || 1} aria-label="Hip width" onChange={e => set({ hipScale: Number(e.target.value) })} /></Field>
             <Field label={`Head size · ${Number(params.headScale || 1).toFixed(2)}×`}><input type="range" min={0.8} max={1.3} step={0.01} value={params.headScale || 1} onChange={e => set({ headScale: Number(e.target.value) })} /></Field>
             <Field label={`Arm length · ${Number(params.armLength || 1).toFixed(2)}×`}><input type="range" min={0.85} max={1.15} step={0.01} value={params.armLength || 1} aria-label="Arm length" onChange={e => set({ armLength: Number(e.target.value) })} /></Field>
             <Field label={`Leg length · ${Number(params.legLength || 1).toFixed(2)}×`}><input type="range" min={0.85} max={1.15} step={0.01} value={params.legLength || 1} aria-label="Leg length" onChange={e => set({ legLength: Number(e.target.value) })} /></Field>
             <Field label={`Hand size · ${Number(params.handScale || 1).toFixed(2)}×`}><input type="range" min={0.8} max={1.3} step={0.01} value={params.handScale || 1} aria-label="Hand size" onChange={e => set({ handScale: Number(e.target.value) })} /></Field>
+            <Field label="Age (reference sheet)"><input type="number" min={0} max={120} step={1} value={params.age || 0} aria-label="Age" onChange={e => set({ age: Math.max(0, Math.min(120, Math.round(Number(e.target.value) || 0))) })} /></Field>
             <Field label="Material finish"><select value={params.materialFinish || 'matte'} onChange={e => set({ materialFinish: e.target.value })}><option value="matte">Matte</option><option value="satin">Satin</option><option value="glossy">Glossy</option><option value="metallic">Metallic</option></select></Field>
             <Field label={`Surface roughness · ${Number(params.roughness ?? 0.75).toFixed(2)}`}><input type="range" min={0} max={1} step={0.01} value={params.roughness ?? 0.75} aria-label="Surface roughness" onChange={e => set({ roughness: Number(e.target.value) })} /></Field>
             <Field label={`Surface metalness · ${Number(params.metalness ?? 0).toFixed(2)}`}><input type="range" min={0} max={1} step={0.01} value={params.metalness ?? 0} aria-label="Surface metalness" onChange={e => set({ metalness: Number(e.target.value) })} /></Field>
@@ -1185,6 +1602,30 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
             <p className="muted small">Expressions reshape brows, eyes and mouth geometry; intensity blends from neutral. Try Face close-up to judge them.</p>
           </section>
 
+          <section className="card char-sec-scroll" id="char-sec-topology">
+            <h3><Layers size={15} /> Topology &amp; style</h3>
+            <Field label="View mode"><span className="chip-row" role="group" aria-label="Topology view mode">{VIEW_MODES.map(m => <button key={m.id} type="button" className={`chip ${viewMode === m.id ? 'chip-active' : ''}`} aria-pressed={viewMode === m.id} onClick={() => setViewMode(m.id)}>{m.label}</button>)}</span></Field>
+            <label className="check-row"><input type="checkbox" checked={loopHighlight} onChange={e => setLoopHighlight(e.target.checked)} /> Highlight feature loops (eye patch, mouth, brow, jaw, nose, ears + joint pivots)</label>
+            <Field label={`Subdivision preview · level ${subdivUI} of 3`}><input type="range" min={0} max={3} step={1} value={subdivUI} aria-label="Subdivision preview level" onChange={e => setSubdivUI(Number(e.target.value))} onPointerUp={() => set({ subdivisionLevel: subdivUI })} onBlur={() => set({ subdivisionLevel: subdivUI })} /></Field>
+            <Field label="Shader style"><span className="chip-row" role="group" aria-label="Shader style">
+              <button type="button" className={`chip ${(params.styleShader || 'flat') === 'flat' ? 'chip-active' : ''}`} aria-pressed={(params.styleShader || 'flat') === 'flat'} onClick={() => set({ styleShader: 'flat', styleOutline: false })}>Flat low-poly</button>
+              <button type="button" className={`chip ${(params.styleShader || 'flat') === 'toon' ? 'chip-active' : ''}`} aria-pressed={(params.styleShader || 'flat') === 'toon'} onClick={() => set({ styleShader: 'toon', styleOutline: true })}>Toon + outline</button>
+              <button type="button" className={`chip ${(params.styleShader || 'flat') === 'soft' ? 'chip-active' : ''}`} aria-pressed={(params.styleShader || 'flat') === 'soft'} onClick={() => set({ styleShader: 'soft', styleOutline: false })}>Soft realistic</button>
+            </span></Field>
+            <p className="muted small">Head: {params.construction === 'box' ? 'box-subdivision cranium' : 'sphere cranium'} · Mouth topology {titleCase(params.mouthTopology || 'a')} · Nose topology {titleCase(params.noseTopology || 'a')}{importedModel ? ' — view modes target the procedural figure; stats below cover the imported model too.' : ''}</p>
+            {meshStats && <div className="stack-list" aria-label="Mesh statistics">
+              <div className="list-row"><span>Meshes</span><strong>{meshStats.meshes}</strong></div>
+              <div className="list-row"><span>Vertices (welded)</span><strong>{meshStats.vertices.toLocaleString()}</strong></div>
+              <div className="list-row"><span>Triangles</span><strong>{meshStats.triangles.toLocaleString()}</strong></div>
+              <div className="list-row"><span>Quads detected</span><strong>{meshStats.quads.toLocaleString()}</strong></div>
+              <div className="list-row"><span>Quad ratio</span><strong>{Math.round(meshStats.quadRatio * 100)}%</strong></div>
+              <div className="list-row"><span>Ungrouped triangles</span><strong>{meshStats.ungroupedTriangles.toLocaleString()}</strong></div>
+              <div className="list-row"><span>N-gons</span><strong>{meshStats.nGons}</strong></div>
+              {meshStats.warnings.map(w => <p className="muted small" key={w}>{w}</p>)}
+            </div>}
+            <p className="muted small">Statistics are computed from the live geometry: vertices welded by position, triangles paired into quads when they share a diagonal. The subdivision slider tessellates the base mesh for a smooth preview (levels 0–3) — a preview pass, not surface subdivision; exports include the previewed geometry. Outline/inspector layers are excluded from GLB export.</p>
+          </section>
+
           <section className="card char-sec-scroll" id="char-sec-animation">
             <h3>Animation &amp; pose</h3>
             <p className="muted small">Procedural previews run in the bottom bar (motion menu, speed follows the Rig controls below). Imported models play their own clips with crossfade transport.</p>
@@ -1235,6 +1676,38 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
             </>}
           </section>
 
+          <section className="card char-sec-scroll" id="char-sec-turnaround">
+            <h3><Camera size={15} /> Turnaround renderer</h3>
+            <p className="muted small">Orthographic Front / Side / Back / ¾ views on a neutral background, captured from the live figure with the current expression and outfit. The shoot pose (A-pose or T-pose) is applied for the capture and your saved pose is restored afterwards.</p>
+            <Field label="Shoot pose"><select value={turnPose} onChange={e => setTurnPose(e.target.value)} aria-label="Turnaround pose"><option value="a-pose">A-pose</option><option value="t-pose">T-pose</option></select></Field>
+            <Field label="Background"><select value={turnBg} onChange={e => setTurnBg(e.target.value as 'light' | 'transparent')} aria-label="Turnaround background"><option value="light">Studio light</option><option value="transparent">Transparent</option></select></Field>
+            <label className="check-row"><input type="checkbox" checked={turnShadow} onChange={e => setTurnShadow(e.target.checked)} /> Ground shadow disc</label>
+            <div className="button-row tight"><Button icon={Camera} onClick={() => void captureTurnaround()} disabled={turnBusy}>{turnBusy ? 'Capturing…' : 'Capture turnaround'}</Button></div>
+            {turnPreview && <>
+              <img className="sheet-preview" src={turnPreview} alt="Turnaround strip: front, side, back and three-quarter views of the character" />
+              <div className="button-row tight">
+                {(['front', 'side', 'back', 'tqf', 'tqb'] as const).map(dir => <Button key={dir} onClick={() => downloadTurnView(dir)}>{dir === 'tqf' ? '¾ front' : dir === 'tqb' ? '¾ back' : titleCase(dir)} PNG</Button>)}
+                <Button icon={Download} onClick={downloadTurnStrip}>Strip PNG</Button>
+              </div>
+            </>}
+          </section>
+
+          <section className="card char-sec-scroll" id="char-sec-sheet">
+            <h3><FileText size={15} /> Character reference sheet</h3>
+            <p className="muted small">One-click sheet composed from live captures: hero pose, face close-ups (front, ¾, looking up, alternate expression), eye detail crop, outfit callouts, a turnaround strip, and a specification panel with the colour palette auto-extracted from the outfit slots. The alternate-expression capture flips the expression briefly and restores it. Export scale re-renders captures at matching density (4× captures at up to 3×).</p>
+            <Field label="Template"><select value={sheetTemplateId} onChange={e => setSheetTemplateId(e.target.value)} aria-label="Reference sheet template">{SHEET_TEMPLATES.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}</select></Field>
+            <Field label="Export scale"><select value={sheetScale} onChange={e => setSheetScale(Number(e.target.value))} aria-label="Reference sheet scale"><option value={1}>1×</option><option value={2}>2×</option><option value={4}>4×</option></select></Field>
+            <div className="button-row tight"><Button icon={Sparkles} variant="primary" onClick={() => void generateReferenceSheet()} disabled={sheetBusy}>{sheetBusy ? 'Composing…' : 'Generate Reference Sheet'}</Button></div>
+            {sheetPreview && <>
+              <img className="sheet-preview" src={sheetPreview} alt="Generated character reference sheet with hero pose, face studies, turnaround and palette" />
+              <div className="button-row tight">
+                <Button icon={Download} onClick={downloadSheetPNG}>Sheet PNG</Button>
+                <Button icon={Download} onClick={() => void downloadSheetPDF()}>Sheet PDF</Button>
+                <Button icon={Download} onClick={downloadSpecJSON}>Spec JSON (v2)</Button>
+              </div>
+            </>}
+          </section>
+
           <section className="card char-sec-scroll" id="char-sec-ai">
             <h3><Sparkles size={15} /> AI character generator</h3>
             <p className="muted small">Describe a character — the assistant maps your words to supported design parameters (text-to-parameters; no 3D model is generated from text, and nothing changes until you apply). It also drafts a name, personality, backstory and appearance you can write into the character profile.</p>
@@ -1258,6 +1731,14 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
               <p className="muted small">{aiExtra.appearance}</p>
               <div className="button-row tight"><Button onClick={() => void applyAiAppearance()}>Write appearance to profile</Button></div>
             </>}
+            <h3 className="form-section-title">Reference image colours</h3>
+            <p className="muted small">Upload a reference image to extract its dominant colours locally in your browser — no AI vision model is connected, so treat the result as colour suggestions (darkest cluster → hair &amp; bottoms, dominant → top, most saturated → accent), then adjust.</p>
+            <input ref={refImageInputRef} type="file" accept="image/*" className="hidden-file-input" aria-label="Reference image file" onChange={e => { const f = e.target.files?.[0]; if (f) void extractRefColors(f); e.target.value = ''; }} />
+            <div className="button-row tight">
+              <Button icon={Upload} onClick={() => refImageInputRef.current?.click()}>Use reference image</Button>
+              {refColors.length > 0 && <Button onClick={applyRefColors}>Apply extracted colours</Button>}
+            </div>
+            {refColors.length > 0 && <span className="swatch-row" role="group" aria-label="Extracted reference colours">{refColors.map(c => <span key={c} className="swatch" style={{ background: c }} title={c} aria-label={`Extracted colour ${c}`} />)}</span>}
           </section>
         </aside>
       </div>

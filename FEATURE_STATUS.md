@@ -29,6 +29,14 @@ Status key: ✅ shipped · 🟡 partial (labelled in UI) · ❌ not implemented 
 |---|---|
 | Height/head/breadth proportions, colours, hair styles, outfits, accessories | ✅ |
 | Facial proportions (nose/ears/jaw/chin/eyes, eye spacing+shape, brow thickness, lip+cheek fullness, skin/eye colours) | ✅ adjustable geometry |
+| Head construction (sphere cranium / box-subdivision cranium, same face layout) | ✅ |
+| Mouth/nose topology presets a–d (soft/defined/stylized-minimal/anime-simple) | ✅ geometry variants |
+| Topology inspector: Shaded/Wireframe/+Wire/Edge-flow modes, feature-loop highlight, subdivision preview 0–3, computed mesh stats (verts/tris/quads/quad ratio/warnings) | ✅ |
+| Shader styles: Flat low-poly / Toon + outline / Soft realistic | ✅ |
+| Build types (neutral/lean/athletic/curvy/heavy), shoulder + hip width, age | ✅ |
+| Turnaround renderer: orthographic 5 views, A/T-pose shoot, transparent PNGs + strip | ✅ |
+| Reference sheet generator: Portrait-tall/Landscape templates, hero+face studies+eye crop+callouts+spec/palette, PNG 1×/2×/4×, PDF, spec JSON v2 | ✅ |
+| True morph targets / blendshapes (procedural sliders + topology presets serve as morphs) | ❌ see REMAINING_ISSUES |
 | Limb lengths / muscle bulk | ✅ |
 | Material finishes + roughness/metalness tuning | ✅ |
 | Expressions (10 presets × intensity slider, brows/eyes/mouth geometry) + pose presets | ✅ |
