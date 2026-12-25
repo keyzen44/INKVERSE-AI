@@ -4,7 +4,7 @@ import { api } from './api';
 import { useApp } from './context';
 import { Badge, Button, Field, PageHeading } from './ui';
 import { buildKindMesh, makeLabel, shade } from './figure3d';
-import { profileBudget, watchContextLoss } from './perf3d';
+import { profileBudget, watchContextLoss, watchVisibility } from './perf3d';
 
 interface WorldObject {
   id: string; kind: string; name: string; description: string; entityId: string | null;
@@ -206,6 +206,8 @@ export default function WorldBuilderPage() {
         });
       };
       const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      let viewportVisible = true;
+      const unwatchVisibility = watchVisibility(mount, v => { viewportVisible = v; });
       const renderOnce = () => { controls.update(); renderer.render(scene, camera); };
       sceneRef.current = { THREE, scene, camera, renderer, controls, envGroup, objectGroup, applySelection, sun, renderOnce };
 
@@ -291,11 +293,12 @@ export default function WorldBuilderPage() {
         renderOnce();
         controls.addEventListener('change', renderOnce);
       } else {
-        const loop = () => { raf = requestAnimationFrame(loop); controls.update(); renderer.render(scene, camera); };
+        const loop = () => { raf = requestAnimationFrame(loop); if (!viewportVisible) return; controls.update(); renderer.render(scene, camera); };
         loop();
       }
       if (worldRef.current) syncScene(THREE, scene, worldRef.current);
       cleanup = () => {
+        unwatchVisibility();
         unwatchContext();
         cancelAnimationFrame(raf);
         observer.disconnect();

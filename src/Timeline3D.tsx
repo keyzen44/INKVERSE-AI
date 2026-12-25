@@ -4,7 +4,7 @@ import { api } from './api';
 import { useApp } from './context';
 import { Badge, Button, PageHeading } from './ui';
 import { makeLabel } from './figure3d';
-import { detectCapabilities, profileBudget, watchContextLoss } from './perf3d';
+import { detectCapabilities, profileBudget, watchContextLoss, watchVisibility } from './perf3d';
 
 interface TimelineEvent {
   id: string; title: string; chapter: number; date?: string; description?: string;
@@ -173,6 +173,8 @@ export default function Timeline3DPage() {
       syncScene();
       let raf = 0;
       const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      let viewportVisible = true;
+      const unwatchVisibility = watchVisibility(mount, v => { viewportVisible = v; });
       const renderOnce = () => { controls.update(); renderer.render(scene, camera); };
       if (reducedMotion) {
         // prefers-reduced-motion: no continuous loop — redraw only on interaction or resize.
@@ -180,7 +182,7 @@ export default function Timeline3DPage() {
         renderOnce();
         controls.addEventListener('change', renderOnce);
       } else {
-        const loop = () => { raf = requestAnimationFrame(loop); controls.update(); renderer.render(scene, camera); };
+        const loop = () => { raf = requestAnimationFrame(loop); if (!viewportVisible) return; controls.update(); renderer.render(scene, camera); };
         loop();
       }
       const resize = () => {
@@ -193,6 +195,7 @@ export default function Timeline3DPage() {
       const observer = new ResizeObserver(resize);
       observer.observe(mount);
       cleanup = () => {
+        unwatchVisibility();
         unwatchContext();
         cancelAnimationFrame(raf);
         observer.disconnect();

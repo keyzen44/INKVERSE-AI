@@ -114,6 +114,19 @@ export function profileBudget(profile: PerfProfile = effectiveProfile()): Profil
  * browser may restore), shows a calm explanation over the viewport, and
  * invokes onRestored so the scene can redraw. Returns a cleanup function.
  */
+/*
+ * IntersectionObserver gate for RAF loops: reports false while the element
+ * is scrolled out of view so scenes can skip rendering untouched pixels.
+ * Browsers already pause RAF in hidden tabs; this covers in-page scrolling
+ * (especially costly on mobile GPUs). Returns a cleanup function.
+ */
+export function watchVisibility(element: Element, onChange: (visible: boolean) => void): () => void {
+  if (typeof IntersectionObserver === 'undefined') { onChange(true); return () => {}; }
+  const observer = new IntersectionObserver(entries => onChange(entries[0]?.isIntersecting ?? true), { threshold: 0 });
+  observer.observe(element);
+  return () => observer.disconnect();
+}
+
 export function watchContextLoss(canvas: HTMLCanvasElement, host: HTMLElement, onRestored?: () => void): () => void {
   const overlay = document.createElement('div');
   overlay.className = 'webgl-lost-overlay';
