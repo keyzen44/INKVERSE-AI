@@ -6,6 +6,7 @@ import { Badge, Button, Field, PageHeading } from './ui';
 import { FALLBACK_DESIGN, buildFigure, buildKindMesh, makeLabel, type DesignParams } from './figure3d';
 import { profileBudget, watchContextLoss, watchVisibility } from './perf3d';
 import { createStudioRenderer, disposeObjectTree } from './sceneKit';
+import PerfHud, { usePerfHudSetting } from './PerfHud';
 
 interface SceneCharacter { entityId: string; x: number; z: number; rotY: number; pose: string; expression: string;  hidden?: boolean;}
 interface SceneObject { kind: string; label: string; x: number; z: number; rotY: number; scale: number;  hidden?: boolean; material?: string; locked?: boolean; }
@@ -132,6 +133,8 @@ export default function SceneComposerPage() {
   const recorderRef = useRef<MediaRecorder | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioFileRef = useRef<HTMLInputElement | null>(null);
+  const perfFramesRef = useRef(0);
+  const [perfHud, togglePerfHud] = usePerfHudSetting();
   const [shotTime, setShotTime] = useState(0);
   const shotPlaybackRef = useRef<{ playing: boolean; elapsed: number }>({ playing: false, elapsed: 0 });
   // create-form state
@@ -634,6 +637,7 @@ export default function SceneComposerPage() {
       const loop = () => {
         if (!viewportVisible) { raf = 0; return; }
         raf = requestAnimationFrame(loop);
+        perfFramesRef.current++;
         const now = performance.now();
         const dt = Math.min(0.05, Math.max(0, (now - lastNow) / 1000));
         lastNow = now;
@@ -998,6 +1002,92 @@ export default function SceneComposerPage() {
     else audio.pause();
   };
 
+  const sceneImportRef = useRef<HTMLInputElement | null>(null);
+  const exportSceneJson = () => {
+    if (!draft) return;
+    downloadBlob(new Blob([JSON.stringify(draft, null, 2)], { type: 'application/json' }), `${safeFileName()}.scene.json`);
+    toast('Scene JSON exported.');
+  };
+  const importSceneJson = (file: File) => act(async () => {
+    let parsed: any;
+    try { parsed = JSON.parse(await file.text()); }
+    catch { toast('That file is not valid JSON.', 'error'); return; }
+    if (!parsed || typeof parsed !== 'object' || !parsed.camera || typeof parsed.camera !== 'object') {
+      toast('This JSON does not look like an Inkverse scene (camera settings missing).', 'error');
+      return;
+    }
+    const result: any = await api(`/novels/${story.id}/scenes3d`, {
+      method: 'POST',
+      body: JSON.stringify({
+        branchId: story.branchId,
+        name: `${typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name.trim() : 'Imported scene'} (imported)`,
+        chapterId: parsed.chapterId || null,
+        lighting: parsed.lighting || 'stage',
+        camera: parsed.camera,
+        characters: parsed.characters || [],
+        objects: parsed.objects || [],
+        dialogue: parsed.dialogue || [],
+        shots: parsed.shots || [],
+        lightingRig: parsed.lightingRig,
+        propTracks: parsed.propTracks || [],
+        particles: parsed.particles,
+        worldId: parsed.worldId || null,
+      }),
+    });
+    if (result.scene) {
+      setScene(result.scene);
+      setDraft(structuredClone(result.scene));
+      figureSigs.current.clear();
+      toast(`Imported as “${result.scene.name}”.`);
+    }
+  });
+
+
+  // ---- Scene Assistant (Evolution S7): description -> camera/light/particles ----
+  const [sceneAiPrompt, setSceneAiPrompt] = useState('');
+  const [sceneAiSuggestion, setSceneAiSuggestion] = useState<{ camera: Partial<SceneCamera>; grade: string; particles: SceneParticles; summary: string } | null>(null);
+  const suggestScene = () => {
+    const text = sceneAiPrompt.toLowerCase();
+    const camera: Partial<SceneCamera> = {};
+    const notes: string[] = [];
+    if (/close-up|close up|portrait/.test(text)) { camera.preset = 'close-up'; notes.push('close-up camera'); }
+    else if (/wide|epic|establishing|landscape/.test(text)) { camera.preset = 'wide'; notes.push('wide camera'); }
+    else if (/over-the-shoulder|over the shoulder/.test(text)) { camera.preset = 'over-the-shoulder'; notes.push('over-the-shoulder camera'); }
+    else if (/high-angle|high angle|bird/.test(text)) { camera.preset = 'high-angle'; notes.push('high-angle camera'); }
+    else if (/low-angle|low angle|heroic/.test(text)) { camera.preset = 'low-angle'; notes.push('low-angle camera'); }
+    if (/cinematic|film|movie|tracking shot/.test(text)) { camera.mode = 'cinematic'; notes.push('cinematic drift'); }
+    if (/first-person|pov|point of view/.test(text)) { camera.mode = 'first-person'; notes.push('first-person camera'); }
+    if (/top-down|overhead|orthographic|blueprint/.test(text)) { camera.mode = 'orthographic'; notes.push('orthographic camera'); }
+    const grade = /night|midnight|moonlight|dark alley/.test(text) ? 'moonlit'
+      : /noir|shadowy|mystery|detective/.test(text) ? 'noir'
+      : /warm|cozy|sunset|golden hour/.test(text) ? 'warm'
+      : /bright|daylight|morning|sunny/.test(text) ? 'daylight'
+      : /dusk|twilight/.test(text) ? 'dusk' : 'none';
+    if (grade !== 'none') notes.push(`${grade} colour grade`);
+    const particles: SceneParticles = /rain|storm/.test(text) ? { kind: 'rain', density: 0.7 }
+      : /snow/.test(text) ? { kind: 'snow', density: 0.6 }
+      : /spark|magic|fire|ember|spell/.test(text) ? { kind: 'sparks', density: 0.6 }
+      : /dust|desert|sand/.test(text) ? { kind: 'dust', density: 0.5 }
+      : { kind: 'none', density: 0.5 };
+    if (particles.kind !== 'none') notes.push(`${particles.kind} particles`);
+    if (!notes.length) {
+      setSceneAiSuggestion(null);
+      toast('The assistant could not map that description — try camera framing, lighting mood, or weather (rain, snow, sparks).', 'error');
+      return;
+    }
+    setSceneAiSuggestion({ camera, grade, particles, summary: notes.join(' · ') });
+  };
+  const applySceneSuggestion = () => {
+    if (!sceneAiSuggestion || !draft) return;
+    const camPatch: Partial<SceneCamera> = { ...sceneAiSuggestion.camera };
+    if (camPatch.preset && PRESET_DEFAULTS[camPatch.preset]) Object.assign(camPatch, PRESET_DEFAULTS[camPatch.preset]);
+    patchDraft({ camera: { ...draft.camera, ...camPatch }, particles: sceneAiSuggestion.particles });
+    if (sceneAiSuggestion.grade !== 'none') updateRig({ grade: sceneAiSuggestion.grade });
+    toast(`Applied: ${sceneAiSuggestion.summary}.`);
+    setSceneAiSuggestion(null);
+    setSceneAiPrompt('');
+  };
+
   const totalSeconds = (draft?.dialogue || []).reduce((sum, l) => sum + (Number(l.seconds) || 0), 0);
   const shotsOf = (d: Scene | null) => d?.shots || [];
   const totalShotSeconds = shotsOf(draft).reduce((sum, s) => sum + (Number(s.duration) || 0), 0);
@@ -1111,6 +1201,10 @@ export default function SceneComposerPage() {
           </div>
           <div className="scene-frame">
             <div ref={mountRef} className="scene-viewport" role="img" aria-label="3D cinematic scene preview with placed characters and props. Drag to orbit freely." />
+            <div className="button-row tight">
+              <Button onClick={togglePerfHud} aria-pressed={perfHud}>Perf HUD</Button>
+            </div>
+            {perfHud && draft && <PerfHud label="Scene" getStats={() => ({ frames: perfFramesRef.current, calls: sceneRef.current?.renderer?.info?.render?.calls || 0, triangles: sceneRef.current?.renderer?.info?.render?.triangles || 0 })} />}
             {aspect !== 'none' && <>
               <div className={`aspect-bar aspect-bar-top aspect-${aspect === '16:9' ? '169' : '239'}`} aria-hidden="true" />
               <div className={`aspect-bar aspect-bar-bottom aspect-${aspect === '16:9' ? '169' : '239'}`} aria-hidden="true" />
@@ -1197,6 +1291,9 @@ export default function SceneComposerPage() {
                   <Button icon={Save} variant="primary" onClick={saveScene} disabled={Boolean(busy)}>Save scene</Button>
                   <Button icon={Copy} onClick={duplicateScene} disabled={Boolean(busy)}>Duplicate</Button>
                   <Button icon={Trash2} variant="danger" onClick={deleteScene}>Delete</Button>
+                  <Button onClick={exportSceneJson} disabled={Boolean(busy)}>Export JSON</Button>
+                  <input ref={sceneImportRef} type="file" accept=".json,application/json" className="hidden-file-input" aria-label="Import scene JSON" onChange={e => { const f = e.target.files?.[0]; if (f) void importSceneJson(f); e.target.value = ''; }} />
+                  <Button onClick={() => sceneImportRef.current?.click()} disabled={Boolean(busy)}>Import JSON</Button>
                 </div>
                 {draft.mangaProjectId && <p className="muted small">Linked to a manga project — saving keeps that link; panel links are managed in Visual Studio.</p>}
               </section>
@@ -1279,6 +1376,17 @@ export default function SceneComposerPage() {
                   </Field>
                 )}
                 <p className="muted small">Shot transitions are stored for animatic planning; preview playback always interpolates smoothly between consecutive shots.</p>
+              </section>
+
+              <section className="card">
+                <h3><Clapperboard size={15} /> Scene assistant</h3>
+                <p className="muted small">Describe the shot — the assistant suggests camera, lighting grade and particles for preview. Nothing changes until you apply.</p>
+                <Field label="Scene description"><textarea value={sceneAiPrompt} onChange={e => setSceneAiPrompt(e.target.value)} rows={2} placeholder="A cinematic night scene with two characters under blue moonlight and light rain" aria-label="Scene assistant description" /></Field>
+                <div className="button-row tight">
+                  <Button onClick={suggestScene}>Suggest scene</Button>
+                  {sceneAiSuggestion && <Button onClick={applySceneSuggestion}>Apply suggestion</Button>}
+                </div>
+                {sceneAiSuggestion && <p className="muted small" role="status">Suggested: {sceneAiSuggestion.summary}</p>}
               </section>
 
               <section className="card">

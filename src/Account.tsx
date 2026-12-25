@@ -42,6 +42,7 @@ function RenderingCard({ notify }: { notify: (message: string, type?: string) =>
         <option value="low">Low — integrated graphics / older devices</option>
         <option value="medium">Medium — balanced</option>
         <option value="high">High — full resolution + shadows</option>
+        <option value="ultra">Ultra — maximum fidelity (recent desktops)</option>
       </select></Field>
       {caps && (
         <div className="rendering-caps">

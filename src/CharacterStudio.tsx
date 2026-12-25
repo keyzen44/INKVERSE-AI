@@ -6,6 +6,7 @@ import { Badge, Button, Field, PageHeading } from './ui';
 import { FALLBACK_DESIGN, buildFigure, type DesignParams } from './figure3d';
 import { profileBudget, watchContextLoss, watchVisibility } from './perf3d';
 import { createStudioRenderer, disposeObjectTree } from './sceneKit';
+import PerfHud, { usePerfHudSetting } from './PerfHud';
 
 interface Version extends DesignParams { label?: string; at?: string; }
 interface Outfit { id: string; name: string; params: Partial<DesignParams>; createdAt?: string; }
@@ -74,6 +75,51 @@ export default function CharacterStudioPage() {
   const [boneList, setBoneList] = useState<string[]>([]);
   const [selectedBone, setSelectedBone] = useState('');
   const boneByNameRef = useRef<Map<string, any>>(new Map());
+  const perfFramesRef = useRef(0);
+const [charAiPrompt, setCharAiPrompt] = useState('');
+  const [charAiSuggestion, setCharAiSuggestion] = useState<{ patch: any; summary: string } | null>(null);
+  const suggestCharacter = () => {
+    const text = charAiPrompt.toLowerCase();
+    const patch: any = {};
+    const notes: string[] = [];
+    if (/\btall\b|towering/.test(text)) { patch.height = 1.95; notes.push('tall (1.95m)'); }
+    if (/\bshort\b|petite/.test(text)) { patch.height = 1.55; notes.push('short (1.55m)'); }
+    if (/muscular|buff|huge/.test(text)) { patch.muscle = 0.85; patch.build = 5; notes.push('muscular build'); }
+    if (/slim|lean|slender/.test(text)) { patch.build = 1; patch.muscle = 0.1; notes.push('slim build'); }
+    if (/long hair/.test(text)) { patch.hairStyle = 'long'; notes.push('long hair'); }
+    if (/mohawk/.test(text)) { patch.hairStyle = 'mohawk'; notes.push('mohawk'); }
+    if (/bald|shaved/.test(text)) { patch.hairStyle = 'bald'; notes.push('bald'); }
+    if (/bun|ponytail/.test(text)) { patch.hairStyle = /ponytail/.test(text) ? 'ponytail' : 'bun'; notes.push('tied-up hair'); }
+    if (/blonde|blond/.test(text)) { patch.hairColor = '#d9b96a'; notes.push('blonde hair'); }
+    if (/red hair|ginger/.test(text)) { patch.hairColor = '#a34a24'; notes.push('red hair'); }
+    if (/dark hair|black hair/.test(text)) { patch.hairColor = '#1c1712'; notes.push('dark hair'); }
+    if (/dark (clothes|outfit|uniform)|tactical|black clothes/.test(text)) { patch.outfitColor = '#23272e'; notes.push('dark outfit'); }
+    if (/red (clothes|outfit|cloak|dress|armor)/.test(text)) { patch.outfitColor = '#8e2f26'; notes.push('red outfit'); }
+    if (/blue (clothes|outfit|robes|armor)/.test(text)) { patch.outfitColor = '#2f4d8e'; notes.push('blue outfit'); }
+    if (/green (clothes|outfit|cloak)/.test(text)) { patch.outfitColor = '#2f5d3a'; notes.push('green outfit'); }
+    if (/white (clothes|outfit|robes)/.test(text)) { patch.outfitColor = '#d8d4c8'; notes.push('white outfit'); }
+    if (/metal|futuristic|robot|cyber|mech/.test(text)) { patch.materialFinish = 'metallic'; notes.push('metallic finish'); }
+    if (/helmet|hooded|hood/.test(text)) { patch.accessories = ['hat']; notes.push('headwear (hat)'); }
+    if (/glasses|spectacles/.test(text)) { patch.accessories = ['glasses']; notes.push('glasses'); }
+    if (/elf|pointed ears/.test(text)) { patch.earSize = 1.3; notes.push('larger ears'); }
+    if (/smile|cheerful|happy|joyful/.test(text)) { patch.expression = 'smile'; notes.push('smiling expression'); }
+    if (/fierce|angry|stern/.test(text)) { patch.expression = 'fierce'; notes.push('fierce expression'); }
+    if (/sad|somber|grim|serious/.test(text)) { patch.expression = /serious/.test(text) ? 'serious' : 'sad'; notes.push('somber expression'); }
+    if (!Object.keys(patch).length) {
+      setCharAiSuggestion(null);
+      toast('The assistant could not map that description to supported parameters — try build, hair, outfit colours, or expression.', 'error');
+      return;
+    }
+    setCharAiSuggestion({ patch, summary: notes.join(' · ') });
+  };
+  const applyCharacterSuggestion = () => {
+    if (!charAiSuggestion) return;
+    set(charAiSuggestion.patch);
+    toast(`Applied: ${charAiSuggestion.summary}.`);
+    setCharAiSuggestion(null);
+    setCharAiPrompt('');
+  };
+  const [perfHud, togglePerfHud] = usePerfHudSetting();
   const [animPlaying, setAnimPlaying] = useState(false);
   const [animSpeed, setAnimSpeed] = useState(1);
   const animSpeedRef = useRef(1);
@@ -170,6 +216,7 @@ export default function CharacterStudioPage() {
       const loop = () => {
         if (!viewportVisible) { raf = 0; return; }
         raf = requestAnimationFrame(loop);
+        perfFramesRef.current++;
         const delta = Math.min(clock.getDelta(), 0.05);
         elapsed += delta;
         modelMixerRef.current?.update(delta);
@@ -653,6 +700,10 @@ export default function CharacterStudioPage() {
             <span className="muted small">GLB/glTF models (Meshopt + Draco) save to this character's library — up to 25 MB. The procedural designer always remains available.</span>
           </div>
           <div ref={mountRef} className="scene-viewport" role="img" aria-label={`3D preview of ${character.name}. Drag to orbit around the figure.`} />
+          <div className="button-row tight">
+            <Button onClick={togglePerfHud} aria-pressed={perfHud}>Perf HUD</Button>
+          </div>
+          {perfHud && <PerfHud label="Character" getStats={() => ({ frames: perfFramesRef.current, calls: sceneRef.current?.renderer?.info?.render?.calls || 0, triangles: sceneRef.current?.renderer?.info?.render?.triangles || 0 })} />}
           <p className="muted small">Design defaults are seeded from {character.name}'s profile (for example a stated height like “182 cm” or 5'9”). {design ? 'A saved design exists — edits are versioned on save.' : 'No saved design yet — saving creates the first version.'}</p>
 
           <h3 className="studio3d-subtitle"><History size={16} /> Version history</h3>
@@ -684,6 +735,14 @@ export default function CharacterStudioPage() {
             {(design?.outfits || []).length === 0 && <p className="muted small">No saved outfits yet. Set the outfit fields, name it, and save.</p>}
           </div>
 
+          <h3 className="studio3d-subtitle">Character assistant</h3>
+          <p className="muted small">Describe a character — the assistant suggests supported design parameters for preview. Nothing changes until you apply.</p>
+          <Field label="Character description"><textarea value={charAiPrompt} onChange={e => setCharAiPrompt(e.target.value)} rows={2} placeholder="A tall futuristic explorer with a metallic finish, dark tactical clothing and a helmet" aria-label="Character assistant description" /></Field>
+          <div className="button-row tight">
+            <Button onClick={suggestCharacter}>Suggest design</Button>
+            {charAiSuggestion && <Button onClick={applyCharacterSuggestion}>Apply suggestion</Button>}
+          </div>
+          {charAiSuggestion && <p className="muted small" role="status">Suggested: {charAiSuggestion.summary}</p>}
           <h3 className="studio3d-subtitle"><Shirt size={16} /> Character presets</h3>
           <p className="muted small">Full-design presets shared by every character in this story — apply one, tweak it, then Save design.</p>
           <div className="inline-form">

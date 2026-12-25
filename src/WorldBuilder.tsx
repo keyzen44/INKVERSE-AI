@@ -6,6 +6,7 @@ import { Badge, Button, Field, PageHeading } from './ui';
 import { buildFigure, buildKindMesh, FALLBACK_DESIGN, makeLabel, shade } from './figure3d';
 import { profileBudget, watchContextLoss, watchVisibility } from './perf3d';
 import { createStudioRenderer, disposeObjectTree, tweenCameraTo } from './sceneKit';
+import PerfHud, { usePerfHudSetting } from './PerfHud';
 
 interface WorldObject {
   id: string; kind: string; name: string; description: string; entityId: string | null;
@@ -337,6 +338,8 @@ export default function WorldBuilderPage() {
   const [bookmarks, setBookmarks] = useState<{ name: string; pos: number[]; target: number[] }[]>([]);
   const [bookmarkName, setBookmarkName] = useState('');
   const minimapRef = useRef<HTMLCanvasElement | null>(null);
+  const perfFramesRef = useRef(0);
+  const [perfHud, togglePerfHud] = usePerfHudSetting();
   const loadedWorldIdRef = useRef<string | null>(null);
 
   const branchQuery = `?branchId=${story.branchId}`;
@@ -778,6 +781,7 @@ export default function WorldBuilderPage() {
       const loop = () => {
         if (!viewportVisible) { raf = 0; return; }
         raf = requestAnimationFrame(loop);
+        perfFramesRef.current++;
         stepEnvironment();
         controls.update();
         renderer.render(scene, camera);
@@ -1419,6 +1423,36 @@ export default function WorldBuilderPage() {
     void createObjectsBatch(items);
   };
 
+
+  // ---- World Assistant (Evolution S7): description -> environment suggestion ----
+  const [worldAiPrompt, setWorldAiPrompt] = useState('');
+  const [worldAiSuggestion, setWorldAiSuggestion] = useState<{ shape: GenShape; seed: number; weather: string; timeOfDay: number; waterLevel: number; vegetation: number; summary: string } | null>(null);
+  const suggestWorld = () => {
+    const text = worldAiPrompt.toLowerCase();
+    const shape: GenShape = /desert|dune|sand/.test(text) ? 'desert'
+      : /island|atoll|archipelago|volcan/.test(text) ? 'islands'
+      : /valley|glade|dale|canyon/.test(text) ? 'valleys'
+      : /plain|meadow|prairie|flat/.test(text) ? 'plains' : 'mountains';
+    const weather = /rain|storm|monsoon/.test(text) ? 'rain' : /snow|blizzard|frost|arctic|tundra/.test(text) ? 'snow' : 'none';
+    const timeOfDay = /night|midnight/.test(text) ? 0.5 : /dawn|sunrise|morning/.test(text) ? 6.5 : /noon|midday/.test(text) ? 12 : 18.4;
+    const waterLevel = /lake|ocean|sea|lagoon|marsh|wetland|swamp/.test(text) ? 55 : 30;
+    const vegetation = /forest|woods|jungle|grove|pine|trees/.test(text) ? 0.7 : /sparse|barren|wasteland/.test(text) ? 0.15 : 0.35;
+    const seed = Math.floor(Math.random() * 100000);
+    setWorldAiSuggestion({
+      shape, seed, weather, timeOfDay, waterLevel, vegetation,
+      summary: `${shape} terrain · ${weather === 'none' ? 'clear weather' : weather} · ${(timeOfDay).toFixed(1)}h · water ${waterLevel}% · vegetation ${Math.round(vegetation * 100)}% · seed ${seed}`,
+    });
+  };
+  const applyWorldSuggestion = () => {
+    if (!worldAiSuggestion) return;
+    setGenSeed(worldAiSuggestion.seed);
+    setGenShape(worldAiSuggestion.shape);
+    setSettingsDraft(d => (d ? { ...d, weather: worldAiSuggestion.weather, timeOfDay: worldAiSuggestion.timeOfDay, waterLevel: worldAiSuggestion.waterLevel, vegetation: { density: worldAiSuggestion.vegetation }, seed: worldAiSuggestion.seed } : d));
+    toast('Suggestion staged — press “Generate terrain”, adjust vegetation if needed, then “Save environment”.');
+    setWorldAiSuggestion(null);
+    setWorldAiPrompt('');
+  };
+
   const applyBiome = (key: string) => {
     if (!world || !settingsDraft) return;
     const preset = BIOME_PRESETS[key];
@@ -1650,6 +1684,7 @@ export default function WorldBuilderPage() {
                 aria-pressed={dragEnabled}
               >{dragEnabled ? 'Movement unlocked' : 'Movement locked'}</Button>
               <Button onClick={toggleFly} aria-pressed={flyMode}>{flyMode ? 'Flying (WASD)' : 'Fly navigation'}</Button>
+              <Button onClick={togglePerfHud} aria-pressed={perfHud}>Perf HUD</Button>
               <Button icon={Magnet} onClick={() => setSnapEnabled(v => !v)} aria-pressed={snapEnabled}>Snap 0.5m</Button>
               <Button icon={Box} onClick={() => setGizmoEnabled(v => !v)} aria-pressed={gizmoEnabled}>Transform gizmo</Button>
               {gizmoEnabled && <>
@@ -1665,6 +1700,7 @@ export default function WorldBuilderPage() {
             </div>
           </div>
           <div ref={mountRef} className="scene-viewport" style={viewMode === 'plan' ? { display: 'none' } : undefined} role="img" aria-label="Interactive 3D world viewport. Drag to orbit, scroll to zoom, drag objects to move them." />
+          {perfHud && world && <PerfHud label="World" getStats={() => ({ frames: perfFramesRef.current, calls: sceneRef.current?.renderer?.info?.render?.calls || 0, triangles: sceneRef.current?.renderer?.info?.render?.triangles || 0 })} />}
           {viewMode === 'plan' && world && (
             <div className="world-plan-wrap">
               <svg className="world-plan" viewBox="-44 -44 88 88" role="group" aria-label="Top-down 2D plan of this world. Click an object to select it; drag to move it." onPointerMove={planMove} onPointerUp={planUp}>
@@ -1801,6 +1837,14 @@ export default function WorldBuilderPage() {
           {world && (
             <section className="card">
               <h3>World tools</h3>
+              <h4>World assistant</h4>
+              <p className="muted small">Describe a place — the assistant suggests supported environment parameters for preview. Nothing changes until you apply.</p>
+              <Field label="World description"><textarea value={worldAiPrompt} onChange={e => setWorldAiPrompt(e.target.value)} rows={2} placeholder="A snowy island with pine forests and a lake at dawn" aria-label="World assistant description" /></Field>
+              <div className="button-row tight">
+                <Button onClick={suggestWorld}>Suggest world</Button>
+                {worldAiSuggestion && <Button onClick={applyWorldSuggestion}>Apply suggestion</Button>}
+              </div>
+              {worldAiSuggestion && <p className="muted small" role="status">Suggested: {worldAiSuggestion.summary}. Applying stages it — then Generate terrain and Save environment.</p>}
               <Field label="Minimap — click to focus the camera">
                 <canvas ref={minimapRef} width={33} height={33} style={{ width: 165, height: 165, imageRendering: 'pixelated', borderRadius: 8, cursor: 'crosshair' }} aria-label="Terrain minimap. Click to move the camera focus." onClick={minimapFocus} />
               </Field>

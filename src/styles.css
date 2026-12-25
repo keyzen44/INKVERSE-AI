@@ -7,3 +7,8 @@
 @media(max-width:680px){.graph-card.compact{height:360px}.graph-card.compact .graph-zoom{top:auto;bottom:8px}.graph-card.compact .graph-node text{font-size:13px}.graph-card.compact .graph-node text:last-child{font-size:11px}}@media(max-width:480px){.overview-right{grid-template-columns:1fr;grid-template-rows:auto}.continuity-card,.spotlight-card{min-height:0}.continuity-card .card-heading,.spotlight-card .card-heading{min-height:42px}.continuity-item{padding:9px 0}.continuity-item strong{font-size:11px}.continuity-item small{font-size:10px}.spotlight-person h3{font-size:12px}.spotlight-person>div>span{font-size:10px}.spotlight-card blockquote{font-size:11px}.spotlight-stats>div>span,.spotlight-stats strong{font-size:9px}.spotlight-card .card-bottom-link,.continuity-card .card-bottom-link{font-size:10px}.spotlight-stats{padding-bottom:12px}}@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 .auth-form{display:grid;gap:10px;width:min(320px,90vw);margin-top:16px;text-align:left}.auth-form label{font-size:12px;color:var(--muted)}.auth-form input{width:100%;padding:10px 12px;border:1px solid #2b394e;border-radius:6px;background:#111b2a;color:var(--text)}
 .graph-canvas svg{touch-action:none}.graph-node{touch-action:none}
+
+
+/* Performance diagnostics strip (PerfHud) */
+.perf-hud { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 6px 10px; margin-top: 8px; border: 1px solid var(--border, #39415a); border-radius: 8px; background: var(--panel-2, #20263a); color: var(--text-dim, #a9b2c8); font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.perf-hud span:first-child { font-weight: 700; color: var(--text, #e8ecf6); }
