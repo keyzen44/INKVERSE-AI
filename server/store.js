@@ -7,23 +7,67 @@ import { seedOriginals } from './originals/index.js';
 export class Store {
   constructor(file = process.env.INKVERSE_DATA_FILE || path.resolve('data/store.json'), options = {}) {
     this.file = file;
+    this.postgres = options.postgres || null;
     fs.mkdirSync(path.dirname(file), { recursive: true });
     try { this.data = JSON.parse(fs.readFileSync(file, 'utf8')); }
     catch (error) { if (error.code !== 'ENOENT') throw error; this.data = { novels: [makeSeed()] }; this.save(); }
-    let migrated = false;
-    const schema = this.data.schemaVersion || 1;
-    if (schema < 2) { this.data.schemaVersion = 2; migrated = true; }
-    for (const key of ['accounts', 'sessions', 'passwordResets', 'journals', 'reading', 'community', 'notifications']) if (!Array.isArray(this.data[key])) { this.data[key] = []; migrated = true; }
-    for (const novel of this.data.novels || []) { if (!novel.publication) { novel.publication = { visibility: 'private', chapters: {}, warnings: [] }; migrated = true; } for (const branch of novel.branches || []) if (branch.data?.entities) { migrated = initializePositions(branch.data) || migrated; for (const chapter of branch.data.chapters || []) { if (!chapter.revision) { chapter.revision = 1; migrated = true; } if (!chapter.versions) { chapter.versions = []; migrated = true; } if (!chapter.scenes) { chapter.scenes = []; migrated = true; } } } }
-    if (migrated) { this.backup(); this.save(); }
+    if (this.migrateData()) { this.backup(); this.save(); }
     if (options.originals !== false) this.originalsResult = seedOriginals(this.data);
     if (this.originalsResult?.added.length || this.originalsResult?.updated.length || this.originalsResult?.authorAdded) this.save();
   }
+
+  /** Idempotent additive schema migrations (v1 -> v2 -> v3). Returns true when anything changed. */
+  migrateData() {
+    let migrated = false;
+    const schema = this.data.schemaVersion || 1;
+    if (schema < 2) { this.data.schemaVersion = 2; migrated = true; }
+    if (schema < 3) { this.data.schemaVersion = 3; migrated = true; }
+    for (const key of ['accounts', 'sessions', 'passwordResets', 'journals', 'reading', 'community', 'notifications']) if (!Array.isArray(this.data[key])) { this.data[key] = []; migrated = true; }
+    for (const novel of this.data.novels || []) {
+      if (!novel.publication) { novel.publication = { visibility: 'private', chapters: {}, warnings: [] }; migrated = true; }
+      for (const branch of novel.branches || []) if (branch.data?.entities) {
+        migrated = initializePositions(branch.data) || migrated;
+        if (!Array.isArray(branch.data.mangaProjects)) { branch.data.mangaProjects = []; migrated = true; }
+        for (const chapter of branch.data.chapters || []) {
+          if (!chapter.revision) { chapter.revision = 1; migrated = true; }
+          if (!chapter.versions) { chapter.versions = []; migrated = true; }
+          if (!chapter.scenes) { chapter.scenes = []; migrated = true; }
+        }
+      }
+    }
+    return migrated;
+  }
+
+  /**
+   * Attach a PostgreSQL backend (server/postgres.js). Loads the remote
+   * document when present (it is the source of truth across restarts and
+   * replicas), otherwise uploads the current document. Subsequent save()
+   * calls schedule debounced upserts; the JSON file is still written as a
+   * local mirror/backup.
+   */
+  async initPostgres(backend) {
+    this.postgres = backend;
+    const remote = await backend.init();
+    if (remote && Array.isArray(remote.novels)) {
+      this.data = remote;
+      if (this.migrateData()) this.save();
+      this.originalsResult = seedOriginals(this.data);
+      if (this.originalsResult?.added.length || this.originalsResult?.updated.length || this.originalsResult?.authorAdded) await backend.saveNow(this.data);
+    } else {
+      await backend.saveNow(this.data);
+    }
+    return this;
+  }
+
+  async flushPostgres() { await this.postgres?.flush(); }
+  async closePostgres() { await this.postgres?.close(); }
+
   backup() { if (fs.existsSync(this.file)) { const temporary = `${this.file}.bak.tmp`; fs.copyFileSync(this.file, temporary); fs.renameSync(temporary, `${this.file}.bak`); } }
   save() {
     const temporary = `${this.file}.tmp`;
     fs.writeFileSync(temporary, JSON.stringify(this.data, null, 2));
     fs.renameSync(temporary, this.file);
+    if (this.postgres) this.postgres.scheduleSave(this.data);
   }
   novel(id) { const novel = this.data.novels.find(n => n.id === id); if (!novel) throw Object.assign(new Error('Story not found.'), { status: 404 }); return novel; }
   branch(novel, id) { const branch = novel.branches.find(b => b.id === (id || novel.activeBranchId || novel.mainBranchId)); if (!branch) throw Object.assign(new Error('Branch not found.'), { status: 404 }); return branch; }

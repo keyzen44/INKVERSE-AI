@@ -13,7 +13,8 @@
     "validate:originals": "node scripts/seed-originals.mjs --validate",
     "test:originals:ui": "node scripts/originals-qa.mjs",
     "test:ui": "node scripts/smoke.mjs && node scripts/design-qa.mjs after --axe",
-    "test:design": "node scripts/design-qa.mjs after --axe"
+    "test:design": "node scripts/design-qa.mjs after --axe",
+    "db:migrate": "node server/db/migrate.js"
   },
   "dependencies": {
     "@fontsource/inter": "^5.2.6",
@@ -26,6 +27,7 @@
     "lucide-react": "^0.468.0",
     "nodemailer": "^11.1.0",
     "pdf-lib": "^1.17.1",
+    "pg": "^8.23.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "three": "^0.188.0"
