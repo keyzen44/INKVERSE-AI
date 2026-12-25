@@ -18,6 +18,7 @@ test('topology: v1 design payload gains v2 defaults', () => {
   // defaults (as applied on first save via defaultDesignFor) carry the v2 fields
   const merged = { ...defaultDesignFor({ profile: {} }), ...cleaned };
   assert.equal(merged.construction, 'sphere');
+  assert.equal(merged.figureStyle, 'realistic'); // new designs default to the realistic builder
   assert.equal(merged.mouthTopology, 'a');
   assert.equal(merged.noseTopology, 'a');
   assert.equal(merged.buildType, 'neutral');
@@ -89,6 +90,8 @@ test('topology: invalid enums are dropped, numeric fields clamped', () => {
     hipScale: 9, age: 400, styleShader: 'phong', subdivisionLevel: 99,
   });
   assert.equal(cleaned.construction, undefined);
+  assert.equal(cleanDesignParams({ figureStyle: 'voxel' }).figureStyle, undefined);
+  assert.equal(cleanDesignParams({ figureStyle: 'blocky' }).figureStyle, 'blocky');
   assert.equal(cleaned.mouthTopology, undefined);
   assert.equal(cleaned.noseTopology, undefined);
   assert.equal(cleaned.buildType, undefined);
