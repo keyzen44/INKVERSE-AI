@@ -53,7 +53,7 @@ try {
 
   // 3D studios (hash navigation keeps the suite's advertised ids).
   const gotoStudio = async (hash, ready) => {
-    await page.evaluate(h => { window.location.hash = h; }, hash);
+    await page.evaluate(h => { window.location.hash = h; window.scrollTo(0, 0); }, hash);
     await page.waitForTimeout(600);
     await ready();
     await page.waitForTimeout(1800);
@@ -99,13 +99,13 @@ try {
   await page.locator('#worlds').scrollIntoViewIfNeeded().catch(() => undefined);
   await page.waitForTimeout(800);
   await shot(page, 'landing-worlds-390');
-  await page.evaluate(() => { window.location.hash = 'worlds3d'; });
+  await page.evaluate(() => { window.location.hash = 'worlds3d'; window.scrollTo(0, 0); });
   await page.waitForTimeout(2200);
   await shot(page, 'worlds3d-390');
   await page.setViewportSize({ width: 360, height: 780 });
   await page.waitForTimeout(1200);
   await shot(page, 'worlds3d-360');
-  await page.evaluate(() => { window.location.hash = 'characters3d'; });
+  await page.evaluate(() => { window.location.hash = 'characters3d'; window.scrollTo(0, 0); });
   await page.waitForTimeout(2000);
   await shot(page, 'characters3d-390');
   console.log(`UX audit screenshots (${mode}) written to ${outDir}`);
