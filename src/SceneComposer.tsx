@@ -5,32 +5,25 @@ import { useApp } from './context';
 import { Badge, Button, Field, PageHeading } from './ui';
 import { FALLBACK_DESIGN, buildFigure, buildKindMesh, makeLabel, type DesignParams } from './figure3d';
 import { profileBudget, watchContextLoss, watchVisibility } from './perf3d';
+import { createStudioRenderer, disposeObjectTree } from './sceneKit';
 
 interface SceneCharacter { entityId: string; x: number; z: number; rotY: number; pose: string; expression: string;  hidden?: boolean;}
-interface SceneObject { kind: string; label: string; x: number; z: number; rotY: number; scale: number;  hidden?: boolean;}
+interface SceneObject { kind: string; label: string; x: number; z: number; rotY: number; scale: number;  hidden?: boolean; material?: string;}
 interface DialogueLine { characterId: string | null; text: string; seconds: number; }
-interface SceneCamera { preset: string; azimuth: number; elevation: number; distance: number; focusIndex: number; }
+interface SceneCamera { preset: string; azimuth: number; elevation: number; distance: number; focusIndex: number; mode?: string; fov?: number; }
+interface SceneShot { id: string; name: string; duration: number; transition: string; camera: SceneCamera; }
+interface LightingRig { key: number; fill: number; rim: number; spot: number; exposure: number; grade: string; }
 interface Scene {
   id: string; name: string; templateId?: string; chapterId?: string | null;
   mangaProjectId?: string | null; panelId?: string | null;
   lighting: string; transition?: string; camera: SceneCamera;
   characters: SceneCharacter[]; objects: SceneObject[]; dialogue: DialogueLine[];
+  shots?: SceneShot[]; lightingRig?: LightingRig;
   updatedAt?: string;
 }
 interface TemplateInfo { id: string; name: string; description: string; lighting: string; camera: SceneCamera; }
 
 /** Release Three.js allocations when scene previews rebuild or unmount. */
-function disposeObjectTree(root: any) {
-  root.traverse((node: any) => {
-    node.geometry?.dispose?.();
-    const materials = Array.isArray(node.material) ? node.material : node.material ? [node.material] : [];
-    for (const material of materials) {
-      for (const value of Object.values(material)) if ((value as any)?.isTexture) (value as any).dispose?.();
-      material.dispose?.();
-    }
-  });
-  root.clear();
-}
 
 const CAMERA_PRESETS = ['wide', 'medium', 'close-up', 'extreme-close-up', 'over-the-shoulder', 'high-angle', 'low-angle', 'custom'];
 const PRESET_DEFAULTS: Record<string, Partial<SceneCamera>> = {
@@ -53,6 +46,48 @@ const LIGHT_SETUPS: Record<string, { bg: string; key: number; fill: number; hemi
   dusk: { bg: '#43355e', key: 1.4, fill: 0.4, hemi: 0.5 },
 };
 const TRANSITIONS = ['cut', 'fade', 'dissolve', 'wipe'];
+const CAMERA_MODES = [
+  { id: 'orbit', label: 'Orbit' }, { id: 'orthographic', label: 'Orthographic' },
+  { id: 'first-person', label: 'First-person' }, { id: 'third-person', label: 'Third-person' },
+  { id: 'cinematic', label: 'Cinematic' },
+];
+const DEFAULT_RIG: LightingRig = { key: 1.9, fill: 0.5, rim: 1.1, spot: 0, exposure: 1.05, grade: 'none' };
+const rigFromLighting = (lighting: string): LightingRig => {
+  const setup = LIGHT_SETUPS[lighting] || LIGHT_SETUPS.stage;
+  return { key: setup.key, fill: setup.fill, rim: Math.round(setup.key * 0.55 * 100) / 100, spot: 0, exposure: 1.05, grade: 'none' };
+};
+const GRADES: Record<string, { bg: string | null; label: string }> = {
+  none: { bg: null, label: 'None' }, warm: { bg: '#3a2a20', label: 'Warm' }, noir: { bg: '#07080d', label: 'Noir' },
+  daylight: { bg: '#7fa8c9', label: 'Daylight' }, moonlit: { bg: '#0d1730', label: 'Moonlit' }, dusk: { bg: '#43355e', label: 'Dusk' },
+};
+/** Interpolated camera params at a point on the shot timeline (pure, reusable). */
+function shotParamsAt(shots: SceneShot[], elapsed: number) {
+  const fallback: SceneCamera = { preset: 'medium', azimuth: 0, elevation: 10, distance: 7, focusIndex: 0, mode: 'orbit', fov: 50 };
+  if (!shots?.length) return fallback;
+  const total = shots.reduce((sum, s) => sum + (Number(s.duration) || 0), 0);
+  let t = Math.max(0, Math.min(total, elapsed));
+  let idx = shots.length - 1;
+  let acc = 0;
+  for (let i = 0; i < shots.length; i++) {
+    const dur = Number(shots[i].duration) || 0;
+    if (t < acc + dur || i === shots.length - 1) { idx = i; break; }
+    acc += dur;
+  }
+  const local = Math.max(0, Math.min(1, (t - acc) / Math.max(0.01, Number(shots[idx].duration) || 4)));
+  const from = { ...fallback, ...(shots[idx].camera || {}) };
+  const to = { ...fallback, ...(shots[Math.min(idx + 1, shots.length - 1)].camera || {}) };
+  const lerp = (a: any, b: any) => (Number(a) || 0) + ((Number(b) || 0) - (Number(a) || 0)) * local;
+  const azDiff = (((Number(to.azimuth) || 0) - (Number(from.azimuth) || 0) + 540) % 360) - 180;
+  return {
+    preset: 'custom',
+    azimuth: (Number(from.azimuth) || 0) + azDiff * local,
+    elevation: lerp(from.elevation, to.elevation),
+    distance: lerp(from.distance ?? 7, to.distance ?? 7),
+    fov: lerp(from.fov || 50, to.fov || 50),
+    focusIndex: Math.round(lerp(from.focusIndex || 0, to.focusIndex || 0)),
+    mode: from.mode || 'orbit',
+  } as SceneCamera;
+}
 const POSES = ['stand', 'heroic', 'relaxed', 'action', 'seated'];
 const EXPRESSIONS = ['neutral', 'smile', 'serious', 'fierce', 'sad', 'surprised'];
 
@@ -65,6 +100,12 @@ export default function SceneComposerPage() {
   const [designs, setDesigns] = useState<Record<string, DesignParams>>({});
   const [busy, setBusy] = useState('');
   const [aspect, setAspect] = useState<'none' | '16:9' | '2.39:1'>('none');
+  const [selectedPropIndex, setSelectedPropIndex] = useState<number | null>(null);
+  const selectedPropRef = useRef<number | null>(null);
+  selectedPropRef.current = selectedPropIndex;
+  const [shotPlaying, setShotPlaying] = useState(false);
+  const [shotTime, setShotTime] = useState(0);
+  const shotPlaybackRef = useRef<{ playing: boolean; elapsed: number }>({ playing: false, elapsed: 0 });
   // create-form state
   const [tplId, setTplId] = useState('');
   const [tplName, setTplName] = useState('');
@@ -120,8 +161,14 @@ export default function SceneComposerPage() {
     if (!refs || !current) return;
     const { THREE, group, key, fill, hemi } = refs;
     const setup = LIGHT_SETUPS[current.lighting] || LIGHT_SETUPS.stage;
-    refs.scene.background = new THREE.Color(setup.bg);
-    key.intensity = setup.key; fill.intensity = setup.fill; hemi.intensity = setup.hemi;
+    const rig: LightingRig = current.lightingRig ? { ...DEFAULT_RIG, ...current.lightingRig } : rigFromLighting(current.lighting);
+    const gradeBg = GRADES[rig.grade || 'none']?.bg || null;
+    refs.scene.background = new THREE.Color(gradeBg || setup.bg);
+    refs.scene.fog = gradeBg ? new THREE.Fog(gradeBg, 20, 64) : null;
+    key.intensity = rig.key; fill.intensity = rig.fill; hemi.intensity = setup.hemi;
+    if (refs.rim) refs.rim.intensity = rig.rim;
+    if (refs.spot) { refs.spot.intensity = rig.spot; refs.spot.castShadow = profileBudget().shadows && rig.spot > 0; }
+    if (refs.renderer) refs.renderer.toneMappingExposure = rig.exposure;
 
     // Characters: rebuild only when identity/design/pose signature changes.
     const seen = new Set<string>();
@@ -140,6 +187,7 @@ export default function SceneComposerPage() {
         const figure = buildFigure(THREE, { ...design, pose: entry.pose, expression: entry.expression });
         holder.add(figure);
         figure.traverse((node: any) => { if (node.isMesh) { node.castShadow = profileBudget().shadows; node.receiveShadow = profileBudget().shadows; } });
+        holder.userData.entityId = entry.entityId;
         const label = makeLabel(THREE, nameOf(entry.entityId), '#ffffff', 0.85);
         label.position.y = Number(design.height || 1.75) + 0.45;
         holder.add(label);
@@ -160,7 +208,7 @@ export default function SceneComposerPage() {
       disposeObjectTree(refs.propGroup);
       (current.objects || []).forEach((obj, index) => {
         if (obj.hidden) return;
-        const mesh = buildKindMesh(THREE, obj.kind, null, obj.scale || 1);
+        const mesh = buildKindMesh(THREE, obj.kind, null, obj.scale || 1, obj.material);
         mesh.position.set(obj.x, 0, obj.z);
         mesh.rotation.y = ((obj.rotY || 0) * Math.PI) / 180;
         mesh.traverse((node: any) => { if (node.isMesh) { node.castShadow = profileBudget().shadows; node.receiveShadow = profileBudget().shadows; } });
@@ -171,13 +219,13 @@ export default function SceneComposerPage() {
         refs.propGroup.add(mesh);
       });
     }
+    refs.attachPropGizmo?.(selectedPropRef.current);
   }, [nameOf]);
 
-  const applyCamera = useCallback(() => {
+  const applyCameraParams = useCallback((cam: SceneCamera) => {
     const refs = sceneRef.current;
     const current = draftRef.current;
     if (!refs || !current) return;
-    const cam = current.camera || { preset: 'wide', azimuth: 35, elevation: 18, distance: 11, focusIndex: 0 };
     const focus = current.characters[Math.max(0, Math.min(cam.focusIndex || 0, Math.max(0, current.characters.length - 1)))];
     const target = focus ? new refs.THREE.Vector3(focus.x, 1.2, focus.z) : new refs.THREE.Vector3(0, 1, 0);
     const az = ((cam.azimuth || 0) * Math.PI) / 180;
@@ -188,9 +236,71 @@ export default function SceneComposerPage() {
       target.y + dist * Math.sin(el),
       target.z + dist * Math.cos(el) * Math.cos(az),
     );
+    const fov = Math.max(20, Math.min(100, Number(cam.fov) || 50));
+    if (refs.camera.fov !== fov) { refs.camera.fov = fov; refs.camera.updateProjectionMatrix(); }
+    if (refs.ortho) {
+      const aspect = refs.camera.aspect || 1;
+      const vh = Math.max(1, dist * 0.85);
+      refs.ortho.left = -vh * aspect / 2; refs.ortho.right = vh * aspect / 2;
+      refs.ortho.top = vh / 2; refs.ortho.bottom = -vh / 2;
+      refs.ortho.position.copy(refs.camera.position);
+      refs.ortho.lookAt(target);
+      refs.ortho.updateProjectionMatrix();
+    }
+    const mode = cam.mode || 'orbit';
     refs.controls.target.copy(target);
+    refs.controls.enabled = mode === 'orbit' || mode === 'orthographic';
+    if (mode === 'first-person') {
+      refs.camera.position.set(focus ? focus.x : target.x, 1.6, (focus ? focus.z : target.z) + Math.max(1.5, dist * 0.35));
+      refs.camera.lookAt(target);
+    }
     refs.controls.update();
   }, []);
+
+  const applyCamera = useCallback(() => {
+    const refs = sceneRef.current;
+    const current = draftRef.current;
+    if (!refs || !current) return;
+    const base = { ...(current.camera || {}) } as SceneCamera;
+    if (base.preset === undefined) base.preset = 'wide';
+    if (base.azimuth === undefined) base.azimuth = 35;
+    if (base.elevation === undefined) base.elevation = 18;
+    if (base.distance === undefined) base.distance = 11;
+    if (base.focusIndex === undefined) base.focusIndex = 0;
+    if (base.mode === undefined) base.mode = 'orbit';
+    if (base.fov === undefined) base.fov = 50;
+    applyCameraParams({ ...base, ...(refs.shotOverride || {}) });
+  }, [applyCameraParams]);
+
+  const advanceShots = (dt: number) => {
+    const playback = shotPlaybackRef.current;
+    if (!playback.playing) return;
+    const shots = draftRef.current?.shots || [];
+    const total = shots.reduce((sum, s) => sum + (Number(s.duration) || 0), 0);
+    if (!total) return;
+    playback.elapsed += dt;
+    if (playback.elapsed >= total) {
+      playback.elapsed = total;
+      playback.playing = false;
+      setShotPlaying(false);
+    }
+    const refs = sceneRef.current;
+    if (refs) refs.shotOverride = shotParamsAt(shots, playback.elapsed);
+    applyCamera();
+    const t = Math.round(playback.elapsed * 10) / 10;
+    setShotTime(prev => (Math.abs(prev - t) > 0.09 ? t : prev));
+  };
+  const advanceShotsRef = useRef(advanceShots);
+  advanceShotsRef.current = advanceShots;
+
+  const propCommitRef = useRef<(index: number, x: number, z: number) => void>(() => undefined);
+  propCommitRef.current = (index, x, z) => {
+    setDraft(current => (current ? { ...current, objects: current.objects.map((o, i) => (i === index ? { ...o, x, z } : o)) } : current));
+  };
+  const focusCharRef = useRef<(index: number) => void>(() => undefined);
+  focusCharRef.current = (index) => {
+    setDraft(current => (current ? { ...current, camera: { ...(current.camera as SceneCamera), focusIndex: index } } : current));
+  };
 
   useEffect(() => { syncViewport(); }, [draft, designs, syncViewport]);
   useEffect(() => { applyCamera(); }, [draft?.camera, draft?.characters, applyCamera]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -204,13 +314,7 @@ export default function SceneComposerPage() {
       if (disposed || !mountRef.current) return;
       const mount = mountRef.current;
       const budget = profileBudget();
-      const renderer = new THREE.WebGLRenderer({ antialias: budget.pixelRatioCap > 1 });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, budget.pixelRatioCap));
-      renderer.outputColorSpace = THREE.SRGBColorSpace;
-      renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.05;
-      renderer.shadowMap.enabled = budget.shadows;
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      const renderer = createStudioRenderer(THREE);
       renderer.domElement.setAttribute('aria-label', 'Interactive 3D cinematic scene preview. Drag to orbit and scroll to zoom.');
       renderer.domElement.style.touchAction = 'pan-y';
       renderer.setSize(mount.clientWidth, mount.clientHeight);
@@ -230,7 +334,15 @@ export default function SceneComposerPage() {
       const fill = new THREE.DirectionalLight(0xcfe0ff, 0.5);
       fill.position.set(-6, 3, -4);
       const hemi = new THREE.HemisphereLight(0xdfe8ff, 0x2c2620, 0.5);
-      scene.add(key, fill, hemi);
+      const rim = new THREE.DirectionalLight(0xbfd4ff, 1.1);
+      rim.position.set(-7, 6, -6);
+      const spot = new THREE.SpotLight(0xffffff, 0, 45, 0.55, 0.6, 1.2);
+      spot.position.set(6, 11, 8);
+      spot.target.position.set(0, 1, 0);
+      spot.castShadow = false;
+      const ortho = new THREE.OrthographicCamera(-8, 8, 4.5, -4.5, 0.1, 200);
+      ortho.position.set(8, 5, 10);
+      scene.add(key, fill, hemi, rim, spot, spot.target);
       const ground = new THREE.Mesh(new THREE.CircleGeometry(16, 48), new THREE.MeshStandardMaterial({ color: '#37414f', roughness: 1 }));
       ground.rotation.x = -Math.PI / 2;
       ground.receiveShadow = budget.shadows;
@@ -242,18 +354,70 @@ export default function SceneComposerPage() {
       const group = new THREE.Group();
       const propGroup = new THREE.Group();
       scene.add(group, propGroup);
-      sceneRef.current = { THREE, scene, camera, renderer, controls, key, fill, hemi, group, propGroup, figures: new Map(), objSig: '', renderOnce: () => { controls.update(); renderer.render(scene, camera); } };
+      const { PointerLockControls } = await import('three/addons/controls/PointerLockControls.js');
+      const plc = new PointerLockControls(camera, renderer.domElement);
+      const { TransformControls } = await import('three/addons/controls/TransformControls.js');
+      const propGizmo = new TransformControls(camera, renderer.domElement);
+      propGizmo.setMode('translate');
+      propGizmo.enabled = false;
+      scene.add(propGizmo.getHelper());
+      const fpKeys = new Set<string>();
+      const onKeyDown = (e: KeyboardEvent) => { fpKeys.add(e.code); };
+      const onKeyUp = (e: KeyboardEvent) => { fpKeys.delete(e.code); };
+      window.addEventListener('keydown', onKeyDown);
+      window.addEventListener('keyup', onKeyUp);
+      let gizmoDragIndex: number | null = null;
+      const findPropTop = (index: number) => propGroup.children.find((c: any) => c.userData.index === index);
+      const attachPropGizmo = (index: number | null) => {
+        if (index === null || index === undefined) { propGizmo.detach(); propGizmo.enabled = false; return; }
+        const top = findPropTop(index);
+        if (top) { propGizmo.attach(top); propGizmo.enabled = true; } else propGizmo.detach();
+      };
+      propGizmo.addEventListener('mouseDown', () => {
+        const obj: any = propGizmo.object;
+        gizmoDragIndex = obj ? (() => { let found: number | null = null; obj.traverse?.((n: any) => { if (found === null && n.userData.index !== undefined) found = n.userData.index; }); return found; })() : null;
+      });
+      propGizmo.addEventListener('dragging-changed', (event: any) => {
+        controls.enabled = !event.value;
+        if (!event.value && gizmoDragIndex !== null && propGizmo.object) {
+          const round1 = (v: number) => Math.round(v * 10) / 10;
+          propCommitRef.current(gizmoDragIndex, round1(propGizmo.object.position.x), round1(propGizmo.object.position.z));
+          gizmoDragIndex = null;
+        }
+      });
+      const currentCamera = () => (draftRef.current?.camera?.mode === 'orthographic' ? ortho : camera);
+      sceneRef.current = { THREE, scene, camera, ortho, renderer, controls, key, fill, hemi, rim, spot, plc, propGizmo, attachPropGizmo, applyCamera, group, propGroup, figures: new Map(), objSig: '', renderOnce: () => { controls.update(); renderer.render(scene, currentCamera()); } };
       syncViewport();
       applyCamera();
       let raf = 0;
       let viewportVisible = true;
       const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      const renderOnce = () => { controls.update(); renderer.render(scene, camera); };
+      const renderOnce = () => { controls.update(); renderer.render(scene, currentCamera()); };
+      let lastNow = performance.now();
       const loop = () => {
         if (!viewportVisible) { raf = 0; return; }
         raf = requestAnimationFrame(loop);
-        controls.update();
-        renderer.render(scene, camera);
+        const now = performance.now();
+        const dt = Math.min(0.05, Math.max(0, (now - lastNow) / 1000));
+        lastNow = now;
+        advanceShotsRef.current?.(dt);
+        const mode = draftRef.current?.camera?.mode || 'orbit';
+        const refs: any = sceneRef.current;
+        if (mode === 'cinematic' && refs && !refs.shotOverride) {
+          refs.cinematicDrift = (refs.cinematicDrift || 0) + dt * 4;
+          refs.shotOverride = { azimuth: (draftRef.current?.camera?.azimuth || 0) + refs.cinematicDrift };
+          applyCamera();
+          refs.shotOverride = null;
+        }
+        if (mode === 'first-person' && plc.isLocked) {
+          const speed = 4 * dt;
+          if (fpKeys.has('KeyW')) plc.moveForward(speed);
+          if (fpKeys.has('KeyS')) plc.moveForward(-speed);
+          if (fpKeys.has('KeyD')) plc.moveRight(speed);
+          if (fpKeys.has('KeyA')) plc.moveRight(-speed);
+        }
+        if (mode === 'orbit' || mode === 'orthographic') controls.update();
+        renderer.render(scene, currentCamera());
       };
       const unwatchVisibility = watchVisibility(mount, visible => {
         viewportVisible = visible;
@@ -262,16 +426,91 @@ export default function SceneComposerPage() {
       });
       if (reducedMotion) { controls.enableDamping = false; renderOnce(); controls.addEventListener('change', renderOnce); }
       else loop();
+      // Prop/figure picking: drag props on the ground plane; click a figure to focus it.
+      const raycaster = new THREE.Raycaster();
+      const pointerV = new THREE.Vector2();
+      const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+      const hitPoint = new THREE.Vector3();
+      let propDragIndex: number | null = null;
+      const castFromEvent = (event: PointerEvent) => {
+        const rect = renderer.domElement.getBoundingClientRect();
+        pointerV.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+        pointerV.y = ((event.clientY - rect.top) / rect.height) * -2 + 1;
+        raycaster.setFromCamera(pointerV, currentCamera());
+      };
+      const pickPropIndex = (event: PointerEvent) => {
+        castFromEvent(event);
+        for (const hit of raycaster.intersectObjects(propGroup.children, true)) {
+          let cursor: any = hit.object;
+          while (cursor && cursor.userData.index === undefined) cursor = cursor.parent;
+          if (cursor) return cursor.userData.index as number;
+        }
+        return null;
+      };
+      const pickFigureId = (event: PointerEvent) => {
+        castFromEvent(event);
+        for (const hit of raycaster.intersectObjects(group.children, true)) {
+          let cursor: any = hit.object;
+          while (cursor && !cursor.userData.entityId) cursor = cursor.parent;
+          if (cursor?.userData.entityId) return cursor.userData.entityId as string;
+        }
+        return null;
+      };
+      const round1 = (v: number) => Math.round(v * 10) / 10;
+      const onPointerDown = (event: PointerEvent) => {
+        if ((propGizmo as any).axis) return;
+        const pi = pickPropIndex(event);
+        if (pi !== null && pi !== undefined) {
+          setSelectedPropIndex(pi);
+          propDragIndex = pi;
+          attachPropGizmo(pi);
+          controls.enabled = false;
+          try { renderer.domElement.setPointerCapture(event.pointerId); } catch { /* optional */ }
+          return;
+        }
+        const fid = pickFigureId(event);
+        if (fid) {
+          const idx = (draftRef.current?.characters || []).findIndex(c => c.entityId === fid);
+          if (idx >= 0) focusCharRef.current(idx);
+        }
+      };
+      const onPointerMove = (event: PointerEvent) => {
+        if (propDragIndex === null || (propGizmo as any).dragging) return;
+        castFromEvent(event);
+        if (raycaster.ray.intersectPlane(groundPlane, hitPoint)) {
+          const top = findPropTop(propDragIndex);
+          if (top) top.position.set(Math.max(-14, Math.min(14, hitPoint.x)), 0, Math.max(-14, Math.min(14, hitPoint.z)));
+        }
+      };
+      const onPointerUp = () => {
+        if (propDragIndex === null) return;
+        const top = findPropTop(propDragIndex);
+        if (top) propCommitRef.current(propDragIndex, round1(top.position.x), round1(top.position.z));
+        propDragIndex = null;
+        controls.enabled = true;
+      };
+      renderer.domElement.addEventListener('pointerdown', onPointerDown);
+      renderer.domElement.addEventListener('pointermove', onPointerMove);
+      renderer.domElement.addEventListener('pointerup', onPointerUp);
+
       const resize = () => {
         if (!mount.clientWidth || !mount.clientHeight) return;
         renderer.setSize(mount.clientWidth, mount.clientHeight);
         camera.aspect = mount.clientWidth / mount.clientHeight;
         camera.updateProjectionMatrix();
+        sceneRef.current?.applyCamera?.();
         if (reducedMotion) renderOnce();
       };
       const observer = new ResizeObserver(resize);
       observer.observe(mount);
       cleanup = () => {
+        window.removeEventListener('keydown', onKeyDown);
+        window.removeEventListener('keyup', onKeyUp);
+        renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+        renderer.domElement.removeEventListener('pointermove', onPointerMove);
+        renderer.domElement.removeEventListener('pointerup', onPointerUp);
+        try { plc.dispose?.(); } catch { /* already gone */ }
+        try { propGizmo.detach(); propGizmo.dispose?.(); } catch { /* already gone */ }
         unwatchVisibility();
         if (reducedMotion) controls.removeEventListener('change', renderOnce);
         unwatchContext();
@@ -299,6 +538,7 @@ export default function SceneComposerPage() {
     setScene(found);
     setDraft(structuredClone(found));
     figureSigs.current.clear();
+    shotPlaybackRef.current = { playing: false, elapsed: 0 }; setShotPlaying(false); setShotTime(0); if (sceneRef.current) sceneRef.current.shotOverride = null;
   };
 
   const createFromTemplate = () => act(async () => {
@@ -312,6 +552,7 @@ export default function SceneComposerPage() {
     setScene(created);
     setDraft(structuredClone(created));
     figureSigs.current.clear();
+    shotPlaybackRef.current = { playing: false, elapsed: 0 }; setShotPlaying(false); setShotTime(0); if (sceneRef.current) sceneRef.current.shotOverride = null;
     toast('Scene composed from template.');
   });
 
@@ -336,6 +577,8 @@ export default function SceneComposerPage() {
         characters: draft.characters,
         objects: draft.objects,
         dialogue: draft.dialogue,
+        shots: draft.shots || [],
+        lightingRig: draft.lightingRig || rigFromLighting(draft.lighting),
       }),
     });
     setScene(result.scene);
@@ -359,6 +602,8 @@ export default function SceneComposerPage() {
         characters: draft.characters,
         objects: draft.objects,
         dialogue: draft.dialogue,
+        shots: draft.shots || [],
+        lightingRig: draft.lightingRig || rigFromLighting(draft.lighting),
       }),
     });
     if (result.scene) { setScene(result.scene); setDraft(structuredClone(result.scene)); }
@@ -391,6 +636,92 @@ export default function SceneComposerPage() {
   };
 
   const totalSeconds = (draft?.dialogue || []).reduce((sum, l) => sum + (Number(l.seconds) || 0), 0);
+  const shotsOf = (d: Scene | null) => d?.shots || [];
+  const totalShotSeconds = shotsOf(draft).reduce((sum, s) => sum + (Number(s.duration) || 0), 0);
+
+  const updateRig = (patch: Partial<LightingRig>) => {
+    if (!draft) return;
+    const rig = { ...DEFAULT_RIG, ...(draft.lightingRig || rigFromLighting(draft.lighting)), ...patch };
+    patchDraft({ lightingRig: rig });
+  };
+  const currentRig = (): LightingRig => (draft?.lightingRig ? { ...DEFAULT_RIG, ...draft.lightingRig } : rigFromLighting(draft?.lighting || 'stage'));
+
+  const updateShot = (index: number, patch: Partial<SceneShot>) => {
+    if (!draft) return;
+    patchDraft({ shots: shotsOf(draft).map((s, i) => (i === index ? { ...s, ...patch } : s)) });
+  };
+  const addShot = () => {
+    if (!draft) return;
+    const shots = shotsOf(draft);
+    const shot: SceneShot = {
+      id: `shot-${Date.now()}-${shots.length}`,
+      name: `Shot ${shots.length + 1}`,
+      duration: 4,
+      transition: 'cut',
+      camera: { ...(draft.camera as SceneCamera), preset: 'custom' },
+    };
+    patchDraft({ shots: [...shots, shot] });
+    toast(`“${shot.name}” added from the current camera.`);
+  };
+  const removeShot = (index: number) => {
+    if (!draft) return;
+    patchDraft({ shots: shotsOf(draft).filter((_, i) => i !== index) });
+  };
+  const moveShot = (index: number, dir: number) => {
+    if (!draft) return;
+    const shots = [...shotsOf(draft)];
+    const target = index + dir;
+    if (target < 0 || target >= shots.length) return;
+    const [moved] = shots.splice(index, 1);
+    shots.splice(target, 0, moved);
+    patchDraft({ shots });
+  };
+  const duplicateShot = (index: number) => {
+    if (!draft) return;
+    const shots = [...shotsOf(draft)];
+    const src = shots[index];
+    if (!src) return;
+    shots.splice(index + 1, 0, { ...structuredClone(src), id: `shot-${Date.now()}-copy`, name: `${src.name} copy` });
+    patchDraft({ shots });
+  };
+  const applyShot = (index: number) => {
+    const shot = shotsOf(draft)[index];
+    if (!shot) return;
+    shotPlaybackRef.current.playing = false;
+    setShotPlaying(false);
+    if (sceneRef.current) sceneRef.current.shotOverride = null;
+    patchDraft({ camera: { ...shot.camera } });
+    toast(`“${shot.name}” camera applied.`);
+  };
+  const toggleShotPlayback = () => {
+    const shots = shotsOf(draftRef.current);
+    const total = shots.reduce((sum, s) => sum + (Number(s.duration) || 0), 0);
+    if (!total) return;
+    const playback = shotPlaybackRef.current;
+    if (playback.playing) {
+      playback.playing = false;
+      setShotPlaying(false);
+    } else {
+      if (playback.elapsed >= total) playback.elapsed = 0;
+      playback.playing = true;
+      setShotPlaying(true);
+    }
+  };
+  const scrubShot = (value: number) => {
+    const shots = shotsOf(draftRef.current);
+    shotPlaybackRef.current = { playing: false, elapsed: value };
+    setShotPlaying(false);
+    setShotTime(value);
+    if (sceneRef.current) sceneRef.current.shotOverride = shotParamsAt(shots, value);
+    applyCamera();
+  };
+  const stopShots = () => {
+    shotPlaybackRef.current = { playing: false, elapsed: 0 };
+    setShotPlaying(false);
+    setShotTime(0);
+    if (sceneRef.current) sceneRef.current.shotOverride = null;
+    applyCamera();
+  };
 
   return (
     <>
@@ -450,6 +781,26 @@ export default function SceneComposerPage() {
                 <Field label="Linked chapter"><select value={draft.chapterId || ''} onChange={e => patchDraft({ chapterId: e.target.value || null })}><option value="">None</option>{story.data.chapters.map(ch => <option key={ch.id} value={ch.id}>Ch {ch.number} · {ch.title}</option>)}</select></Field>
                 <Field label="Camera focus character"><select value={draft.camera?.focusIndex ?? 0} onChange={e => patchDraft({ camera: { ...draft.camera, focusIndex: Number(e.target.value) } })}>{draft.characters.map((c, i) => <option key={c.entityId} value={i}>{nameOf(c.entityId)}</option>)}</select></Field>
                 <div className="field-grid-2">
+                  <Field label="Camera mode"><select value={draft.camera?.mode || 'orbit'} onChange={e => patchDraft({ camera: { ...draft.camera, mode: e.target.value } })}>{CAMERA_MODES.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}</select></Field>
+                  <Field label={`Field of view · ${Math.round(draft.camera?.fov || 50)}°`}><input type="range" min={20} max={90} step={1} value={draft.camera?.fov || 50} onChange={e => patchDraft({ camera: { ...draft.camera, fov: Number(e.target.value), preset: 'custom' } })} /></Field>
+                </div>
+                {(draft.camera?.mode || 'orbit') === 'first-person' && (
+                  <div className="button-row">
+                    <Button icon={Camera} onClick={() => sceneRef.current?.plc?.lock()}>Enter first-person view</Button>
+                    <span className="muted small">WASD to move, mouse to look, Esc to exit.</span>
+                  </div>
+                )}
+                {(draft.camera?.mode || 'orbit') === 'cinematic' && <p className="muted small">Cinematic mode slowly drifts the azimuth around the focus character.</p>}
+                <h4>Lighting rig</h4>
+                <div className="field-grid-2">
+                  <Field label={`Key light · ${Number(currentRig().key).toFixed(1)}`}><input type="range" min={0} max={4} step={0.1} value={currentRig().key} onChange={e => updateRig({ key: Number(e.target.value) })} /></Field>
+                  <Field label={`Fill light · ${Number(currentRig().fill).toFixed(1)}`}><input type="range" min={0} max={3} step={0.1} value={currentRig().fill} onChange={e => updateRig({ fill: Number(e.target.value) })} /></Field>
+                  <Field label={`Rim light · ${Number(currentRig().rim).toFixed(1)}`}><input type="range" min={0} max={4} step={0.1} value={currentRig().rim} onChange={e => updateRig({ rim: Number(e.target.value) })} /></Field>
+                  <Field label={`Spotlight · ${Number(currentRig().spot).toFixed(1)}`}><input type="range" min={0} max={5} step={0.1} value={currentRig().spot} aria-label="Spotlight intensity" onChange={e => updateRig({ spot: Number(e.target.value) })} /></Field>
+                  <Field label={`Exposure · ${Number(currentRig().exposure).toFixed(2)}`}><input type="range" min={0.4} max={2} step={0.05} value={currentRig().exposure} onChange={e => updateRig({ exposure: Number(e.target.value) })} /></Field>
+                  <Field label="Colour grade"><select value={currentRig().grade} onChange={e => updateRig({ grade: e.target.value })}>{Object.entries(GRADES).map(([id, g]) => <option key={id} value={id}>{g.label}</option>)}</select></Field>
+                </div>
+                <div className="field-grid-2">
                   <Field label={`Azimuth · ${draft.camera?.azimuth ?? 0}°`}><input type="range" min={-180} max={180} value={draft.camera?.azimuth ?? 0} onChange={e => patchDraft({ camera: { ...draft.camera, azimuth: Number(e.target.value), preset: 'custom' } })} /></Field>
                   <Field label={`Elevation · ${draft.camera?.elevation ?? 0}°`}><input type="range" min={2} max={80} value={draft.camera?.elevation ?? 0} onChange={e => patchDraft({ camera: { ...draft.camera, elevation: Number(e.target.value), preset: 'custom' } })} /></Field>
                   <Field label={`Distance · ${draft.camera?.distance ?? 8}m`}><input type="range" min={1} max={25} step={0.5} value={draft.camera?.distance ?? 8} onChange={e => patchDraft({ camera: { ...draft.camera, distance: Number(e.target.value), preset: 'custom' } })} /></Field>
@@ -478,6 +829,9 @@ export default function SceneComposerPage() {
                   </div>
                 ))}
                 <h3>Props</h3>
+                {selectedPropIndex !== null && draft.objects[selectedPropIndex] && (
+                  <p className="muted small">Selected prop “{draft.objects[selectedPropIndex].label}” — drag it in the viewport or use its move gizmo; changes save with the scene.</p>
+                )}
                 {draft.objects.map((obj, i) => (
                   <div key={i} className="scene-cast-row">
                     <strong>{obj.label}</strong> <span className="muted small">({obj.kind})</span>
@@ -486,10 +840,47 @@ export default function SceneComposerPage() {
                       <Field label="X"><input type="number" step={0.5} value={obj.x} onChange={e => updateObject(i, { x: Number(e.target.value) })} /></Field>
                       <Field label="Z"><input type="number" step={0.5} value={obj.z} onChange={e => updateObject(i, { z: Number(e.target.value) })} /></Field>
                       <Field label={`Rotation · ${obj.rotY || 0}°`}><input type="range" min={-180} max={180} value={obj.rotY || 0} onChange={e => updateObject(i, { rotY: Number(e.target.value) })} /></Field>
+                      <Field label="Material"><select value={obj.material || 'matte'} onChange={e => updateObject(i, { material: e.target.value })}><option value="matte">Matte</option><option value="satin">Satin</option><option value="glossy">Glossy</option><option value="metallic">Metallic</option></select></Field>
                     </div>
                   </div>
                 ))}
                 {draft.objects.length === 0 && <p className="muted small">No props in this scene.</p>}
+              </section>
+
+              <section className="card">
+                <h3><Clapperboard size={15} /> Camera shots</h3>
+                <p className="muted small">Keyframe the current camera into shots, then play or scrub the sequence — azimuth, elevation, distance, FOV and focus interpolate between shots.</p>
+                {shotsOf(draft).map((shot, i) => (
+                  <div key={shot.id} className="scene-cast-row">
+                    <div className="field-grid-2">
+                      <Field label={`Shot ${i + 1} name`}><input value={shot.name} aria-label={`Shot ${i + 1} name`} onChange={e => updateShot(i, { name: e.target.value })} /></Field>
+                      <Field label={`Duration · ${shot.duration}s`}><input type="number" min={0.5} max={30} step={0.5} value={shot.duration} aria-label={`Shot ${i + 1} duration`} onChange={e => updateShot(i, { duration: Number(e.target.value) })} /></Field>
+                    </div>
+                    <div className="field-grid-2">
+                      <Field label="Transition"><select value={shot.transition || 'cut'} aria-label={`Shot ${i + 1} transition`} onChange={e => updateShot(i, { transition: e.target.value })}>{TRANSITIONS.map(t => <option key={t} value={t}>{t}</option>)}</select></Field>
+                      <Field label="Camera"><span className="muted small">{shot.camera?.preset || 'custom'} · az {Math.round(shot.camera?.azimuth || 0)}° · el {Math.round(shot.camera?.elevation || 0)}° · {Number(shot.camera?.distance || 0).toFixed(1)}m · fov {Math.round(shot.camera?.fov || 50)}°</span></Field>
+                    </div>
+                    <div className="button-row tight">
+                      <Button onClick={() => applyShot(i)} aria-label={`Apply shot ${i + 1}`}>Apply</Button>
+                      <Button onClick={() => moveShot(i, -1)} disabled={i === 0} aria-label={`Move shot ${i + 1} earlier`}>↑</Button>
+                      <Button onClick={() => moveShot(i, 1)} disabled={i === shotsOf(draft).length - 1} aria-label={`Move shot ${i + 1} later`}>↓</Button>
+                      <Button onClick={() => duplicateShot(i)} aria-label={`Duplicate shot ${i + 1}`}>Copy</Button>
+                      <Button icon={Trash2} variant="danger" onClick={() => removeShot(i)} aria-label={`Delete shot ${i + 1}`}>Delete</Button>
+                    </div>
+                  </div>
+                ))}
+                {shotsOf(draft).length === 0 && <p className="muted small">No shots yet — frame the camera, then add one.</p>}
+                <div className="button-row">
+                  <Button icon={Plus} onClick={addShot}>Add shot from current camera</Button>
+                  <Button onClick={toggleShotPlayback} disabled={!shotsOf(draft).length}>{shotPlaying ? 'Pause shots' : 'Play shots'}</Button>
+                  <Button onClick={stopShots} disabled={!shotsOf(draft).length}>Stop shots</Button>
+                </div>
+                {shotsOf(draft).length > 0 && (
+                  <Field label={`Shot timeline · ${shotTime.toFixed(1)}s / ${totalShotSeconds.toFixed(1)}s`}>
+                    <input type="range" min={0} max={totalShotSeconds} step={0.1} value={Math.min(shotTime, totalShotSeconds)} aria-label="Shot timeline scrubber" onChange={e => scrubShot(Number(e.target.value))} />
+                  </Field>
+                )}
+                <p className="muted small">Shot transitions are stored for animatic planning; preview playback always interpolates smoothly between consecutive shots.</p>
               </section>
 
               <section className="card">

@@ -5,13 +5,18 @@ import { useApp } from './context';
 import { Badge, Button, Field, PageHeading } from './ui';
 import { buildKindMesh, makeLabel, shade } from './figure3d';
 import { profileBudget, watchContextLoss, watchVisibility } from './perf3d';
+import { createStudioRenderer, disposeObjectTree, tweenCameraTo } from './sceneKit';
 
 interface WorldObject {
   id: string; kind: string; name: string; description: string; entityId: string | null;
   chapterId: string | null; x: number; z: number; rotY: number; scale: number;
-  color: string | null; connections: string[];
+  color: string | null; connections: string[]; material?: string;
 }
-interface WorldSettings { sky: string; fog: boolean; grid: boolean; mountainCount: number; forestCount: number; waterLevel: number; }
+interface WorldSettings {
+  sky: string; fog: boolean; grid: boolean; mountainCount: number; forestCount: number; waterLevel: number;
+  terrain?: string; terrainPaint?: string; timeOfDay?: number; dayCycle?: boolean;
+  weather?: string; wind?: number; clouds?: boolean;
+}
 interface SavedState { id: string; name: string; savedAt?: string; at?: string; }
 interface World {
   id: string; name: string; description: string; settings: WorldSettings;
@@ -27,20 +32,90 @@ const SKIES: Record<string, { bg: string; ground: string; label: string }> = {
 const KINDS = ['location', 'building', 'mountain', 'forest', 'river', 'ocean', 'landmark', 'custom'];
 const snapshotOfWorld = (w: any) => (w ? JSON.parse(JSON.stringify({ objects: w.objects || [], settings: w.settings || {} })) : null);
 
-/** Dispose GPU resources before replacing generated scene graphs. Group.clear() only detaches nodes; it does not release geometries, materials or textures. */
-function disposeObjectTree(root: any) {
-  root.traverse((node: any) => {
-    node.geometry?.dispose?.();
-    const materials = Array.isArray(node.material) ? node.material : node.material ? [node.material] : [];
-    for (const material of materials) {
-      for (const value of Object.values(material)) {
-        if ((value as any)?.isTexture) (value as any).dispose?.();
-      }
-      material.dispose?.();
-    }
-  });
-  root.clear();
+// ---- Terrain heightfield (Advanced 3D Evolution Phase 2) ----
+// 33x33 grid over the 72m disc, heights quantised to 0.05m steps and stored
+// as a comma string in settings.terrain (validated server-side, 1089 values).
+const TERRAIN_N = 33;
+const TERRAIN_SIZE = 72;
+const TERRAIN_CELLS = TERRAIN_N * TERRAIN_N;
+const TERRAIN_PAINTS = [
+  { label: 'Ground cover', color: '' },
+  { label: 'Sand', color: '#d9c08a' },
+  { label: 'Rock', color: '#8a8378' },
+  { label: 'Snow', color: '#eef2f5' },
+  { label: 'Moss', color: '#4a6b5a' },
+];
+const DEFAULT_SETTINGS: WorldSettings = {
+  sky: 'dusk', fog: true, grid: true, mountainCount: 10, forestCount: 24, waterLevel: 30,
+  weather: 'none', wind: 0.5, clouds: false, dayCycle: false,
+};
+const normalizeSettings = (s: any): WorldSettings => ({ ...DEFAULT_SETTINGS, ...(s || {}) });
+function decodeTerrain(encoded?: string): number[] {
+  const out = new Array(TERRAIN_CELLS).fill(0);
+  if (!encoded || typeof encoded !== 'string') return out;
+  const parts = encoded.split(',');
+  for (let i = 0; i < Math.min(out.length, parts.length); i++) {
+    const v = Number(parts[i]);
+    if (Number.isFinite(v)) out[i] = Math.max(-40, Math.min(120, v)) / 20;
+  }
+  return out;
 }
+const encodeTerrain = (heights: number[]) => heights.map(h => Math.max(-40, Math.min(120, Math.round(h * 20)))).join(',');
+const decodePaint = (encoded?: string): string[] => {
+  const out = new Array(TERRAIN_CELLS).fill('0');
+  if (encoded && typeof encoded === 'string') for (let i = 0; i < Math.min(out.length, encoded.length); i++) if ('01234'.includes(encoded[i])) out[i] = encoded[i];
+  return out;
+};
+function sampleTerrainHeight(heights: number[], x: number, z: number): number {
+  const gx = Math.max(0, Math.min(TERRAIN_N - 1, ((x + TERRAIN_SIZE / 2) / TERRAIN_SIZE) * (TERRAIN_N - 1)));
+  const gz = Math.max(0, Math.min(TERRAIN_N - 1, ((z + TERRAIN_SIZE / 2) / TERRAIN_SIZE) * (TERRAIN_N - 1)));
+  const x0 = Math.floor(gx); const z0 = Math.floor(gz);
+  const x1 = Math.min(TERRAIN_N - 1, x0 + 1); const z1 = Math.min(TERRAIN_N - 1, z0 + 1);
+  const fx = gx - x0; const fz = gz - z0;
+  const at = (xx: number, zz: number) => heights[zz * TERRAIN_N + xx] || 0;
+  return (at(x0, z0) * (1 - fx) + at(x1, z0) * fx) * (1 - fz) + (at(x0, z1) * (1 - fx) + at(x1, z1) * fx) * fz;
+}
+const lerpHex = (a: string, b: string, t: number) => {
+  const pa = [1, 3, 5].map(i => parseInt(a.slice(i, i + 2), 16));
+  const pb = [1, 3, 5].map(i => parseInt(b.slice(i, i + 2), 16));
+  return `#${pa.map((v, i) => Math.round(v + (pb[i] - v) * t).toString(16).padStart(2, '0')).join('')}`;
+};
+const SKY_TOD: Record<string, number> = { day: 13, dusk: 18.4, night: 22, dawn: 6.8 };
+const DAY_STOPS = [
+  { h: 0, bg: '#070b1d', sun: '#8fa3d9', i: 0.25 },
+  { h: 5.5, bg: '#0d1330', sun: '#8fa3d9', i: 0.22 },
+  { h: 7, bg: '#c98d6d', sun: '#ffb37a', i: 0.9 },
+  { h: 10, bg: '#8fb8d8', sun: '#fff4e0', i: 1.7 },
+  { h: 16, bg: '#8fb8d8', sun: '#fff1d8', i: 1.55 },
+  { h: 18.6, bg: '#43355e', sun: '#ff9e66', i: 0.75 },
+  { h: 20, bg: '#0b1026', sun: '#8fa3d9', i: 0.28 },
+  { h: 24, bg: '#070b1d', sun: '#8fa3d9', i: 0.25 },
+];
+function skyAtTime(settings: WorldSettings) {
+  const tod = typeof settings.timeOfDay === 'number' ? settings.timeOfDay : (SKY_TOD[settings.sky] ?? 18.4);
+  let a = DAY_STOPS[0]; let b = DAY_STOPS[DAY_STOPS.length - 1];
+  for (let i = 0; i < DAY_STOPS.length - 1; i++) if (tod >= DAY_STOPS[i].h && tod <= DAY_STOPS[i + 1].h) { a = DAY_STOPS[i]; b = DAY_STOPS[i + 1]; break; }
+  const t = Math.max(0, Math.min(1, (tod - a.h) / Math.max(0.01, b.h - a.h)));
+  const angle = ((tod - 6) / 12) * Math.PI;
+  const elev = Math.max(0.06, Math.sin(angle));
+  return {
+    tod,
+    bg: lerpHex(a.bg, b.bg, t),
+    sunColor: lerpHex(a.sun, b.sun, t),
+    sunIntensity: a.i + (b.i - a.i) * t,
+    hemiIntensity: 0.35 + elev * 0.85,
+    sunPos: [Math.cos(angle) * 55, 6 + elev * 46, 24] as [number, number, number],
+  };
+}
+const BIOME_PRESETS: Record<string, { label: string; patch: Partial<WorldSettings>; paint: (h: number, n: number) => string }> = {
+  highlands: { label: 'Highlands', patch: { sky: 'day', timeOfDay: 10, mountainCount: 28, forestCount: 12, waterLevel: 22 }, paint: (h, n) => (h > 2.4 || n > 0.72 ? '2' : h < -0.3 ? '4' : '0') },
+  desert: { label: 'Desert', patch: { sky: 'day', timeOfDay: 13, mountainCount: 6, forestCount: 2, waterLevel: 8 }, paint: (h, n) => (h > 3 ? '2' : '1') },
+  snowfield: { label: 'Snowfield', patch: { sky: 'day', timeOfDay: 11, mountainCount: 12, forestCount: 18, waterLevel: 34 }, paint: h => (h < -0.4 ? '4' : '3') },
+  coast: { label: 'Coast', patch: { sky: 'day', timeOfDay: 15, mountainCount: 4, forestCount: 14, waterLevel: 62 }, paint: h => (h < 0.4 ? '1' : h > 3 ? '2' : '0') },
+  vale: { label: 'Forest vale', patch: { sky: 'dawn', timeOfDay: 7.5, mountainCount: 8, forestCount: 60, waterLevel: 30 }, paint: (h, n) => (n > 0.6 ? '4' : '0') },
+};
+
+/** Dispose GPU resources before replacing generated scene graphs. Group.clear() only detaches nodes; it does not release geometries, materials or textures. */
 
 function seeded(seedText: string) {
   let h = 2166136261;
@@ -80,6 +155,40 @@ export default function WorldBuilderPage() {
   const [snapEnabled, setSnapEnabled] = useState(false);
   const snapRef = useRef(false);
   snapRef.current = snapEnabled;
+  const [brushMode, setBrushMode] = useState('select');
+  const brushModeRef = useRef('select');
+  brushModeRef.current = brushMode;
+  const [brushSize, setBrushSize] = useState(6);
+  const brushSizeRef = useRef(6);
+  brushSizeRef.current = brushSize;
+  const [brushStrength, setBrushStrength] = useState(0.8);
+  const brushStrengthRef = useRef(0.8);
+  brushStrengthRef.current = brushStrength;
+  const [brushPaint, setBrushPaint] = useState(2);
+  const brushPaintRef = useRef(2);
+  brushPaintRef.current = brushPaint;
+  const [gizmoMode, setGizmoMode] = useState<'translate' | 'rotate' | 'scale'>('translate');
+  const gizmoModeRef = useRef<'translate' | 'rotate' | 'scale'>('translate');
+  gizmoModeRef.current = gizmoMode;
+  const [gizmoSpace, setGizmoSpace] = useState<'local' | 'world'>('world');
+  const gizmoSpaceRef = useRef<'local' | 'world'>('world');
+  gizmoSpaceRef.current = gizmoSpace;
+  const [gizmoEnabled, setGizmoEnabled] = useState(true);
+  const gizmoEnabledRef = useRef(true);
+  gizmoEnabledRef.current = gizmoEnabled;
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const selectedIdsRef = useRef<string[]>([]);
+  selectedIdsRef.current = selectedIds;
+  const heightsRef = useRef<number[]>(new Array(TERRAIN_CELLS).fill(0));
+  const paintRef = useRef<string[]>(new Array(TERRAIN_CELLS).fill('0'));
+  const brushStrokeRef = useRef<any>(null);
+  const gizmoSnapshotRef = useRef<any>(null);
+  const selectObjectRef = useRef<(id: string | null, additive?: boolean) => void>(() => undefined);
+  selectObjectRef.current = (id, additive) => {
+    if (!id) { setSelectedId(null); setSelectedIds([]); return; }
+    setSelectedId(id);
+    setSelectedIds(prev => additive ? (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]) : [id]);
+  };
   const worldImportRef = useRef<HTMLInputElement | null>(null);
   const cameraTweenRef = useRef(0);
   const pushHistoryRef = useRef<(snap?: any) => void>(() => undefined);
@@ -99,8 +208,8 @@ export default function WorldBuilderPage() {
     const loaded: World = result.world || result;
     setWorld(loaded);
     setStates(result.states || loaded.states || []);
-    setSettingsDraft(loaded.settings || { sky: 'dusk', fog: true, grid: true, mountainCount: 10, forestCount: 24, waterLevel: 30 });
-    setSelectedId(null);
+    setSettingsDraft(normalizeSettings(loaded.settings));
+    setSelectedId(null); setSelectedIds([]);
     setObjectDraft(null);
     if (loadedWorldIdRef.current !== loaded.id) { loadedWorldIdRef.current = loaded.id; setPast([]); setFuture([]); }
   }, [story.id, story.branchId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -111,20 +220,69 @@ export default function WorldBuilderPage() {
   const syncScene = useCallback((THREE: any, scene: any, current: World) => {
     const refs = sceneRef.current;
     if (!refs) return;
-    const settings = current.settings || { sky: 'dusk', fog: true, grid: true, mountainCount: 10, forestCount: 24, waterLevel: 30 };
+    const settings = normalizeSettings(current.settings);
+    refs.currentSettings = settings;
+    heightsRef.current = decodeTerrain(settings.terrain);
+    paintRef.current = decodePaint(settings.terrainPaint);
     const sky = SKIES[settings.sky] || SKIES.dusk;
-    scene.background = new THREE.Color(sky.bg);
-    scene.fog = settings.fog ? new THREE.Fog(sky.bg, 26, 78) : null;
+    const skyInfo = skyAtTime(settings);
+    refs.skyInfo = skyInfo;
+    refs.dayTod = skyInfo.tod;
+    scene.background = new THREE.Color(skyInfo.bg);
+    const foggy = settings.weather === 'rain';
+    scene.fog = settings.fog ? new THREE.Fog(skyInfo.bg, foggy ? 13 : 26, foggy ? 52 : 78) : null;
+    if (refs.sun) {
+      refs.sun.position.set(...skyInfo.sunPos);
+      refs.sun.intensity = skyInfo.sunIntensity;
+      refs.sun.color.set(skyInfo.sunColor);
+    }
+    if (refs.hemi) refs.hemi.intensity = skyInfo.hemiIntensity;
 
     // Environment group
     disposeObjectTree(refs.envGroup);
-    const ground = new THREE.Mesh(new THREE.CircleGeometry(36, 48), new THREE.MeshStandardMaterial({ color: sky.ground, roughness: 1 }));
-    ground.rotation.x = -Math.PI / 2;
+    refs.terrainMesh = null;
+    refs.weatherPoints = null;
+    refs.clouds = [];
+    const refreshTerrain = () => {
+      const mesh = refs.terrainMesh;
+      if (!mesh) return;
+      const pos = mesh.geometry.attributes.position;
+      const colors = mesh.geometry.attributes.color;
+      const tmp = new THREE.Color();
+      const snow = new THREE.Color('#eef2f5');
+      const bed = new THREE.Color('#39544c');
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i); const z = pos.getZ(i);
+        const gx = Math.max(0, Math.min(TERRAIN_N - 1, Math.round(((x + TERRAIN_SIZE / 2) / TERRAIN_SIZE) * (TERRAIN_N - 1))));
+        const gz = Math.max(0, Math.min(TERRAIN_N - 1, Math.round(((z + TERRAIN_SIZE / 2) / TERRAIN_SIZE) * (TERRAIN_N - 1))));
+        const idx = gz * TERRAIN_N + gx;
+        const h = heightsRef.current[idx] || 0;
+        pos.setY(i, h);
+        const paint = paintRef.current[idx] || '0';
+        const base = paint === '0' ? sky.ground : (TERRAIN_PAINTS[Number(paint)]?.color || sky.ground);
+        tmp.set(base);
+        if (h > 3.4) tmp.lerp(snow, Math.min(0.78, (h - 3.4) / 2.2));
+        else if (h < -0.9) tmp.lerp(bed, Math.min(0.62, (-0.9 - h) / 1.6));
+        if (colors) colors.setXYZ(i, tmp.r, tmp.g, tmp.b);
+      }
+      pos.needsUpdate = true;
+      if (colors) colors.needsUpdate = true;
+      mesh.geometry.computeVertexNormals();
+    };
+    refs.refreshTerrain = refreshTerrain;
+    const terrainGeo = new THREE.PlaneGeometry(TERRAIN_SIZE, TERRAIN_SIZE, TERRAIN_N - 1, TERRAIN_N - 1);
+    terrainGeo.rotateX(-Math.PI / 2);
+    terrainGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(terrainGeo.attributes.position.count * 3), 3));
+    const ground = new THREE.Mesh(terrainGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
+    ground.name = 'terrain';
     ground.receiveShadow = profileBudget().shadows;
     refs.envGroup.add(ground);
+    refs.terrainMesh = ground;
+    refreshTerrain();
+    const maxHeight = Math.max(0, ...heightsRef.current);
     const grid = new THREE.GridHelper(72, 36, 0x9fb4c8, 0x5a6b7d);
     (grid.material as any).transparent = true; (grid.material as any).opacity = 0.35;
-    grid.position.y = 0.02;
+    grid.position.y = maxHeight + 0.07;
     grid.visible = Boolean(settings.grid);
     refs.envGroup.add(grid);
     const water = new THREE.Mesh(
@@ -140,7 +298,7 @@ export default function WorldBuilderPage() {
       const angle = rand() * Math.PI * 2;
       const radius = 40 + rand() * 16;
       const m = buildKindMesh(THREE, 'mountain', null, 1.6 + rand() * 2.4);
-      m.position.set(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
+      m.position.set(Math.cos(angle) * radius, sampleTerrainHeight(heightsRef.current, Math.cos(angle) * radius, Math.sin(angle) * radius) - 0.12, Math.sin(angle) * radius);
       m.rotation.y = rand() * Math.PI;
       m.traverse((child: any) => { if (child.isMesh) { child.castShadow = profileBudget().shadows; child.receiveShadow = profileBudget().shadows; } });
       refs.envGroup.add(m);
@@ -149,17 +307,56 @@ export default function WorldBuilderPage() {
       const angle = rand() * Math.PI * 2;
       const radius = 5 + rand() * 27;
       const t = buildKindMesh(THREE, 'forest', null, 0.8 + rand() * 0.9);
-      t.position.set(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
+      t.position.set(Math.cos(angle) * radius, sampleTerrainHeight(heightsRef.current, Math.cos(angle) * radius, Math.sin(angle) * radius) - 0.05, Math.sin(angle) * radius);
       t.traverse((child: any) => { if (child.isMesh) { child.castShadow = profileBudget().shadows; child.receiveShadow = profileBudget().shadows; } });
       refs.envGroup.add(t);
+    }
+
+    // Weather particles + clouds (budget-gated: off on the low profile)
+    const particleBudget = profileBudget().heroParticles || 0;
+    if ((settings.weather === 'rain' || settings.weather === 'snow') && particleBudget > 0) {
+      const count = Math.min(1600, particleBudget * 10);
+      const positions = new Float32Array(count * 3);
+      const wrand = seeded(`${current.id}-weather`);
+      for (let i = 0; i < count; i++) { positions[i * 3] = wrand() * 84 - 42; positions[i * 3 + 1] = wrand() * 26; positions[i * 3 + 2] = wrand() * 84 - 42; }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      const points = new THREE.Points(geo, new THREE.PointsMaterial({
+        color: settings.weather === 'rain' ? '#bcd6ff' : '#ffffff',
+        size: settings.weather === 'rain' ? 0.13 : 0.2, transparent: true,
+        opacity: settings.weather === 'rain' ? 0.65 : 0.9, depthWrite: false,
+      }));
+      points.userData.weather = settings.weather;
+      refs.envGroup.add(points);
+      refs.weatherPoints = points;
+    }
+    if (settings.clouds && particleBudget > 0) {
+      const cloudCount = 6 + Math.round(particleBudget / 25);
+      const cloudMat = new THREE.MeshStandardMaterial({ color: '#f4f7fa', transparent: true, opacity: 0.72, roughness: 1 });
+      const crand = seeded(`${current.id}-clouds`);
+      for (let i = 0; i < cloudCount; i++) {
+        const cloud = new THREE.Group();
+        for (let j = 0; j < 3; j++) {
+          const puff = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), cloudMat);
+          puff.position.set(j * 1.7 - 1.7, crand() * 0.5, crand() * 1.2 - 0.6);
+          puff.scale.set(2.4 + crand() * 1.4, 0.65, 1.3 + crand() * 0.5);
+          cloud.add(puff);
+        }
+        const a = crand() * Math.PI * 2;
+        const r = 12 + crand() * 36;
+        cloud.position.set(Math.cos(a) * r, 17 + crand() * 7, Math.sin(a) * r);
+        cloud.userData.cloud = true;
+        refs.envGroup.add(cloud);
+        refs.clouds.push(cloud);
+      }
     }
 
     // Objects + connection paths
     disposeObjectTree(refs.objectGroup);
     const byId = new Map((current.objects || []).map(o => [o.id, o]));
     for (const obj of current.objects || []) {
-      const mesh = buildKindMesh(THREE, obj.kind, obj.color, obj.scale || 1);
-      mesh.position.set(obj.x, 0, obj.z);
+      const mesh = buildKindMesh(THREE, obj.kind, obj.color, obj.scale || 1, obj.material);
+      mesh.position.set(obj.x, sampleTerrainHeight(heightsRef.current, obj.x, obj.z) - 0.05, obj.z);
       mesh.rotation.y = ((obj.rotY || 0) * Math.PI) / 180;
       mesh.traverse((child: any) => { child.userData.objectId = obj.id; if (child.isMesh) { child.castShadow = profileBudget().shadows; child.receiveShadow = profileBudget().shadows; } });
       const label = makeLabel(THREE, obj.name);
@@ -173,10 +370,12 @@ export default function WorldBuilderPage() {
       for (const targetId of obj.connections || []) {
         const target = byId.get(targetId);
         if (!target) continue;
+        const yA = sampleTerrainHeight(heightsRef.current, obj.x, obj.z);
+        const yB = sampleTerrainHeight(heightsRef.current, target.x, target.z);
         const curve = new THREE.QuadraticBezierCurve3(
-          new THREE.Vector3(obj.x, 1.1, obj.z),
-          new THREE.Vector3((obj.x + target.x) / 2, 2.6, (obj.z + target.z) / 2),
-          new THREE.Vector3(target.x, 1.1, target.z),
+          new THREE.Vector3(obj.x, yA + 1.1, obj.z),
+          new THREE.Vector3((obj.x + target.x) / 2, Math.max(yA, yB) + 2.6, (obj.z + target.z) / 2),
+          new THREE.Vector3(target.x, yB + 1.1, target.z),
         );
         const geo = new THREE.BufferGeometry().setFromPoints(curve.getPoints(24));
         refs.objectGroup.add(new THREE.Line(geo, lineMat));
@@ -195,13 +394,7 @@ export default function WorldBuilderPage() {
       if (disposed || !mountRef.current) return;
       const mount = mountRef.current;
       const budget = profileBudget();
-      const renderer = new THREE.WebGLRenderer({ antialias: budget.pixelRatioCap > 1 });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, budget.pixelRatioCap));
-      renderer.outputColorSpace = THREE.SRGBColorSpace;
-      renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.05;
-      renderer.shadowMap.enabled = budget.shadows;
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      const renderer = createStudioRenderer(THREE);
       renderer.domElement.setAttribute('role', 'img');
       renderer.domElement.setAttribute('aria-label', 'Interactive 3D world viewport. Drag objects to reposition; use the mouse or touch to orbit and zoom.');
       renderer.domElement.tabIndex = 0;
@@ -216,7 +409,8 @@ export default function WorldBuilderPage() {
       controls.enableDamping = true;
       controls.maxPolarAngle = Math.PI * 0.52;
       controls.target.set(0, 1, 0);
-      scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x3a4a3f, 1.05));
+      const hemi = new THREE.HemisphereLight(0xdfe8ff, 0x3a4a3f, 1.05);
+      scene.add(hemi);
       const sun = new THREE.DirectionalLight(0xffffff, 1.6);
       sun.position.set(18, 26, 12);
       sun.castShadow = budget.shadows;
@@ -233,22 +427,142 @@ export default function WorldBuilderPage() {
       const objectGroup = new THREE.Group();
       scene.add(envGroup, objectGroup);
 
+      const findTopObject = (id: string) => objectGroup.children.find((c: any) => { let found = false; c.traverse((n: any) => { if (n.userData.objectId === id) found = true; }); return found; });
+      // Transform gizmo (Phase 5): translate/rotate/scale the selected object.
+      const { TransformControls } = await import('three/addons/controls/TransformControls.js');
+      const gizmo = new TransformControls(camera, renderer.domElement);
+      gizmo.setMode(gizmoModeRef.current);
+      gizmo.setSpace(gizmoSpaceRef.current);
+      gizmo.enabled = gizmoEnabledRef.current;
+      scene.add(gizmo.getHelper());
+      const selectionHelpers: any[] = [];
+      const attachedObjectId = () => {
+        const target: any = gizmo.object;
+        if (!target) return null;
+        let found: string | null = null;
+        target.traverse?.((n: any) => { if (!found && n.userData.objectId) found = n.userData.objectId; });
+        return found;
+      };
+      const persistGizmo = async () => {
+        const id = attachedObjectId();
+        const current = worldRef.current;
+        const obj: any = gizmo.object;
+        if (!id || !current || !obj) return;
+        const round1 = (v: number) => Math.round(v * 10) / 10;
+        const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+        const payload: any = {
+          x: round1(clamp(obj.position.x, -40, 40)), z: round1(clamp(obj.position.z, -40, 40)),
+          rotY: Math.round(THREE.MathUtils.radToDeg(obj.rotation.y)), scale: round1(clamp(obj.scale.x, 0.3, 4)),
+        };
+        try {
+          const result: any = await api(`/novels/${story.id}/worlds3d/${current.id}/objects/${id}`, { method: 'PATCH', body: JSON.stringify({ ...branchBody, ...payload }) });
+          if (result.world) setWorld(result.world); else void loadWorld(current.id);
+        } catch { void loadWorld(current.id); }
+      };
+      gizmo.addEventListener('mouseDown', () => {
+        gizmoSnapshotRef.current = snapshotOfWorld(worldRef.current);
+        gizmo.setTranslationSnap(snapRef.current ? 0.5 : null);
+        gizmo.setRotationSnap(Math.PI / 12);
+        gizmo.setScaleSnap(0.1);
+      });
+      gizmo.addEventListener('dragging-changed', (event: any) => {
+        controls.enabled = !event.value;
+        if (!event.value && gizmoSnapshotRef.current) {
+          pushHistoryRef.current(gizmoSnapshotRef.current);
+          gizmoSnapshotRef.current = null;
+          void persistGizmo();
+        }
+      });
+      gizmo.addEventListener('objectChange', () => { for (const h of selectionHelpers) h.update?.(); });
+      const attachGizmo = (id: string | null) => {
+        if (!gizmoEnabledRef.current || !id) { gizmo.detach(); return; }
+        const top = findTopObject(id);
+        if (top) { gizmo.attach(top); gizmo.setMode(gizmoModeRef.current); gizmo.setSpace(gizmoSpaceRef.current); gizmo.enabled = true; }
+        else gizmo.detach();
+      };
+      const focusObject = (id: string) => {
+        const top = findTopObject(id);
+        if (!top) return;
+        const p = top.position;
+        const dir = camera.position.clone().sub(controls.target);
+        if (dir.lengthSq() < 0.01) dir.set(8, 6, 10);
+        dir.normalize().multiplyScalar(Math.max(6, (top.scale.x || 1) * 7));
+        tweenCameraTo(camera, controls, [p.x + dir.x, p.y + 1 + dir.y, p.z + dir.z], [p.x, p.y + 1, p.z], 700, window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+      };
+
+      const selectionGroup = new THREE.Group();
+      scene.add(selectionGroup);
       const applySelection = () => {
-        const sel = selectedRef.current;
+        const ids = selectedIdsRef.current?.length ? selectedIdsRef.current : (selectedRef.current ? [selectedRef.current] : []);
+        const idSet = new Set(ids);
         objectGroup.traverse((child: any) => {
-          if (child.material && 'emissive' in child.material) {
-            const isSel = child.userData.objectId === sel;
-            child.material.emissive = new THREE.Color(isSel ? 0x2a6b57 : 0x000000);
+          if (child.material && 'emissive' in child.material && child.userData.objectId) {
+            child.material.emissive = new THREE.Color(idSet.has(child.userData.objectId) ? 0x2a6b57 : 0x000000);
           }
         });
+        while (selectionGroup.children.length) {
+          const helper: any = selectionGroup.children[0];
+          selectionGroup.remove(helper);
+          helper.geometry?.dispose?.();
+          helper.material?.dispose?.();
+        }
+        selectionHelpers.length = 0;
+        for (const id of ids) {
+          const top = findTopObject(id);
+          if (!top) continue;
+          const helper: any = new THREE.BoxHelper(top, 0x5ce0bb);
+          helper.material.depthTest = false;
+          helper.renderOrder = 99;
+          selectionGroup.add(helper);
+          selectionHelpers.push(helper);
+        }
+        attachGizmo(selectedRef.current);
       };
       const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       let viewportVisible = true;
       let raf = 0;
+      let lastNow = performance.now();
+      const stepEnvironment = () => {
+        const now = performance.now();
+        const dt = Math.min(0.05, Math.max(0, (now - lastNow) / 1000));
+        lastNow = now;
+        const refs: any = sceneRef.current;
+        if (!refs) return;
+        const settings: any = refs.currentSettings || {};
+        const wind = Number(settings.wind) || 0;
+        if (refs.weatherPoints) {
+          const attr = refs.weatherPoints.geometry.attributes.position;
+          const falling = refs.weatherPoints.userData.weather === 'rain' ? 24 : 2.4;
+          for (let i = 0; i < attr.count; i++) {
+            let y = attr.getY(i) - falling * dt;
+            let x = attr.getX(i) + wind * 3 * dt;
+            if (y < 0) y = 26;
+            if (x > 42) x = -42;
+            attr.setY(i, y); attr.setX(i, x);
+          }
+          attr.needsUpdate = true;
+        }
+        for (const cloud of refs.clouds || []) {
+          cloud.position.x += (0.5 + wind * 1.6) * dt;
+          if (cloud.position.x > 58) cloud.position.x = -58;
+        }
+        if (settings.dayCycle && refs.sun) {
+          refs.dayTod = ((refs.dayTod ?? 12) + dt * 0.05) % 24;
+          const info = skyAtTime({ ...settings, timeOfDay: refs.dayTod });
+          refs.skyInfo = info;
+          if ((scene.background as any)?.isColor) (scene.background as any).set(info.bg);
+          refs.sun.position.set(...info.sunPos);
+          refs.sun.intensity = info.sunIntensity;
+          refs.sun.color.set(info.sunColor);
+          if (refs.hemi) refs.hemi.intensity = info.hemiIntensity;
+          if ((scene.fog as any)?.color) (scene.fog as any).color.set(info.bg);
+        }
+      };
       const renderOnce = () => { controls.update(); renderer.render(scene, camera); };
       const loop = () => {
         if (!viewportVisible) { raf = 0; return; }
         raf = requestAnimationFrame(loop);
+        stepEnvironment();
         controls.update();
         renderer.render(scene, camera);
       };
@@ -257,7 +571,7 @@ export default function WorldBuilderPage() {
         if (visible && !reducedMotion && !raf) loop();
         else if (reducedMotion && visible) renderOnce();
       });
-      sceneRef.current = { THREE, scene, camera, renderer, controls, envGroup, objectGroup, applySelection, sun, renderOnce };
+      sceneRef.current = { THREE, scene, camera, renderer, controls, envGroup, objectGroup, applySelection, sun, hemi, renderOnce, gizmo, attachGizmo, focusObject };
 
       const raycaster = new THREE.Raycaster();
       const pointer = new THREE.Vector2();
@@ -276,11 +590,75 @@ export default function WorldBuilderPage() {
         }
         return null;
       };
+      const setPointerFromEvent = (event: PointerEvent) => {
+        const rect = renderer.domElement.getBoundingClientRect();
+        pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+        pointer.y = ((event.clientY - rect.top) / rect.height) * -2 + 1;
+        raycaster.setFromCamera(pointer, camera);
+      };
+      const applyBrushAt = (wx: number, wz: number) => {
+        const mode = brushModeRef.current;
+        const radius = brushSizeRef.current;
+        const strength = brushStrengthRef.current;
+        const heights = heightsRef.current;
+        const falloff = (d: number) => { const t = Math.max(0, 1 - d / radius); return t * t * (3 - 2 * t); };
+        if (mode === 'paint') {
+          const paint = String(brushPaintRef.current);
+          for (let gz = 0; gz < TERRAIN_N; gz++) for (let gx = 0; gx < TERRAIN_N; gx++) {
+            const vx = ((gx / (TERRAIN_N - 1)) - 0.5) * TERRAIN_SIZE;
+            const vz = ((gz / (TERRAIN_N - 1)) - 0.5) * TERRAIN_SIZE;
+            if (Math.hypot(vx - wx, vz - wz) <= radius) paintRef.current[gz * TERRAIN_N + gx] = paint;
+          }
+        } else if (mode === 'smooth') {
+          const prev = [...heights];
+          const k = Math.min(1, strength * 0.55);
+          for (let gz = 0; gz < TERRAIN_N; gz++) for (let gx = 0; gx < TERRAIN_N; gx++) {
+            const vx = ((gx / (TERRAIN_N - 1)) - 0.5) * TERRAIN_SIZE;
+            const vz = ((gz / (TERRAIN_N - 1)) - 0.5) * TERRAIN_SIZE;
+            if (Math.hypot(vx - wx, vz - wz) > radius) continue;
+            const idx = gz * TERRAIN_N + gx;
+            const neighbours = [prev[idx - 1], prev[idx + 1], prev[idx - TERRAIN_N], prev[idx + TERRAIN_N]].filter(v => Number.isFinite(v));
+            const avg = neighbours.reduce((a, b) => a + b, 0) / Math.max(1, neighbours.length);
+            heights[idx] = prev[idx] + (avg - prev[idx]) * k * Math.max(0.25, falloff(Math.hypot(vx - wx, vz - wz)));
+          }
+        } else {
+          const centre = brushStrokeRef.current?.centerHeight ?? sampleTerrainHeight(heights, wx, wz);
+          for (let gz = 0; gz < TERRAIN_N; gz++) for (let gx = 0; gx < TERRAIN_N; gx++) {
+            const vx = ((gx / (TERRAIN_N - 1)) - 0.5) * TERRAIN_SIZE;
+            const vz = ((gz / (TERRAIN_N - 1)) - 0.5) * TERRAIN_SIZE;
+            const d = Math.hypot(vx - wx, vz - wz);
+            if (d > radius) continue;
+            const idx = gz * TERRAIN_N + gx;
+            const f = falloff(d);
+            if (mode === 'raise') heights[idx] += strength * 0.14 * f;
+            else if (mode === 'lower') heights[idx] -= strength * 0.14 * f;
+            else if (mode === 'flatten') heights[idx] += (centre - heights[idx]) * Math.min(1, strength * 0.3) * Math.max(0.2, f);
+          }
+        }
+        for (let i = 0; i < heights.length; i++) heights[i] = Math.max(-2, Math.min(6, heights[i]));
+        sceneRef.current?.refreshTerrain?.();
+        if (brushStrokeRef.current) brushStrokeRef.current.moved = true;
+      };
+      const startBrush = (event: PointerEvent) => {
+        if (event.pointerType === 'mouse' && event.button !== 0) return;
+        const mesh = sceneRef.current?.terrainMesh;
+        if (!mesh) return;
+        setPointerFromEvent(event);
+        const hits = raycaster.intersectObject(mesh);
+        if (!hits.length) return;
+        const p = hits[0].point;
+        brushStrokeRef.current = { snapshot: snapshotOfWorld(worldRef.current), centerHeight: sampleTerrainHeight(heightsRef.current, p.x, p.z), moved: false };
+        controls.enabled = false;
+        try { renderer.domElement.setPointerCapture(event.pointerId); } catch { /* capture optional */ }
+        applyBrushAt(p.x, p.z);
+      };
       const onPointerDown = (event: PointerEvent) => {
+        if (brushModeRef.current !== 'select') { startBrush(event); return; }
+        if ((gizmo as any).axis) return; // the gizmo handles this pointer
         const id = pickObject(event);
         if (id) {
-          setSelectedId(id);
-          if (dragEnabledRef.current && event.button === 0) {
+          selectObjectRef.current(id, event.shiftKey);
+          if (dragEnabledRef.current && event.button === 0 && !event.shiftKey) {
             draggingRef.current = { id, moved: false, snapshot: snapshotOfWorld(worldRef.current) };
             controls.enabled = false;
             try { renderer.domElement.setPointerCapture(event.pointerId); } catch { /* capture is optional on older browsers */ }
@@ -288,6 +666,14 @@ export default function WorldBuilderPage() {
         }
       };
       const onPointerMove = (event: PointerEvent) => {
+        if (brushStrokeRef.current && brushModeRef.current !== 'select') {
+          const mesh = sceneRef.current?.terrainMesh;
+          if (!mesh) return;
+          setPointerFromEvent(event);
+          const hits = raycaster.intersectObject(mesh);
+          if (hits.length) applyBrushAt(hits[0].point.x, hits[0].point.z);
+          return;
+        }
         const drag = draggingRef.current;
         if (!drag) return;
         const rect = renderer.domElement.getBoundingClientRect();
@@ -299,11 +685,31 @@ export default function WorldBuilderPage() {
           const mesh = objectGroup.children.find((c: any) => c.userData.objectId === drag.id || c.children?.[0]?.userData.objectId === drag.id);
           const targetMesh = objectGroup.children.find((c: any) => { let found = false; c.traverse((n: any) => { if (n.userData.objectId === drag.id) found = true; }); return found; }) || mesh;
           const snapped = (v: number) => snapRef.current ? Math.round(v / 0.5) * 0.5 : v;
-          if (targetMesh) targetMesh.position.set(clamp(snapped(hitPoint.x)), 0, clamp(snapped(hitPoint.z)));
+          if (targetMesh) {
+            const nx = clamp(snapped(hitPoint.x)); const nz = clamp(snapped(hitPoint.z));
+            targetMesh.position.set(nx, sampleTerrainHeight(heightsRef.current, nx, nz) - 0.05, nz);
+          }
           drag.moved = true;
         }
       };
       const onPointerUp = async (event: PointerEvent) => {
+        if (brushStrokeRef.current) {
+          const stroke = brushStrokeRef.current;
+          brushStrokeRef.current = null;
+          controls.enabled = true;
+          if (stroke.moved) {
+            pushHistoryRef.current(stroke.snapshot);
+            const current = worldRef.current;
+            if (current) {
+              try {
+                const payload = { terrain: encodeTerrain(heightsRef.current), terrainPaint: paintRef.current.join('') };
+                const result: any = await api(`/novels/${story.id}/worlds3d/${current.id}`, { method: 'PATCH', body: JSON.stringify({ ...branchBody, ...payload }) });
+                if (result.world) setWorld(result.world); else void loadWorld(current.id);
+              } catch { void loadWorld(current.id); }
+            }
+          }
+          return;
+        }
         const drag = draggingRef.current;
         draggingRef.current = null;
         controls.enabled = true;
@@ -321,12 +727,21 @@ export default function WorldBuilderPage() {
           }
         } else if (!drag) {
           const id = pickObject(event);
-          if (!id) setSelectedId(null);
+          if (!id) selectObjectRef.current(null);
         }
       };
       renderer.domElement.addEventListener('pointerdown', onPointerDown);
       renderer.domElement.addEventListener('pointermove', onPointerMove);
       const onPointerCancel = () => {
+        if (brushStrokeRef.current) {
+          brushStrokeRef.current = null;
+          controls.enabled = true;
+          const current = worldRef.current;
+          heightsRef.current = decodeTerrain(current?.settings?.terrain);
+          paintRef.current = decodePaint(current?.settings?.terrainPaint);
+          sceneRef.current?.refreshTerrain?.();
+          return;
+        }
         if (!draggingRef.current) return;
         draggingRef.current = null;
         controls.enabled = true;
@@ -362,6 +777,7 @@ export default function WorldBuilderPage() {
         renderer.domElement.removeEventListener('pointermove', onPointerMove);
         renderer.domElement.removeEventListener('pointerup', onPointerUp);
         renderer.domElement.removeEventListener('pointercancel', onPointerCancel);
+        try { gizmo.detach(); gizmo.dispose?.(); } catch { /* gizmo already gone */ }
         if (sceneRef.current?.scene) disposeObjectTree(sceneRef.current.scene);
         controls.dispose();
         renderer.dispose();
@@ -373,7 +789,16 @@ export default function WorldBuilderPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => { applySelectionEffect(); }, [selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { applySelectionEffect(); }, [selectedId, selectedIds]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const refs = sceneRef.current;
+    if (refs?.gizmo) { refs.gizmo.setMode(gizmoMode); refs.gizmo.setSpace(gizmoSpace); }
+  }, [gizmoMode, gizmoSpace]);
+  useEffect(() => {
+    const refs = sceneRef.current;
+    if (refs?.gizmo) { refs.gizmo.enabled = gizmoEnabled; if (!gizmoEnabled) refs.gizmo.detach(); }
+  }, [gizmoEnabled]);
+  useEffect(() => { sceneRef.current?.attachGizmo?.(selectedId); }, [selectedId, world]);
   function applySelectionEffect() { sceneRef.current?.applySelection?.(); }
 
   useEffect(() => {
@@ -440,7 +865,7 @@ export default function WorldBuilderPage() {
     if (result.world) {
       const next: World = result.world;
       setWorld(next);
-      setSettingsDraft(next.settings);
+      setSettingsDraft(normalizeSettings(next.settings));
       setSelectedId(current => (current && !(next.objects || []).some(o => o.id === current) ? null : current));
     }
   };
@@ -523,10 +948,45 @@ export default function WorldBuilderPage() {
   const saveSettings = () => act(async () => {
     if (!world || !settingsDraft) return;
     pushHistory();
-    const result: any = await api(`/novels/${story.id}/worlds3d/${world.id}`, { method: 'PATCH', body: JSON.stringify({ ...branchBody, ...settingsDraft }) });
-    if (result.world) setWorld(result.world);
+    const payload: any = { ...branchBody, ...settingsDraft };
+    if (sceneRef.current?.terrainMesh) {
+      payload.terrain = encodeTerrain(heightsRef.current);
+      payload.terrainPaint = paintRef.current.join('');
+    }
+    const result: any = await api(`/novels/${story.id}/worlds3d/${world.id}`, { method: 'PATCH', body: JSON.stringify(payload) });
+    if (result.world) { setWorld(result.world); setSettingsDraft(normalizeSettings(result.world.settings)); }
     toast('World settings saved.');
   });
+
+  const persistTerrain = () => act(async () => {
+    if (!world) return;
+    pushHistory();
+    try {
+      const payload = { terrain: encodeTerrain(heightsRef.current), terrainPaint: paintRef.current.join('') };
+      const result: any = await api(`/novels/${story.id}/worlds3d/${world.id}`, { method: 'PATCH', body: JSON.stringify({ ...branchBody, ...payload }) });
+      if (result.world) { setWorld(result.world); setSettingsDraft(normalizeSettings(result.world.settings)); }
+    } catch { void loadWorld(world.id); }
+  });
+
+  const resetTerrain = () => act(async () => {
+    if (!world) return;
+    if (!confirm('Flatten this world\'s terrain back to a level plain? Object positions are kept.')) return;
+    heightsRef.current = new Array(TERRAIN_CELLS).fill(0);
+    paintRef.current = new Array(TERRAIN_CELLS).fill('0');
+    sceneRef.current?.refreshTerrain?.();
+    await persistTerrain();
+    toast('Terrain flattened.');
+  });
+
+  const applyBiome = (key: string) => {
+    if (!world || !settingsDraft) return;
+    const preset = BIOME_PRESETS[key];
+    if (!preset) return;
+    const rand = seeded(`${world.id}-biome-${key}`);
+    const paint = heightsRef.current.map(h => preset.paint(h, rand())).join('');
+    setSettingsDraft({ ...settingsDraft, ...preset.patch, terrainPaint: paint });
+    toast(`${preset.label} biome staged — press “Save environment” to apply.`);
+  };
 
   const addObject = () => act(async () => {
     if (!world || !newName.trim()) return;
@@ -567,9 +1027,10 @@ export default function WorldBuilderPage() {
     };
     if (fields.description) payload.description = fields.description;
     if (fields.color) payload.color = fields.color;
+    if (fields.material) payload.material = fields.material;
     const result: any = await api(`/novels/${story.id}/worlds3d/${world.id}/objects`, { method: 'POST', body: JSON.stringify(payload) });
     if (result.world) setWorld(result.world);
-    if (result.object?.id) setSelectedId(result.object.id);
+    if (result.object?.id) { setSelectedId(result.object.id); setSelectedIds([result.object.id]); }
     toast(`Duplicated “${objectDraft.name}” — drag the copy into place.`);
   });
 
@@ -597,7 +1058,7 @@ export default function WorldBuilderPage() {
     pushHistory();
     const settings = (parsed?.settings && typeof parsed.settings === 'object') ? parsed.settings : {};
     const allowed: Record<string, any> = {};
-    for (const key of ['sky', 'fog', 'grid', 'mountainCount', 'forestCount', 'waterLevel']) if (settings[key] !== undefined) allowed[key] = settings[key];
+    for (const key of [...Object.keys(DEFAULT_SETTINGS), 'sky', 'terrain', 'terrainPaint', 'timeOfDay', 'dayCycle', 'weather', 'wind', 'clouds']) if (settings[key] !== undefined) allowed[key] = settings[key];
     const result: any = await api(`/novels/${story.id}/worlds3d/${world.id}/layout`, { method: 'PUT', body: JSON.stringify({ ...branchBody, objects, ...allowed }) });
     if (result.world) setWorld(result.world);
     toast(`Imported ${objects.length} object${objects.length === 1 ? '' : 's'} into “${world.name}”.`);
@@ -608,10 +1069,83 @@ export default function WorldBuilderPage() {
     if (!confirm(`Delete “${selected.name}” from this world?`)) return;
     pushHistory();
     await api(`/novels/${story.id}/worlds3d/${world.id}/objects/${selected.id}`, { method: 'DELETE', body: JSON.stringify(branchBody) });
-    setSelectedId(null);
+    setSelectedId(null); setSelectedIds([]);
     await loadWorld(world.id);
     toast('Object deleted.');
   });
+
+  const selectedIdList = () => selectedIdsRef.current.length ? selectedIdsRef.current : (selectedRef.current ? [selectedRef.current] : []);
+
+  const deleteSelected = () => act(async () => {
+    if (!world) return;
+    const ids = selectedIdList();
+    if (!ids.length) return;
+    if (!confirm(`Delete ${ids.length} selected object${ids.length === 1 ? '' : 's'} from this world?`)) return;
+    pushHistory();
+    for (const id of ids) await api(`/novels/${story.id}/worlds3d/${world.id}/objects/${id}`, { method: 'DELETE', body: JSON.stringify(branchBody) });
+    setSelectedId(null); setSelectedIds([]);
+    await loadWorld(world.id);
+    toast(`Deleted ${ids.length} object${ids.length === 1 ? '' : 's'}.`);
+  });
+
+  const duplicateSelected = () => act(async () => {
+    if (!world) return;
+    const ids = selectedIdList();
+    if (!ids.length) return;
+    pushHistory();
+    const copies: string[] = [];
+    for (const id of ids) {
+      const src = (world.objects || []).find(o => o.id === id);
+      if (!src) continue;
+      const payload: any = {
+        ...branchBody, kind: src.kind, name: `${src.name} copy`, rotY: src.rotY, scale: src.scale,
+        entityId: src.entityId || null, chapterId: src.chapterId || null,
+        x: Math.max(-39, Math.min(39, (src.x || 0) + 1.5)), z: Math.max(-39, Math.min(39, (src.z || 0) + 1.5)),
+      };
+      if (src.description) payload.description = src.description;
+      if (src.color) payload.color = src.color;
+      if (src.material) payload.material = src.material;
+      const result: any = await api(`/novels/${story.id}/worlds3d/${world.id}/objects`, { method: 'POST', body: JSON.stringify(payload) });
+      if (result.object?.id) copies.push(result.object.id);
+    }
+    await loadWorld(world.id);
+    if (copies[0]) { setSelectedId(copies[0]); setSelectedIds(copies); }
+    toast(`Duplicated ${copies.length} object${copies.length === 1 ? '' : 's'}.`);
+  });
+
+  const nudgeSelected = (dx: number, dz: number) => act(async () => {
+    const id = selectedRef.current;
+    const current = worldRef.current;
+    const obj = current?.objects?.find(o => o.id === id);
+    if (!current || !obj) return;
+    const clamp = (v: number) => Math.max(-40, Math.min(40, Math.round(v * 10) / 10));
+    const result: any = await api(`/novels/${story.id}/worlds3d/${current.id}/objects/${obj.id}`, {
+      method: 'PATCH', body: JSON.stringify({ ...branchBody, x: clamp(obj.x + dx), z: clamp(obj.z + dz) }),
+    });
+    if (result.world) setWorld(result.world);
+  });
+  const deleteSelectedRef = useRef(deleteSelected);
+  deleteSelectedRef.current = deleteSelected;
+  const nudgeSelectedRef = useRef(nudgeSelected);
+  nudgeSelectedRef.current = nudgeSelected;
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+      if (target?.isContentEditable) return;
+      if ((event.key === 'Delete' || event.key === 'Backspace')) {
+        if (selectedRef.current) { event.preventDefault(); void deleteSelectedRef.current(); }
+        return;
+      }
+      const step = event.shiftKey ? 2 : 0.5;
+      const moves: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+      const move = moves[event.key];
+      if (move && selectedRef.current) { event.preventDefault(); void nudgeSelectedRef.current(move[0], move[1]); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const connect = (targetId: string, disconnect = false) => act(async () => {
     if (!world || !selected || !targetId) return;
@@ -675,6 +1209,14 @@ export default function WorldBuilderPage() {
                 aria-pressed={dragEnabled}
               >{dragEnabled ? 'Movement unlocked' : 'Movement locked'}</Button>
               <Button icon={Magnet} onClick={() => setSnapEnabled(v => !v)} aria-pressed={snapEnabled}>Snap 0.5m</Button>
+              <Button icon={Box} onClick={() => setGizmoEnabled(v => !v)} aria-pressed={gizmoEnabled}>Transform gizmo</Button>
+              {gizmoEnabled && <>
+                <Button onClick={() => setGizmoMode('translate')} aria-pressed={gizmoMode === 'translate'}>Gizmo move</Button>
+                <Button onClick={() => setGizmoMode('rotate')} aria-pressed={gizmoMode === 'rotate'}>Gizmo rotate</Button>
+                <Button onClick={() => setGizmoMode('scale')} aria-pressed={gizmoMode === 'scale'}>Gizmo scale</Button>
+                <Button onClick={() => setGizmoSpace('world')} aria-pressed={gizmoSpace === 'world'}>Gizmo space world</Button>
+                <Button onClick={() => setGizmoSpace('local')} aria-pressed={gizmoSpace === 'local'}>Gizmo space local</Button>
+              </>}
               <Button icon={Download} onClick={exportWorld} disabled={!world}>Export layout</Button>
               <input ref={worldImportRef} type="file" accept=".json,application/json" className="hidden-file-input" aria-label="Import world layout JSON" onChange={e => { const f = e.target.files?.[0]; if (f) void importWorld(f); e.target.value = ''; }} />
               <Button icon={Upload} onClick={() => worldImportRef.current?.click()} disabled={!world}>Import layout</Button>
@@ -714,9 +1256,10 @@ export default function WorldBuilderPage() {
           {world ? (
             <>
               <h3 className="studio3d-subtitle"><Mountain size={16} /> Objects in {world.name}</h3>
+              <p className="muted small">Hierarchy — click to select, Shift-click to multi-select. Delete key removes the selection; arrow keys nudge it.</p>
               <div className="chip-row">
                 {(world.objects || []).map(obj => (
-                  <button key={obj.id} type="button" className={`chip ${obj.id === selectedId ? 'chip-active' : ''}`} onClick={() => setSelectedId(obj.id)} aria-pressed={obj.id === selectedId}>
+                  <button key={obj.id} type="button" className={`chip ${selectedIds.includes(obj.id) || obj.id === selectedId ? 'chip-active' : ''}`} onClick={e => selectObjectRef.current(obj.id, e.shiftKey)} aria-pressed={selectedIds.includes(obj.id)}>
                     <span className="chip-dot" style={{ background: obj.color || shade('#60dfbd', 0) }} />{obj.name}
                   </button>
                 ))}
@@ -751,6 +1294,32 @@ export default function WorldBuilderPage() {
             {world && <Button icon={Trash2} variant="danger" onClick={deleteWorld}>Delete this world</Button>}
           </section>
 
+          {world && (
+            <section className="card">
+              <h3>Terrain sculpting</h3>
+              <p className="muted small">Pick a brush, then drag directly on the terrain. Strokes save on release and join undo history. The low 3D quality profile disables weather/clouds for performance.</p>
+              <div className="chip-row" role="group" aria-label="Terrain brush">
+                {['select', 'raise', 'lower', 'smooth', 'flatten', 'paint'].map(mode => (
+                  <button key={mode} type="button" className={`chip ${brushMode === mode ? 'chip-active' : ''}`} aria-pressed={brushMode === mode} onClick={() => setBrushMode(mode)}>
+                    {mode === 'select' ? 'Select' : `Brush ${mode}`}
+                  </button>
+                ))}
+              </div>
+              {brushMode !== 'select' && <>
+                <Field label={`Brush size · ${brushSize}m`}><input type="range" min={2} max={14} step={0.5} value={brushSize} onChange={e => setBrushSize(Number(e.target.value))} /></Field>
+                <Field label={`Brush strength · ${brushStrength}`}><input type="range" min={0.1} max={2} step={0.1} value={brushStrength} onChange={e => setBrushStrength(Number(e.target.value))} /></Field>
+                {brushMode === 'paint' && (
+                  <Field label="Paint">
+                    <span className="swatch-row">{TERRAIN_PAINTS.map((paint, i) => (
+                      <button key={paint.label} type="button" className={`swatch ${brushPaint === i ? 'swatch-active' : ''}`} style={{ background: paint.color || '#5d8152' }} aria-label={`Paint ${paint.label}`} aria-pressed={brushPaint === i} onClick={() => setBrushPaint(i)} />
+                    ))}</span>
+                  </Field>
+                )}
+              </>}
+              <Button icon={RotateCcw} onClick={resetTerrain} disabled={Boolean(busy)}>Reset terrain</Button>
+            </section>
+          )}
+
           {world && settingsDraft && (
             <section className="card">
               <h3>Environment</h3>
@@ -761,6 +1330,16 @@ export default function WorldBuilderPage() {
               <Field label={`Surrounding mountains · ${settingsDraft.mountainCount}`}><input type="range" min={0} max={60} value={settingsDraft.mountainCount} onChange={e => setSettingsDraft({ ...settingsDraft, mountainCount: Number(e.target.value) })} /></Field>
               <Field label={`Forest scatter · ${settingsDraft.forestCount}`}><input type="range" min={0} max={80} value={settingsDraft.forestCount} onChange={e => setSettingsDraft({ ...settingsDraft, forestCount: Number(e.target.value) })} /></Field>
               <Field label={`Water level · ${settingsDraft.waterLevel}%`}><input type="range" min={0} max={100} value={settingsDraft.waterLevel} onChange={e => setSettingsDraft({ ...settingsDraft, waterLevel: Number(e.target.value) })} /></Field>
+              <Field label={`Time of day · ${Number(settingsDraft.timeOfDay ?? SKY_TOD[settingsDraft.sky] ?? 18.4).toFixed(1)}h`}><input type="range" min={0} max={24} step={0.1} value={settingsDraft.timeOfDay ?? SKY_TOD[settingsDraft.sky] ?? 18.4} onChange={e => setSettingsDraft({ ...settingsDraft, timeOfDay: Number(e.target.value) })} /></Field>
+              <label className="check-row"><input type="checkbox" checked={Boolean(settingsDraft.dayCycle)} onChange={e => setSettingsDraft({ ...settingsDraft, dayCycle: e.target.checked })} /> Day/night cycle (sun animates)</label>
+              <Field label="Weather"><select value={settingsDraft.weather || 'none'} onChange={e => setSettingsDraft({ ...settingsDraft, weather: e.target.value })}><option value="none">Clear</option><option value="rain">Rain</option><option value="snow">Snow</option></select></Field>
+              <Field label={`Wind · ${Number(settingsDraft.wind ?? 0.5).toFixed(1)}`}><input type="range" min={0} max={2} step={0.1} value={settingsDraft.wind ?? 0.5} onChange={e => setSettingsDraft({ ...settingsDraft, wind: Number(e.target.value) })} /></Field>
+              <label className="check-row"><input type="checkbox" checked={Boolean(settingsDraft.clouds)} onChange={e => setSettingsDraft({ ...settingsDraft, clouds: e.target.checked })} /> Clouds</label>
+              <Field label="Biome preset">
+                <span className="chip-row">{Object.entries(BIOME_PRESETS).map(([key, preset]) => (
+                  <button key={key} type="button" className="chip" onClick={() => applyBiome(key)}>{preset.label}</button>
+                ))}</span>
+              </Field>
               <Button icon={Save} onClick={saveSettings} disabled={Boolean(busy)}>Save environment</Button>
             </section>
           )}
@@ -780,10 +1359,15 @@ export default function WorldBuilderPage() {
                 <Field label={`Scale · ${objectDraft.scale}`}><input type="range" min={0.3} max={4} step={0.1} value={objectDraft.scale} onChange={e => setObjectDraft({ ...objectDraft, scale: Number(e.target.value) })} /></Field>
               </div>
               <Field label="Colour"><input type="color" value={objectDraft.color || '#60dfbd'} onChange={e => setObjectDraft({ ...objectDraft, color: e.target.value })} /></Field>
+              <Field label="Material finish"><select value={objectDraft.material || 'matte'} onChange={e => setObjectDraft({ ...objectDraft, material: e.target.value })}><option value="matte">Matte</option><option value="satin">Satin</option><option value="glossy">Glossy</option><option value="metallic">Metallic</option></select></Field>
               <div className="button-row">
                 <Button icon={Save} variant="primary" onClick={saveObject} disabled={Boolean(busy)}>Save object</Button>
                 <Button icon={Copy} onClick={duplicateObject} disabled={Boolean(busy)}>Duplicate</Button>
                 <Button icon={Trash2} variant="danger" onClick={deleteObject}>Delete</Button>
+              </div>
+              <div className="button-row">
+                <Button icon={Camera} onClick={() => sceneRef.current?.focusObject?.(objectDraft.id)}>Focus camera</Button>
+                {selectedIds.length > 1 && <><Button icon={Copy} onClick={duplicateSelected} disabled={Boolean(busy)}>Duplicate selected ({selectedIds.length})</Button><Button icon={Trash2} variant="danger" onClick={deleteSelected}>Delete selected ({selectedIds.length})</Button></>}
               </div>
               <h4>Connected places</h4>
               <div className="chip-row">

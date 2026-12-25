@@ -43,7 +43,7 @@ server.headersTimeout = 15000;
 app.disable('x-powered-by');
 app.use(requestLogger());
 app.use(securityMiddleware(security, store));
-app.use('/api', (req, _res, next) => { const modelUpload = req.method === 'POST' && (req.originalUrl || '').split('?')[0].endsWith('/design/model'); if (!modelUpload && ['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method) && req.headers['content-type'] && (req.headers['transfer-encoding'] || Number(req.headers['content-length'] || 0) > 0) && !req.is('application/json')) return next(fail(415, 'Use application/json for request bodies.')); next(); });
+app.use('/api', (req, _res, next) => { const modelUpload = req.method === 'POST' && ((req.originalUrl || '').split('?')[0].endsWith('/design/model') || (req.originalUrl || '').split('?')[0].endsWith('/assets3d/model')); if (!modelUpload && ['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method) && req.headers['content-type'] && (req.headers['transfer-encoding'] || Number(req.headers['content-length'] || 0) > 0) && !req.is('application/json')) return next(fail(415, 'Use application/json for request bodies.')); next(); });
 app.use(express.json({ limit: '3mb' }));
 attachAccounts(app, store);
 attachStudio(app, store);

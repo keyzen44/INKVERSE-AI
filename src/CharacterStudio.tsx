@@ -5,10 +5,22 @@ import { useApp } from './context';
 import { Badge, Button, Field, PageHeading } from './ui';
 import { FALLBACK_DESIGN, buildFigure, type DesignParams } from './figure3d';
 import { profileBudget, watchContextLoss, watchVisibility } from './perf3d';
+import { createStudioRenderer, disposeObjectTree } from './sceneKit';
 
 interface Version extends DesignParams { label?: string; at?: string; }
 interface Outfit { id: string; name: string; params: Partial<DesignParams>; createdAt?: string; }
 interface DesignEntry { entityId: string; current: DesignParams; versions: Version[]; outfits: Outfit[]; updatedAt?: string; model?: { name: string; format: string; size: number; uploadedAt: string } | null; }
+interface CharacterPreset { id: string; name: string; params: Partial<DesignParams>; createdAt?: string; }
+const JOINT_SLIDERS: { key: string; label: string }[] = [
+  { key: 'armLz', label: 'Left arm raise' }, { key: 'armRz', label: 'Right arm raise' },
+  { key: 'elbowL', label: 'Left elbow bend' }, { key: 'elbowR', label: 'Right elbow bend' },
+  { key: 'headYaw', label: 'Head yaw' }, { key: 'headPitch', label: 'Head pitch' },
+  { key: 'legLx', label: 'Left leg swing' }, { key: 'legRx', label: 'Right leg swing' },
+];
+const PROCEDURAL_MOTIONS = [
+  { id: 'none', label: 'None (static pose)' }, { id: 'idle', label: 'Idle breathing' },
+  { id: 'wave', label: 'Wave' }, { id: 'walk', label: 'Walk in place' },
+];
 
 const HAIR_STYLES = ['bald', 'buzz', 'short', 'long', 'ponytail', 'bun', 'mohawk'];
 const POSES = ['stand', 'heroic', 'relaxed', 'action', 'seated'];
@@ -21,17 +33,6 @@ const SKIN_TONES = ['#f3d5b8', '#ecc39f', '#ddab7e', '#c98d64', '#a9713f', '#7d4
 const EYE_COLORS = ['#4a3521', '#2e4a3a', '#33506b', '#6b4a2f', '#555b66', '#7a4a8c'];
 
 /** Release Three.js GPU allocations before replacing generated or imported models. */
-function disposeObjectTree(root: any) {
-  root.traverse((node: any) => {
-    node.geometry?.dispose?.();
-    const materials = Array.isArray(node.material) ? node.material : node.material ? [node.material] : [];
-    for (const material of materials) {
-      for (const value of Object.values(material)) if ((value as any)?.isTexture) (value as any).dispose?.();
-      material.dispose?.();
-    }
-  });
-  root.clear();
-}
 
 const LIGHT_SETUPS: Record<string, { bg: string; key: number; fill: number; rim: number }> = {
   studio: { bg: '#232733', key: 1.7, fill: 0.7, rim: 0.9 },
@@ -67,6 +68,24 @@ export default function CharacterStudioPage() {
   const [savedModel, setSavedModel] = useState<DesignEntry['model']>(null);
   const [modelClips, setModelClips] = useState<string[]>([]);
   const [clipIndex, setClipIndex] = useState(0);
+  const clipIndexRef = useRef(0);
+  clipIndexRef.current = clipIndex;
+  const [rigInfo, setRigInfo] = useState('');
+  const [animPlaying, setAnimPlaying] = useState(false);
+  const [animSpeed, setAnimSpeed] = useState(1);
+  const animSpeedRef = useRef(1);
+  animSpeedRef.current = animSpeed;
+  const [animLoop, setAnimLoop] = useState(true);
+  const animLoopRef = useRef(true);
+  animLoopRef.current = animLoop;
+  const [clipTime, setClipTime] = useState(0);
+  const [clipDuration, setClipDuration] = useState(0);
+  const [proceduralAnim, setProceduralAnim] = useState('none');
+  const proceduralAnimRef = useRef('none');
+  proceduralAnimRef.current = proceduralAnim;
+  const baseJointRotRef = useRef<Map<string, { x: number; y: number; z: number }>>(new Map());
+  const [presets, setPresets] = useState<CharacterPreset[]>([]);
+  const [presetName, setPresetName] = useState('');
   const [sceneReady, setSceneReady] = useState(false);
   const savedLoadKeyRef = useRef('');
 
@@ -85,6 +104,13 @@ export default function CharacterStudioPage() {
     const figure = buildFigure(refs.THREE, paramsRef.current);
     refs.figureGroup.add(figure);
     figureRef.current = figure;
+    const joints = figure.userData?.joints || {};
+    const base = new Map<string, { x: number; y: number; z: number }>();
+    for (const [name, joint] of Object.entries<any>(joints)) {
+      base.set(name, { x: joint.rotation.x, y: joint.rotation.y, z: joint.rotation.z });
+    }
+    baseJointRotRef.current = base;
+    setRigInfo(`Procedural rig · ${Object.keys(joints).length} joints (shoulders, elbows, hips, head)`);
     refs.renderOnce?.();
   }, []);
 
@@ -99,13 +125,7 @@ export default function CharacterStudioPage() {
       if (disposed || !mountRef.current) return;
       const mount = mountRef.current;
       const budget = profileBudget();
-      const renderer = new THREE.WebGLRenderer({ antialias: budget.pixelRatioCap > 1 });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, budget.pixelRatioCap));
-      renderer.outputColorSpace = THREE.SRGBColorSpace;
-      renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.05;
-      renderer.shadowMap.enabled = budget.shadows;
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      const renderer = createStudioRenderer(THREE);
       renderer.domElement.setAttribute('aria-label', 'Interactive 3D character preview. Drag to orbit and scroll to zoom.');
       renderer.domElement.style.touchAction = 'pan-y';
       renderer.setSize(mount.clientWidth, mount.clientHeight);
@@ -143,11 +163,49 @@ export default function CharacterStudioPage() {
       let viewportVisible = true;
       const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       const renderOnce = () => { controls.update(); renderer.render(scene, camera); };
+      let elapsed = 0;
       const loop = () => {
         if (!viewportVisible) { raf = 0; return; }
         raf = requestAnimationFrame(loop);
         const delta = Math.min(clock.getDelta(), 0.05);
+        elapsed += delta;
         modelMixerRef.current?.update(delta);
+        const activeAction = modelActionsRef.current[clipIndexRef.current];
+        if (activeAction?.isRunning && activeAction.isRunning()) {
+          const t = Math.round((activeAction.time || 0) * 10) / 10;
+          setClipTime(prev => (Math.abs(prev - t) > 0.09 ? t : prev));
+        }
+        // Procedural motion drives the named joint pivots around their saved base pose.
+        const motion = proceduralAnimRef.current;
+        const joints = (!modelImportedRef.current && figureRef.current?.userData?.joints) || null;
+        if (!reducedMotion && joints && motion !== 'none') {
+          const base = baseJointRotRef.current;
+          for (const [name, joint] of Object.entries<any>(joints)) {
+            const b = base.get(name);
+            if (b) { joint.rotation.x = b.x; joint.rotation.y = b.y; joint.rotation.z = b.z; }
+          }
+          const t = elapsed;
+          if (motion === 'idle') {
+            if (joints.shoulderL) joints.shoulderL.rotation.z += Math.sin(t * 1.4) * 0.04;
+            if (joints.shoulderR) joints.shoulderR.rotation.z -= Math.sin(t * 1.4) * 0.04;
+            if (joints.head) joints.head.rotation.y += Math.sin(t * 0.6) * 0.09;
+          } else if (motion === 'wave') {
+            if (joints.shoulderR) joints.shoulderR.rotation.z += 2.05 + Math.sin(t * 5) * 0.16;
+            if (joints.elbowR) joints.elbowR.rotation.x = -0.25 + Math.sin(t * 5) * 0.4;
+          } else if (motion === 'walk') {
+            const swing = Math.sin(t * 5.2);
+            if (joints.legL) joints.legL.rotation.x += swing * 0.55;
+            if (joints.legR) joints.legR.rotation.x -= swing * 0.55;
+            if (joints.shoulderL) joints.shoulderL.rotation.x -= swing * 0.4;
+            if (joints.shoulderR) joints.shoulderR.rotation.x += swing * 0.4;
+          }
+        } else if (!reducedMotion && joints) {
+          const base = baseJointRotRef.current;
+          for (const [name, joint] of Object.entries<any>(joints)) {
+            const b = base.get(name);
+            if (b) { joint.rotation.x = b.x; joint.rotation.y = b.y; joint.rotation.z = b.z; }
+          }
+        }
         if (!reducedMotion && turntableRef.current && figureRef.current) figureRef.current.rotation.y += delta * 0.48;
         controls.update();
         renderer.render(scene, camera);
@@ -247,23 +305,89 @@ export default function CharacterStudioPage() {
     figureRef.current = model;
     modelImportedRef.current = true;
     const clips = (gltf.animations || []) as any[];
+    let bones = 0; let skinned = 0; let meshes = 0;
+    model.traverse((node: any) => {
+      if (node.isBone) bones++;
+      if (node.isSkinnedMesh) skinned++;
+      if (node.isMesh) meshes++;
+    });
+    setRigInfo(`Imported rig · ${bones} bones · ${skinned} skinned meshes · ${meshes} meshes · ${clips.length} clips${bones === 0 ? ' · warning: no skeleton found' : ''}`);
     modelActionsRef.current = [];
     setModelClips(clips.map(c => c.name || ''));
     setClipIndex(0);
+    setClipTime(0);
+    setClipDuration(clips[0]?.duration || 0);
+    const THREE_NS = refs.THREE;
     if (clips.length) {
-      const mixer = new refs.THREE.AnimationMixer(model);
+      const mixer = new THREE_NS.AnimationMixer(model);
       modelMixerRef.current = mixer;
-      modelActionsRef.current = clips.map(clip => mixer.clipAction(clip));
+      modelActionsRef.current = clips.map((clip: any) => {
+        const action = mixer.clipAction(clip);
+        action.setLoop(animLoopRef.current ? THREE_NS.LoopRepeat : THREE_NS.LoopOnce, animLoopRef.current ? Infinity : 1);
+        action.timeScale = animSpeedRef.current;
+        return action;
+      });
       modelActionsRef.current[0].play();
+      setAnimPlaying(true);
     } else {
       modelMixerRef.current = null;
+      setAnimPlaying(false);
     }
     return true;
   };
 
   const playClip = (index: number) => {
+    const previous = modelActionsRef.current[clipIndexRef.current];
     setClipIndex(index);
-    modelActionsRef.current.forEach((action: any, i: number) => { if (i === index) action.play(); else action.stop(); });
+    const THREE_NS = sceneRef.current?.THREE;
+    modelActionsRef.current.forEach((action: any, i: number) => {
+      if (i === index) {
+        action.reset();
+        if (THREE_NS) action.setLoop(animLoopRef.current ? THREE_NS.LoopRepeat : THREE_NS.LoopOnce, animLoopRef.current ? Infinity : 1);
+        action.timeScale = animSpeedRef.current;
+        action.play();
+        if (previous && previous !== action && previous.isRunning?.()) action.crossFadeFrom(previous, 0.35, false);
+        setClipDuration(action.getClip?.().duration || 0);
+        setClipTime(0);
+        setAnimPlaying(true);
+      } else if (action !== previous) action.stop();
+    });
+  };
+
+  const toggleAnimPause = () => {
+    const action = modelActionsRef.current[clipIndexRef.current];
+    if (!action) return;
+    action.paused = !action.paused;
+    setAnimPlaying(!action.paused);
+  };
+
+  const stopAnim = () => {
+    const action = modelActionsRef.current[clipIndexRef.current];
+    if (!action) return;
+    action.stop();
+    setAnimPlaying(false);
+    setClipTime(0);
+  };
+
+  const setSpeed = (value: number) => {
+    setAnimSpeed(value);
+    modelActionsRef.current.forEach((action: any) => { action.timeScale = value; });
+  };
+
+  const setLooping = (value: boolean) => {
+    setAnimLoop(value);
+    const THREE_NS = sceneRef.current?.THREE;
+    if (THREE_NS) modelActionsRef.current.forEach((action: any) => action.setLoop(value ? THREE_NS.LoopRepeat : THREE_NS.LoopOnce, value ? Infinity : 1));
+  };
+
+  const scrubAnim = (value: number) => {
+    const action = modelActionsRef.current[clipIndexRef.current];
+    setClipTime(value);
+    if (!action) return;
+    action.time = value;
+    action.paused = true;
+    setAnimPlaying(false);
+    modelMixerRef.current?.update(0);
   };
 
   const modelEndpoint = (id: string) => `/novels/${story.id}/characters/${id}/design/model?branchId=${story.branchId}`;
@@ -360,6 +484,9 @@ export default function CharacterStudioPage() {
       modelMixerRef.current = null;
       modelActionsRef.current = [];
       setModelClips([]);
+      setAnimPlaying(false);
+      setClipTime(0);
+      setClipDuration(0);
       savedLoadKeyRef.current = '';
       rebuildFigure();
     } catch { setDesign(null); }
@@ -418,6 +545,38 @@ export default function CharacterStudioPage() {
     const result: any = await api(`/novels/${story.id}/characters/${character.id}/design/outfits/${outfit.id}`, { method: 'DELETE', body: JSON.stringify({ branchId: story.branchId }) });
     setDesign(result.design);
     toast('Outfit deleted.');
+  });
+
+  const loadPresets = useCallback(async () => {
+    try {
+      const result: any = await api(`/novels/${story.id}/character-presets?branchId=${story.branchId}`);
+      setPresets(result.presets || []);
+    } catch { setPresets([]); }
+  }, [story.id, story.branchId]);
+
+  useEffect(() => { void loadPresets(); }, [loadPresets]);
+
+  const savePreset = () => act(async () => {
+    if (!presetName.trim()) return;
+    const result: any = await api(`/novels/${story.id}/character-presets`, {
+      method: 'POST',
+      body: JSON.stringify({ branchId: story.branchId, name: presetName.trim(), params: { ...paramsRef.current } }),
+    });
+    setPresets(result.presets || []);
+    setPresetName('');
+    toast(`Preset “${result.preset?.name || presetName.trim()}” saved for every character.`);
+  });
+
+  const applyPreset = (preset: CharacterPreset) => {
+    setParams({ ...FALLBACK_DESIGN, ...preset.params });
+    toast(`Preset “${preset.name}” loaded — press Save design to apply it to ${character.name}.`);
+  };
+
+  const deletePreset = (preset: CharacterPreset) => act(async () => {
+    if (!confirm(`Delete preset “${preset.name}”?`)) return;
+    const result: any = await api(`/novels/${story.id}/character-presets/${preset.id}`, { method: 'DELETE', body: JSON.stringify({ branchId: story.branchId }) });
+    setPresets(result.presets || []);
+    toast('Preset deleted.');
   });
 
   if (!character) {
@@ -481,6 +640,25 @@ export default function CharacterStudioPage() {
             ))}
             {(design?.outfits || []).length === 0 && <p className="muted small">No saved outfits yet. Set the outfit fields, name it, and save.</p>}
           </div>
+
+          <h3 className="studio3d-subtitle"><Shirt size={16} /> Character presets</h3>
+          <p className="muted small">Full-design presets shared by every character in this story — apply one, tweak it, then Save design.</p>
+          <div className="inline-form">
+            <Field label="Preset name"><input value={presetName} onChange={e => setPresetName(e.target.value)} placeholder="Weathered scout" /></Field>
+            <Button icon={Plus} onClick={savePreset} disabled={!presetName.trim() || Boolean(busy)}>Save current as preset</Button>
+          </div>
+          <div className="stack-list">
+            {presets.map(preset => (
+              <div key={preset.id} className="list-row">
+                <span><strong>{preset.name}</strong><span className="muted small"> · {Number(preset.params.height || 0).toFixed(2)} m, {preset.params.hairStyle || ''}</span></span>
+                <span className="button-row tight">
+                  <Button icon={Check} onClick={() => applyPreset(preset)}>Apply</Button>
+                  <Button icon={Trash2} variant="danger" onClick={() => void deletePreset(preset)}>Delete</Button>
+                </span>
+              </div>
+            ))}
+            {presets.length === 0 && <p className="muted small">No shared presets yet.</p>}
+          </div>
         </section>
 
         <aside className="studio3d-side">
@@ -488,6 +666,9 @@ export default function CharacterStudioPage() {
             <h3>Body &amp; face</h3>
             <Field label={`Height · ${Number(params.height).toFixed(2)} m`}><input type="range" min={1.1} max={2.4} step={0.01} value={params.height} onChange={e => set({ height: Number(e.target.value) })} /></Field>
             <Field label={`Build · ${params.build} of 5`}><input type="range" min={1} max={5} step={1} value={params.build} onChange={e => set({ build: Number(e.target.value) })} /></Field>
+            <Field label={`Head size · ${Number(params.headScale || 1).toFixed(2)}×`}><input type="range" min={0.8} max={1.3} step={0.01} value={params.headScale || 1} onChange={e => set({ headScale: Number(e.target.value) })} /></Field>
+            <Field label={`Breadth · ${Number(params.breadth || 1).toFixed(2)}×`}><input type="range" min={0.8} max={1.3} step={0.01} value={params.breadth || 1} onChange={e => set({ breadth: Number(e.target.value) })} /></Field>
+            <Field label="Material finish"><select value={params.materialFinish || 'matte'} onChange={e => set({ materialFinish: e.target.value })}><option value="matte">Matte</option><option value="satin">Satin</option><option value="glossy">Glossy</option><option value="metallic">Metallic</option></select></Field>
             <Field label="Skin tone"><span className="swatch-row">{SKIN_TONES.map(tone => <button key={tone} type="button" className={`swatch ${params.skinTone === tone ? 'swatch-active' : ''}`} style={{ background: tone }} aria-label={`Skin tone ${tone}`} aria-pressed={params.skinTone === tone} onClick={() => set({ skinTone: tone })} />)}<input type="color" value={params.skinTone} onChange={e => set({ skinTone: e.target.value })} aria-label="Custom skin tone" /></span></Field>
             <Field label="Eye colour"><span className="swatch-row">{EYE_COLORS.map(c => <button key={c} type="button" className={`swatch ${params.eyeColor === c ? 'swatch-active' : ''}`} style={{ background: c }} aria-label={`Eye colour ${c}`} aria-pressed={params.eyeColor === c} onClick={() => set({ eyeColor: c })} />)}<input type="color" value={params.eyeColor} onChange={e => set({ eyeColor: e.target.value })} aria-label="Custom eye colour" /></span></Field>
             <Field label="Hair style"><select value={params.hairStyle} onChange={e => set({ hairStyle: e.target.value })}>{HAIR_STYLES.map(s => <option key={s} value={s}>{s}</option>)}</select></Field>
@@ -504,6 +685,13 @@ export default function CharacterStudioPage() {
               <Field label="Accent colour"><input type="color" value={params.accentColor} onChange={e => set({ accentColor: e.target.value })} /></Field>
             </div>
             <Field label="Pose"><select value={params.pose} onChange={e => set({ pose: e.target.value })}>{POSES.map(s => <option key={s} value={s}>{s}</option>)}</select></Field>
+            <p className="muted small">Joint editor (procedural figure) — overrides the pose preset per joint, in degrees. Saved with the design.</p>
+            {JOINT_SLIDERS.map(joint => (
+              <Field key={joint.key} label={`${joint.label} · ${Math.round(Number(params.poseJoints?.[joint.key] || 0))}°`}>
+                <input type="range" min={-180} max={180} step={1} value={params.poseJoints?.[joint.key] || 0} aria-label={joint.label}
+                  onChange={e => set({ poseJoints: { ...(params.poseJoints || {}), [joint.key]: Number(e.target.value) } })} />
+              </Field>
+            ))}
             <Field label="Accessories">
               <span className="check-grid">{ACCESSORIES.map(a => (
                 <label key={a} className="check-row"><input type="checkbox" checked={params.accessories.includes(a)} onChange={e => set({ accessories: e.target.checked ? [...params.accessories, a] : params.accessories.filter(x => x !== a) })} />{a}</label>
@@ -514,6 +702,34 @@ export default function CharacterStudioPage() {
             <Button icon={Save} variant="primary" onClick={() => void saveDesign()} disabled={Boolean(busy)}>Save design</Button>
             <p className="muted small">Saving snapshots the previous design into version history (last 20 kept).</p>
             <Badge tone="neutral">Designs feed the Cinematic Scene Composer automatically.</Badge>
+          </section>
+
+          <section className="card">
+            <h3>Rig &amp; animation</h3>
+            <p className="muted small" role="status">{rigInfo || 'Rig report appears after the preview loads.'}</p>
+            {importedModel ? <>
+              <div className="button-row">
+                <Button onClick={toggleAnimPause} disabled={!modelActionsRef.current.length}>{animPlaying ? 'Pause animation' : 'Play animation'}</Button>
+                <Button onClick={stopAnim} disabled={!modelActionsRef.current.length}>Stop animation</Button>
+              </div>
+              <Field label={`Playback speed · ${animSpeed}×`}><input type="range" min={0.25} max={2} step={0.25} value={animSpeed} aria-label="Animation speed" onChange={e => setSpeed(Number(e.target.value))} /></Field>
+              <label className="check-row"><input type="checkbox" checked={animLoop} onChange={e => setLooping(e.target.checked)} /> Loop clip</label>
+              {clipDuration > 0 && <Field label={`Timeline · ${clipTime.toFixed(1)}s / ${clipDuration.toFixed(1)}s`}>
+                <input type="range" min={0} max={clipDuration} step={0.1} value={Math.min(clipTime, clipDuration)} aria-label="Animation timeline scrubber" onChange={e => scrubAnim(Number(e.target.value))} />
+              </Field>}
+              <p className="muted small">Switching clips crossfades between actions. Scrubbing pauses playback.</p>
+            </> : <>
+              <Field label="Procedural motion"><select value={proceduralAnim} onChange={e => setProceduralAnim(e.target.value)} aria-label="Procedural motion">{PROCEDURAL_MOTIONS.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}</select></Field>
+              <label className="check-row">
+                <input type="checkbox" checked={Boolean(params.ikTarget)} onChange={e => set({ ikTarget: e.target.checked ? (params.ikTarget || { x: 0.35, y: -0.35 }) : null })} />
+                Right-arm IK target
+              </label>
+              {params.ikTarget && <>
+                <Field label={`Hand target X · ${(params.ikTarget.x).toFixed(2)} m`}><input type="range" min={-0.8} max={0.8} step={0.05} value={params.ikTarget.x} aria-label="IK hand target X" onChange={e => set({ ikTarget: { x: Number(e.target.value), y: params.ikTarget!.y } })} /></Field>
+                <Field label={`Hand target Y · ${(params.ikTarget.y).toFixed(2)} m`}><input type="range" min={-1} max={0.2} step={0.05} value={params.ikTarget.y} aria-label="IK hand target Y" onChange={e => set({ ikTarget: { x: params.ikTarget!.x, y: Number(e.target.value) } })} /></Field>
+              </>}
+              <p className="muted small">Two-bone IK runs on the procedural figure's right arm (shoulder + elbow targets in the frontal plane). Imported skeletons use FK clip playback above.</p>
+            </>}
           </section>
         </aside>
       </div>

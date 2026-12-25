@@ -11,7 +11,7 @@ const uid = prefix => `${prefix}-${crypto.randomUUID()}`;
 const nowIso = () => new Date().toISOString();
 const branchOf = (store, req) => { const novel = store.novel(req.params.id); return { novel, branch: store.branch(novel, req.query.branchId || req.body?.branchId) }; };
 const touch = (store, novel) => { novel.updated = nowIso(); store.save(); };
-const ensure = novel => { novel.worlds3d ||= []; novel.scenes3d ||= []; novel.characterDesigns ||= []; return novel; };
+const ensure = novel => { novel.worlds3d ||= []; novel.scenes3d ||= []; novel.characterDesigns ||= []; novel.characterPresets ||= []; novel.assets3d ||= []; return novel; };
 const findWorld = (novel, id) => { ensure(novel); const world = novel.worlds3d.find(w => w.id === id); if (!world) throw fail(404, 'World not found.'); world.objects ||= []; world.states ||= []; world.settings ||= {}; return world; };
 const findObject = (world, id) => { const object = world.objects.find(o => o.id === id); if (!object) throw fail(404, 'World object not found.'); return object; };
 const findScene = (novel, id) => { ensure(novel); const scene = novel.scenes3d.find(s => s.id === id); if (!scene) throw fail(404, 'Scene not found.'); return scene; };
@@ -41,11 +41,44 @@ function detectModelFormat(buffer) {
 }
 
 export const WORLD_KINDS = ['location', 'building', 'mountain', 'forest', 'river', 'ocean', 'landmark', 'custom'];
+export const WORLD_SETTING_KEYS = ['sky', 'fog', 'grid', 'mountainCount', 'forestCount', 'waterLevel', 'terrain', 'terrainPaint', 'timeOfDay', 'dayCycle', 'weather', 'wind', 'clouds'];
+export const CAMERA_MODES = ['orbit', 'first-person', 'third-person', 'cinematic', 'orthographic'];
+export const MATERIAL_FINISHES = ['matte', 'satin', 'glossy', 'metallic'];
+export const ASSET_CATEGORIES = ['character', 'world', 'prop', 'effect', 'material'];
+const clampNum = (value, fallback, min, max) => Math.min(max, Math.max(min, Number.isFinite(Number(value)) ? Number(value) : fallback));
+const JOINT_KEYS = ['armLz', 'armLx', 'armRz', 'armRx', 'elbowL', 'elbowR', 'headYaw', 'headPitch', 'legLx', 'legRx'];
+function cleanPoseJoints(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const out = {};
+  for (const key of JOINT_KEYS) if (Number.isFinite(Number(value[key]))) out[key] = clampNum(value[key], 0, -180, 180);
+  return out;
+}
+function cleanIkTarget(value) {
+  if (value === null || !value || typeof value !== 'object' || Array.isArray(value)) return null;
+  return { x: clampNum(value.x, 0, -0.8, 0.8), y: clampNum(value.y, -0.3, -1, 0.2) };
+}
+function cleanDesignParams(input) {
+  const src = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
+  const out = {};
+  const str = (key, max = 40) => { if (typeof src[key] === 'string') out[key] = src[key].slice(0, max); };
+  if (Number.isFinite(Number(src.height))) out.height = clampNum(src.height, 1.75, 1.1, 2.4);
+  if (Number.isFinite(Number(src.build))) out.build = Math.round(clampNum(src.build, 3, 1, 5));
+  if (Number.isFinite(Number(src.headScale))) out.headScale = clampNum(src.headScale, 1, 0.8, 1.3);
+  if (Number.isFinite(Number(src.breadth))) out.breadth = clampNum(src.breadth, 1, 0.8, 1.3);
+  for (const key of ['skinTone', 'eyeColor', 'hairColor', 'outfitColor', 'accentColor']) str(key, 30);
+  for (const key of ['hairStyle', 'outfitTop', 'outfitBottom', 'pose', 'expression', 'lighting']) str(key, 40);
+  if (MATERIAL_FINISHES.includes(src.materialFinish)) out.materialFinish = src.materialFinish;
+  if (Array.isArray(src.accessories)) out.accessories = src.accessories.filter(v => typeof v === 'string').map(v => v.slice(0, 30)).slice(0, 10);
+  if (src.poseJoints !== undefined) out.poseJoints = cleanPoseJoints(src.poseJoints);
+  if (src.ikTarget !== undefined) out.ikTarget = cleanIkTarget(src.ikTarget);
+  return out;
+}
 export const CAMERA_PRESETS = ['wide', 'medium', 'close-up', 'extreme-close-up', 'over-the-shoulder', 'high-angle', 'low-angle', 'custom'];
 export const DESIGN_DEFAULTS = {
   height: 1.75, build: 3, skinTone: '#c98d64', eyeColor: '#4a3521', hairStyle: 'short', hairColor: '#3a2a1c',
   outfitTop: 'tunic', outfitBottom: 'trousers', outfitColor: '#3f6d8e', accentColor: '#c9a45c',
   pose: 'stand', expression: 'neutral', accessories: [], lighting: 'studio',
+  headScale: 1, breadth: 1, materialFinish: 'matte', poseJoints: {}, ikTarget: null,
 };
 
 export function defaultDesignFor(entity) {
@@ -126,7 +159,7 @@ function cleanSceneObjects(list) {
   if (!Array.isArray(list) || list.length > 30) throw fail(400, 'A scene can hold at most 30 background objects.');
   return list.map((entry, i) => {
     if (!entry || typeof entry !== 'object' || typeof entry.label !== 'string' || !entry.label.trim()) throw fail(400, `Scene object ${i + 1} needs a label.`);
-    return { kind: String(entry.kind || 'custom').slice(0, 30), label: entry.label.trim().slice(0, 80), x: num(entry.x, 0), z: num(entry.z, 0), rotY: num(entry.rotY, 0), scale: num(entry.scale, 1), hidden: entry.hidden === true };
+    return { kind: String(entry.kind || 'custom').slice(0, 30), label: entry.label.trim().slice(0, 80), x: num(entry.x, 0), z: num(entry.z, 0), rotY: num(entry.rotY, 0), scale: num(entry.scale, 1), hidden: entry.hidden === true, material: MATERIAL_FINISHES.includes(entry.material) ? entry.material : 'matte' };
   });
 }
 function cleanSceneDialogue(list, data) {
@@ -145,6 +178,34 @@ function cleanCamera(input) {
     preset: CAMERA_PRESETS.includes(input.preset) ? input.preset : 'medium',
     azimuth: num(input.azimuth, 0), elevation: num(input.elevation, 10),
     distance: Math.min(60, Math.max(1, num(input.distance, 7))), focusIndex: Math.max(0, Math.floor(num(input.focusIndex, 0))),
+    mode: CAMERA_MODES.includes(input.mode) ? input.mode : 'orbit',
+    fov: Math.min(100, Math.max(20, num(input.fov, 50))),
+  };
+}
+const SHOT_TRANSITIONS = ['cut', 'fade', 'dissolve', 'wipe'];
+function cleanShots(list) {
+  if (list === undefined) return undefined;
+  if (!Array.isArray(list) || list.length > 12) throw fail(400, 'A scene can hold at most 12 camera shots.');
+  return list.map((entry, i) => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw fail(400, `Shot ${i + 1} is invalid.`);
+    return {
+      id: typeof entry.id === 'string' && entry.id ? entry.id.slice(0, 60) : uid('shot'),
+      name: typeof entry.name === 'string' && entry.name.trim() ? entry.name.trim().slice(0, 40) : `Shot ${i + 1}`,
+      duration: Math.min(30, Math.max(0.5, num(entry.duration, 4))),
+      transition: SHOT_TRANSITIONS.includes(entry.transition) ? entry.transition : 'cut',
+      camera: cleanCamera(entry.camera) || cleanCamera({ preset: 'medium', azimuth: 0, elevation: 10, distance: 7, focusIndex: 0 }),
+    };
+  });
+}
+function cleanLightingRig(input) {
+  if (input === undefined) return undefined;
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw fail(400, 'Lighting rig settings are invalid.');
+  const grades = ['none', 'warm', 'noir', 'daylight', 'moonlit', 'dusk'];
+  return {
+    key: clampNum(input.key, 1.9, 0, 4), fill: clampNum(input.fill, 0.5, 0, 3),
+    rim: clampNum(input.rim, 1.1, 0, 4), spot: clampNum(input.spot, 0, 0, 5),
+    exposure: clampNum(input.exposure, 1.05, 0.4, 2),
+    grade: grades.includes(input.grade) ? input.grade : 'none',
   };
 }
 
@@ -162,7 +223,7 @@ export function attachStudio3d(app, store, storage = createStorage()) {
     const at = nowIso();
     const world = {
       id: uid('world'), name: req.body.name, description: req.body.description || '',
-      settings: { sky: 'dusk', fog: true, grid: true, mountainCount: 6, forestCount: 10, waterLevel: 30 },
+      settings: { sky: 'dusk', fog: true, grid: true, mountainCount: 6, forestCount: 10, waterLevel: 30, weather: 'none', wind: 0.5, clouds: false },
       objects: [], states: [], createdAt: at, updatedAt: at,
     };
     novel.worlds3d.push(world);
@@ -182,7 +243,7 @@ export function attachStudio3d(app, store, storage = createStorage()) {
     if (req.body.name !== undefined) world.name = req.body.name;
     if (req.body.description !== undefined) world.description = req.body.description;
     world.settings ||= {};
-    for (const key of ['sky', 'fog', 'grid', 'mountainCount', 'forestCount', 'waterLevel']) if (req.body[key] !== undefined) world.settings[key] = req.body[key];
+    for (const key of WORLD_SETTING_KEYS) if (req.body[key] !== undefined) world.settings[key] = req.body[key];
     world.updatedAt = nowIso();
     touch(store, novel);
     res.json({ world });
@@ -199,7 +260,7 @@ export function attachStudio3d(app, store, storage = createStorage()) {
     kind: req.body.kind || 'location', name: req.body.name, description: req.body.description || '',
     entityId: req.body.entityId || null, chapterId: req.body.chapterId || null,
     x: num(req.body.x, 0), z: num(req.body.z, 0), rotY: num(req.body.rotY, 0), scale: num(req.body.scale, 1),
-    color: req.body.color || null, connections: [],
+    color: req.body.color || null, material: MATERIAL_FINISHES.includes(req.body.material) ? req.body.material : 'matte', connections: [],
   });
   const assertObjectLinks = (branch, object) => {
     if (object.entityId && !(branch.data.entities || []).some(e => e.id === object.entityId)) throw fail(400, 'Linked entity not found in this branch.');
@@ -223,7 +284,7 @@ export function attachStudio3d(app, store, storage = createStorage()) {
     const world = findWorld(novel, req.params.worldId);
     const object = findObject(world, req.params.objectId);
     const candidate = { ...object };
-    for (const key of ['kind', 'name', 'description', 'entityId', 'chapterId', 'color']) if (req.body[key] !== undefined) candidate[key] = req.body[key];
+    for (const key of ['kind', 'name', 'description', 'entityId', 'chapterId', 'color', 'material']) if (req.body[key] !== undefined) candidate[key] = req.body[key];
     for (const key of ['x', 'z', 'rotY', 'scale']) if (req.body[key] !== undefined) candidate[key] = num(req.body[key], candidate[key]);
     assertObjectLinks(branch, candidate);
     Object.assign(object, candidate);
@@ -270,7 +331,7 @@ export function attachStudio3d(app, store, storage = createStorage()) {
         id: raw.id || uid('wobj'), kind: raw.kind, name: raw.name, description: raw.description || '',
         entityId: raw.entityId || null, chapterId: raw.chapterId || null,
         x: num(raw.x, 0), z: num(raw.z, 0), rotY: num(raw.rotY, 0), scale: num(raw.scale, 1),
-        color: raw.color || null, connections: [],
+        color: raw.color || null, material: MATERIAL_FINISHES.includes(raw.material) ? raw.material : 'matte', connections: [],
       };
       if (seen.has(object.id)) throw fail(400, 'Duplicate world object IDs are not allowed.');
       seen.add(object.id);
@@ -286,7 +347,7 @@ export function attachStudio3d(app, store, storage = createStorage()) {
     }
     world.objects = objects;
     world.settings ||= {};
-    for (const key of ['sky', 'fog', 'grid', 'mountainCount', 'forestCount', 'waterLevel']) if (req.body[key] !== undefined) world.settings[key] = req.body[key];
+    for (const key of WORLD_SETTING_KEYS) if (req.body[key] !== undefined) world.settings[key] = req.body[key];
     world.updatedAt = nowIso();
     touch(store, novel);
     res.json({ world });
@@ -327,7 +388,7 @@ export function attachStudio3d(app, store, storage = createStorage()) {
     });
   }));
 
-  const DESIGN_KEYS = ['height', 'build', 'skinTone', 'eyeColor', 'hairStyle', 'hairColor', 'outfitTop', 'outfitBottom', 'outfitColor', 'accentColor', 'pose', 'expression', 'accessories', 'lighting'];
+  const DESIGN_KEYS = ['height', 'build', 'skinTone', 'eyeColor', 'hairStyle', 'hairColor', 'outfitTop', 'outfitBottom', 'outfitColor', 'accentColor', 'pose', 'expression', 'accessories', 'lighting', 'headScale', 'breadth', 'materialFinish', 'poseJoints', 'ikTarget'];
   app.put('/api/novels/:id/characters/:characterId/design', route((req, res) => {
     const { novel, branch } = branchOf(store, req);
     const character = findCharacter(branch.data, req.params.characterId);
@@ -341,6 +402,8 @@ export function attachStudio3d(app, store, storage = createStorage()) {
     if (!isFirstDesign) entry.versions.push({ ...entry.current, label: req.body.label || undefined, at: nowIso() });
     if (entry.versions.length > 20) entry.versions = entry.versions.slice(-20);
     for (const key of DESIGN_KEYS) if (req.body[key] !== undefined) entry.current[key] = req.body[key];
+    if (req.body.poseJoints !== undefined) entry.current.poseJoints = cleanPoseJoints(req.body.poseJoints);
+    if (req.body.ikTarget !== undefined) entry.current.ikTarget = cleanIkTarget(req.body.ikTarget);
     entry.updatedAt = nowIso();
     touch(store, novel);
     res.json({ design: publicEntry(entry) });
@@ -448,6 +511,128 @@ export function attachStudio3d(app, store, storage = createStorage()) {
     res.json({ design: publicEntry(entry) });
   }));
 
+  // ------------------------------------------------------------ character presets (Advanced 3D Evolution)
+  app.get('/api/novels/:id/character-presets', route((req, res) => {
+    const novel = ensure(store.novel(req.params.id));
+    res.json({ presets: novel.characterPresets });
+  }));
+
+  app.post('/api/novels/:id/character-presets', route((req, res) => {
+    const { novel } = branchOf(store, req); ensure(novel);
+    if (novel.characterPresets.length >= 60) throw fail(400, 'Preset library is full (60 maximum).');
+    const preset = { id: uid('preset'), name: req.body.name, params: cleanDesignParams(req.body.params), createdAt: nowIso() };
+    novel.characterPresets.push(preset);
+    touch(store, novel);
+    res.status(201).json({ preset, presets: novel.characterPresets });
+  }));
+
+  app.delete('/api/novels/:id/character-presets/:presetId', route((req, res) => {
+    const { novel } = branchOf(store, req); ensure(novel);
+    const before = novel.characterPresets.length;
+    novel.characterPresets = novel.characterPresets.filter(p => p.id !== req.params.presetId);
+    if (novel.characterPresets.length === before) throw fail(404, 'Preset not found.');
+    touch(store, novel);
+    res.json({ ok: true, presets: novel.characterPresets });
+  }));
+
+  // ------------------------------------------------------------ reusable 3D asset library (Advanced 3D Evolution)
+  const publicAsset = asset => { if (!asset) return null; const { key, ...rest } = asset; return rest; };
+  const findAsset = (novel, id) => { ensure(novel); const asset = novel.assets3d.find(a => a.id === id); if (!asset) throw fail(404, 'Asset not found.'); return asset; };
+  const cleanMaterial = m => {
+    const src = m && typeof m === 'object' && !Array.isArray(m) ? m : {};
+    const color = typeof src.color === 'string' && /^#[0-9a-f]{6}$/i.test(src.color) ? src.color : '#60dfbd';
+    return { color, roughness: clampNum(src.roughness, 0.7, 0, 1), metalness: clampNum(src.metalness, 0.1, 0, 1) };
+  };
+
+  app.get('/api/novels/:id/assets3d', route((req, res) => {
+    const novel = ensure(store.novel(req.params.id));
+    res.json({ assets: novel.assets3d.map(publicAsset) });
+  }));
+
+  app.post('/api/novels/:id/assets3d', route((req, res) => {
+    const { novel } = branchOf(store, req); ensure(novel);
+    if (req.body.category !== 'material') throw fail(400, 'Model assets are uploaded as files; JSON assets in this library are material presets.');
+    if (novel.assets3d.length >= 200) throw fail(400, 'Asset library is full (200 maximum).');
+    const asset = { id: uid('asset'), name: req.body.name, category: 'material', kind: 'material', format: 'material', size: 0, thumbnail: null, material: cleanMaterial(req.body.material), createdAt: nowIso() };
+    novel.assets3d.push(asset);
+    touch(store, novel);
+    res.status(201).json({ asset: publicAsset(asset), assets: novel.assets3d.map(publicAsset) });
+  }));
+
+  app.post('/api/novels/:id/assets3d/model', express.raw({ type: () => true, limit: '26mb' }), route(async (req, res) => {
+    const { novel } = branchOf(store, req); ensure(novel);
+    const category = String(req.headers['x-asset-category'] || '');
+    if (!ASSET_CATEGORIES.includes(category) || category === 'material') throw fail(400, 'Choose an asset category (character, world, prop or effect) before uploading.');
+    if (novel.assets3d.length >= 200) throw fail(400, 'Asset library is full (200 maximum).');
+    const buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    if (!buffer.length) throw fail(400, 'Send the model file as the request body.');
+    if (buffer.length > MODEL_MAX_BYTES) throw fail(413, 'Models are limited to 25 MB.');
+    const format = detectModelFormat(buffer);
+    let name = '';
+    try { name = path.basename(decodeURIComponent(String(req.headers['x-asset-name'] || ''))).replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 160); } catch { name = ''; }
+    if (!name) name = `asset.${format}`;
+    const key = `novels/${novel.id}/assets/${uid('asset')}.${format}`;
+    await storage.put(key, buffer);
+    const asset = { id: uid('asset'), name, category, kind: 'model', format, size: buffer.length, thumbnail: null, material: null, key, createdAt: nowIso() };
+    novel.assets3d.push(asset);
+    touch(store, novel);
+    res.status(201).json({ asset: publicAsset(asset) });
+  }));
+
+  app.get('/api/novels/:id/assets3d/:assetId/file', route(async (req, res) => {
+    const novel = ensure(store.novel(req.params.id));
+    const asset = findAsset(novel, req.params.assetId);
+    if (asset.kind !== 'model' || !asset.key) throw fail(404, 'This asset has no model file.');
+    let buffer;
+    try { buffer = await storage.get(asset.key); }
+    catch (error) { if (error.status === 404 || error.code === 'ENOENT') throw fail(404, 'The asset file is missing from storage.'); throw error; }
+    res.setHeader('Content-Type', asset.format === 'glb' ? 'model/gltf-binary' : 'model/gltf+json');
+    res.setHeader('Content-Length', buffer.length);
+    res.setHeader('Content-Disposition', `inline; filename="${String(asset.name).replace(/["\r\n]/g, '')}"`);
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    res.send(buffer);
+  }));
+
+  app.post('/api/novels/:id/assets3d/:assetId/thumbnail', route((req, res) => {
+    const { novel } = branchOf(store, req);
+    const asset = findAsset(novel, req.params.assetId);
+    const thumbnail = String(req.body.thumbnail || '');
+    if (!thumbnail.startsWith('data:image/jpeg;base64,')) throw fail(400, 'Thumbnails must be JPEG data URLs.');
+    asset.thumbnail = thumbnail;
+    touch(store, novel);
+    res.json({ asset: publicAsset(asset) });
+  }));
+
+  app.post('/api/novels/:id/assets3d/:assetId/apply-character', route(async (req, res) => {
+    const { novel, branch } = branchOf(store, req); ensure(novel);
+    const character = findCharacter(branch.data, req.body.characterId);
+    const asset = findAsset(novel, req.params.assetId);
+    if (asset.kind !== 'model' || !asset.key) throw fail(400, 'Only model assets can be applied to a character.');
+    let entry = findDesign(novel, character.id);
+    if (!entry) { entry = { entityId: character.id, current: defaultDesignFor(character), versions: [], outfits: [] }; novel.characterDesigns.push(entry); }
+    let buffer;
+    try { buffer = await storage.get(asset.key); }
+    catch (error) { if (error.status === 404 || error.code === 'ENOENT') throw fail(404, 'The asset file is missing from storage.'); throw error; }
+    const previous = entry.model;
+    const key = `novels/${novel.id}/characters/${character.id}/model-${uid('m')}.${asset.format}`;
+    await storage.put(key, buffer);
+    entry.model = { key, name: asset.name, format: asset.format, size: buffer.length, uploadedAt: nowIso() };
+    entry.updatedAt = nowIso();
+    touch(store, novel);
+    if (previous?.key && previous.key !== key) { try { await storage.delete(previous.key); } catch { /* best-effort cleanup */ } }
+    res.json({ design: publicEntry(entry), asset: publicAsset(asset) });
+  }));
+
+  app.delete('/api/novels/:id/assets3d/:assetId', route(async (req, res) => {
+    const { novel } = branchOf(store, req); ensure(novel);
+    const asset = findAsset(novel, req.params.assetId);
+    novel.assets3d = novel.assets3d.filter(a => a.id !== asset.id);
+    touch(store, novel);
+    if (asset.key) { try { await storage.delete(asset.key); } catch { /* record already removed */ } }
+    res.json({ ok: true, assets: novel.assets3d.map(publicAsset) });
+  }));
+
   // ------------------------------------------------------------ relationship network
   app.get('/api/novels/:id/relationship-network', route((req, res) => {
     const { novel, branch } = branchOf(store, req);
@@ -498,6 +683,7 @@ export function attachStudio3d(app, store, storage = createStorage()) {
       characters: cleanSceneCharacters(req.body.characters, branch.data) || [],
       objects: cleanSceneObjects(req.body.objects) || [],
       dialogue: cleanSceneDialogue(req.body.dialogue, branch.data) || [],
+      shots: cleanShots(req.body.shots) || [], lightingRig: cleanLightingRig(req.body.lightingRig) || cleanLightingRig({}),
       createdAt: at, updatedAt: at,
     };
     novel.scenes3d.push(scene);
@@ -517,6 +703,8 @@ export function attachStudio3d(app, store, storage = createStorage()) {
     const characters = cleanSceneCharacters(req.body.characters, branch.data); if (characters) scene.characters = characters;
     const objects = cleanSceneObjects(req.body.objects); if (objects) scene.objects = objects;
     const dialogue = cleanSceneDialogue(req.body.dialogue, branch.data); if (dialogue) scene.dialogue = dialogue;
+    const shots = cleanShots(req.body.shots); if (shots) scene.shots = shots;
+    const rig = cleanLightingRig(req.body.lightingRig); if (rig) scene.lightingRig = rig;
     scene.updatedAt = nowIso();
     touch(store, novel);
     res.json({ scene });
@@ -540,7 +728,7 @@ export function attachStudio3d(app, store, storage = createStorage()) {
     const scene = {
       id: uid('scene'), name: req.body.name || template.name, chapterId: req.body.chapterId || null,
       mangaProjectId: null, panelId: null, templateId: template.id,
-      lighting: template.lighting, camera: { ...template.camera },
+      lighting: template.lighting, camera: { ...template.camera }, shots: [], lightingRig: cleanLightingRig({}),
       characters: characterIds.slice(0, template.slots.length).map((entityId, i) => ({ entityId, ...template.slots[i] })),
       objects: template.objects.map(o => ({ ...o })),
       dialogue: template.dialogue.filter(d => characterIds[d.slot]).map(d => ({ characterId: characterIds[d.slot], text: d.text, seconds: d.seconds })),
