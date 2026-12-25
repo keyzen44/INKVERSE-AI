@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { log } from './log.js';
 
 /*
  * Background jobs: session/token pruning and scheduled-publishing sweeps.
@@ -66,7 +67,7 @@ export function startJobs(store, { intervalMs } = {}) {
   const configured = Number(intervalMs ?? process.env.INKVERSE_JOBS_INTERVAL_MS);
   const every = Number.isInteger(configured) && configured >= 1000 ? configured : 30000;
   const tick = () => {
-    try { runDueJobs(store); } catch (error) { console.warn(`Background job failed: ${error.message}`); }
+    try { runDueJobs(store); } catch (error) { log.warn(`Background job failed: ${error.message}`); }
   };
   const first = setTimeout(tick, 1000);
   first.unref?.();

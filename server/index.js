@@ -18,6 +18,7 @@ import { attachManga } from './manga.js';
 import { attachCharacters } from './characters.js';
 import { attachFiles, storageConfig } from './storage.js';
 import { startJobs, jobsStatus } from './jobs.js';
+import { log, requestLogger } from './log.js';
 import { providerStatus, textProviderConfig, imageProviderConfig, setUsageSink, providerConnectionTest } from './providers.js';
 import { postgresEnabled, createPostgresBackendFromEnv } from './postgres.js';
 
@@ -31,6 +32,7 @@ setUsageSink(({ provider, model, inputTokens, outputTokens, estimatedCostUsd }) 
 server.requestTimeout = 30000;
 server.headersTimeout = 15000;
 app.disable('x-powered-by');
+app.use(requestLogger());
 app.use(securityMiddleware(security, store));
 app.use('/api', (req, _res, next) => { if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method) && req.headers['content-type'] && (req.headers['transfer-encoding'] || Number(req.headers['content-length'] || 0) > 0) && !req.is('application/json')) return next(fail(415, 'Use application/json for request bodies.')); next(); });
 app.use(express.json({ limit: '3mb' }));
@@ -125,11 +127,11 @@ const port = Number(process.env.PORT || 5173);
 if (postgresEnabled()) {
   const backend = await createPostgresBackendFromEnv();
   await store.initPostgres(backend);
-  console.log('Inkverse AI persistence: PostgreSQL (see docs/DEPLOYMENT.md).');
+  log.info('Inkverse AI persistence: PostgreSQL (see docs/DEPLOYMENT.md).');
 }
 const jobTimer = startJobs(store);
 let shuttingDown = false;
 const shutdown = async () => { if (shuttingDown) return; shuttingDown = true; await store.flushPostgres().catch(() => {}); server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 3000).unref?.(); };
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);
-server.listen(port, '0.0.0.0', () => console.log(`Inkverse AI is ready at http://0.0.0.0:${port}`));
+server.listen(port, '0.0.0.0', () => log.info(`Inkverse AI is ready at http://0.0.0.0:${port}`, { port }));
