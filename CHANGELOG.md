@@ -157,3 +157,26 @@ Full reports: `DEBUG_AUDIT.md`, `IMPLEMENTATION_PLAN.md`, `FEATURE_STATUS.md`, `
 - **Scene Composer**: prop animation tracks (keyframe at shot time, interpolated during play/scrub), particles (rain/snow/sparks/dust), world-to-scene import (terrain/objects/sky), saved character models rendered in scenes with first-clip playback, prop locking, PNG screenshot + WebM video recording, session audio, scene JSON export/import.
 - **Platform**: asset search + tags + prefab surfacing; PerfHud diagnostics (FPS/ms/draw calls/tris from `renderer.info`) and an Ultra quality profile; AI world/character/scene assistants that map descriptions to supported parameters with preview→apply (never overwriting work silently); 3D shortcuts in the help modal.
 - **Honest status**: FBX, weight painting, morph targets, retargeting, physics engine, visual node editor, and DOF/bloom remain unimplemented (see `REMAINING_ISSUES.md`) — nothing was simulated or faked. Verification: `npm test` 114/114, `test:ui` green (88/88 interactions + axe), typecheck/build clean.
+
+## 2026-12-25 (later) — Human-perspective UX pass
+
+- **Landing Worlds showcase is now real 3D:** the CSS-tilt-on-a-photograph
+  slider was replaced with an interactive seeded-terrain island
+  (`src/IslandScene.tsx` — drag-orbit, wheel zoom, location camera moves,
+  animated water, instanced pines, castle). Painted artwork remains the
+  reduced-motion/no-WebGL poster. Hero WebGL now renders visible golden dust
+  over the painting instead of a hidden box-book.
+- **Sidebar regrouped by job:** STORY / PEOPLE & WORLD / 3D STUDIOS / PERSONAL
+  (was WORKSPACE 9 / CREATE 13 / PERSONAL 4); duplicate icons resolved
+  (KeyRound, ShieldCheck, Waypoints, Boxes). All 26 routes preserved.
+- **Studio usability:** world-builder toolbar group labels (Camera · View &
+  history · Gizmo); scene-composer broken giant checkboxes fixed (`.field
+  input` width leak), readable empty-scene placeholder + viewport hint,
+  capitalised camera-preset chips; character creator tighter default framing;
+  mobile studios get scrollable tool strips and a capped viewport height.
+- **Design tokens:** `--radius-sm/md/lg` and `--shadow-card` documented in
+  `:root` (see `DESIGN_IMPROVEMENTS.md`). Distinct second manga panel artwork.
+- Evidence: `HUMAN_UX_AUDIT.md`, `VISUAL_ISSUES.md`, `FIX_REPORT.md`,
+  `RESPONSIVE_TEST_REPORT.md`, before/after screenshots in `docs/ux-before|after/`.
+  Verification: tsc 0, build 0, `npm test` 114/114, `test:ui` 88/88,
+  `test:design` axe clean.
