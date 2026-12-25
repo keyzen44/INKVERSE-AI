@@ -141,7 +141,6 @@ export default function CharacterStudioPage() {
       let raf = 0;
       const clock = new THREE.Clock();
       let viewportVisible = true;
-      const unwatchVisibility = watchVisibility(mount, v => { viewportVisible = v; });
       const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       const renderOnce = () => { controls.update(); renderer.render(scene, camera); };
       const loop = () => {
@@ -159,7 +158,7 @@ export default function CharacterStudioPage() {
         controls.addEventListener('change', renderOnce);
       } else loop();
       const unwatchReducedMotion = () => controls.removeEventListener('change', renderOnce);
-      const unwatchVisibilityLoop = watchVisibility(mount, visible => {
+      const unwatchVisibility = watchVisibility(mount, visible => {
         viewportVisible = visible;
         if (visible && !reducedMotion && !raf) { clock.start(); loop(); }
         else if (reducedMotion && visible) renderOnce();
@@ -175,7 +174,6 @@ export default function CharacterStudioPage() {
       observer.observe(mount);
       cleanup = () => {
         unwatchVisibility();
-        unwatchVisibilityLoop();
         unwatchReducedMotion();
         unwatchContext();
         cancelAnimationFrame(raf);
