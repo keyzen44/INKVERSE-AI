@@ -998,3 +998,16 @@ div.list-row { cursor: default; }
 .companion-question { margin-top: 10px; }
 .companion-answer { margin: 4px 0 4px 18px; font-style: italic; }
 .account-monetization { margin-top: 18px; display: grid; gap: 9px; }
+.world-plan-wrap { margin-bottom: 6px; }
+.world-plan { width: 100%; height: auto; aspect-ratio: 1; display: block; background: #101623; border-radius: 12px; touch-action: none; }
+.world-plan-ground { fill: #1a2b22; stroke: #33503f; stroke-width: .5; }
+.world-plan-axis { stroke: #ffffff14; stroke-width: .25; }
+.world-plan-link { stroke: #60dfbd66; stroke-width: .45; stroke-dasharray: 1.4 1; }
+.world-plan-object { cursor: pointer; outline: none; }
+.world-plan-object circle { stroke: #0b0f17; stroke-width: .5; }
+.world-plan-object-selected circle { stroke: #ffffff; stroke-width: .8; }
+.world-plan-object:focus circle { stroke: #f5c86e; stroke-width: .8; }
+.world-plan-letter { fill: #0b0f17; font-size: 3; font-weight: 700; text-anchor: middle; pointer-events: none; }
+.world-plan-label { fill: #cfe3d8; font-size: 2.6px; text-anchor: middle; pointer-events: none; }
+.animatic-video { width: 100%; border-radius: 12px; background: #000; margin-top: 12px; display: block; }
+.animatic-export a { color: #60dfbd; }

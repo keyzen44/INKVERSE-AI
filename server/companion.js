@@ -21,7 +21,7 @@ import { __phase3Helpers } from './reader.js';
 const { publicChapters, visible } = __phase3Helpers;
 const uid = prefix => `${prefix}-${crypto.randomUUID()}`;
 const nowIso = () => new Date().toISOString();
-const LEVELS = { simple: 2, standard: 3, detailed: 5 };
+const LEVELS = { simple: 2, standard: 3, detailed: 5, off: 0 };
 
 export function attachCompanion(app, store) {
   const route = fn => (req, res, next) => Promise.resolve().then(() => { validateRequest(req, store); return fn(req, res); }).catch(next);
@@ -47,7 +47,7 @@ export function attachCompanion(app, store) {
     }
     const entry = store.data.companion[key];
     entry.marks ||= []; entry.highlights ||= []; entry.notes ||= []; entry.questions ||= [];
-    entry.level = LEVELS[entry.level] ? entry.level : 'standard';
+    entry.level = LEVELS[entry.level] !== undefined ? entry.level : 'standard';
     return entry;
   };
   const readingRecord = (userId, novelId) =>
@@ -221,7 +221,12 @@ export function attachCompanion(app, store) {
     const entry = companionOf(userId, novel.id);
     const boundary = boundaryOf(novel, userId);
     let answer;
-    if (boundary.chapterNumber === 0) {
+    if (entry.level === 'off') {
+      answer = {
+        sentences: [],
+        note: 'Reading assistance is turned off for this story, so no answer was generated. You can re-enable it in the companion depth setting.',
+      };
+    } else if (boundary.chapterNumber === 0) {
       answer = {
         sentences: [],
         note: 'You have not reached any published chapter yet — read a little further, then ask. The companion only answers from chapters you have already read.',
@@ -253,6 +258,47 @@ export function attachCompanion(app, store) {
     entry.questions = entry.questions.slice(-50);
     store.save();
     res.status(201).json({ question, state: publicState(req, novel) });
+  }));
+
+  // Related public stories (same genre) — discovery aid, no boundary involved.
+  app.get('/api/reader/:id/companion/related', route((req, res) => {
+    const novel = accessibleNovel(req);
+    const { genres } = __phase3Helpers;
+    const mine = new Set(genres(novel).map(g => String(g).toLowerCase()));
+    const related = (store.data.novels || [])
+      .filter(n => n.id !== novel.id && visible(n, '') && __phase3Helpers.publicChapters(n).length)
+      .map(n => ({ novel: n, overlap: genres(n).filter(g => mine.has(String(g).toLowerCase())).length }))
+      .filter(x => x.overlap > 0)
+      .sort((a, b) => b.overlap - a.overlap || String(b.novel.publishedAt || '').localeCompare(String(a.novel.publishedAt || '')))
+      .slice(0, 6)
+      .map(({ novel: n }) => ({ id: n.id, title: n.title, author: n.ownerId ? ((store.data.accounts || []).find(a => a.id === n.ownerId)?.name || 'Inkverse storyteller') : 'Inkverse storyteller', genre: n.genre, chapters: __phase3Helpers.publicChapters(n).length, likes: (store.data.community || []).filter(c => c.novelId === n.id && c.type === 'like').length }));
+    res.json({ related });
+  }));
+
+  // Character introductions strictly within the reader's boundary.
+  app.get('/api/reader/:id/companion/characters', route((req, res) => {
+    const novel = accessibleNovel(req);
+    const userId = requireIdentity(req);
+    const boundary = boundaryOf(novel, userId);
+    const main = (novel.branches || []).find(b => b.id === novel.mainBranchId);
+    const chapters = __phase3Helpers.publicChapters(novel);
+    const characters = (main?.data.entities || [])
+      .filter(e => e.type === 'Character')
+      .map(entity => {
+        const first = chapters.find(c => String(c.content || '').toLowerCase().includes(entity.name.toLowerCase())
+          || entity.name.split(/\s+/).some(part => part.length > 3 && String(c.content || '').toLowerCase().includes(part.toLowerCase())));
+        return first ? { entity, first } : null;
+      })
+      .filter(Boolean)
+      .filter(({ first }) => Number(first.number) <= boundary.chapterNumber)
+      .slice(0, 50)
+      .map(({ entity, first }) => ({
+        id: entity.id, name: entity.name, role: entity.role || '',
+        description: String(entity.description || '').slice(0, 400),
+        firstChapter: { number: first.number, title: first.title },
+      }))
+      .sort((a, b) => a.firstChapter.number - b.firstChapter.number);
+    res.json({ boundaryChapterNumber: boundary.chapterNumber, characters });
   }));
 
   app.delete('/api/reader/:id/companion/questions/:questionId', route((req, res) => {

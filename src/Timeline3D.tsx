@@ -164,12 +164,23 @@ export default function Timeline3DPage() {
       renderer.domElement.addEventListener('click', onClick);
       syncScene();
       let raf = 0;
-      const loop = () => { raf = requestAnimationFrame(loop); controls.update(); renderer.render(scene, camera); };
-      loop();
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const renderOnce = () => { controls.update(); renderer.render(scene, camera); };
+      if (reducedMotion) {
+        // prefers-reduced-motion: no continuous loop — redraw only on interaction or resize.
+        controls.enableDamping = false;
+        renderOnce();
+        controls.addEventListener('change', renderOnce);
+      } else {
+        const loop = () => { raf = requestAnimationFrame(loop); controls.update(); renderer.render(scene, camera); };
+        loop();
+      }
       const resize = () => {
+        if (!mount.clientWidth || !mount.clientHeight) return;
         renderer.setSize(mount.clientWidth, mount.clientHeight);
         camera.aspect = mount.clientWidth / mount.clientHeight;
         camera.updateProjectionMatrix();
+        if (reducedMotion) renderOnce();
       };
       const observer = new ResizeObserver(resize);
       observer.observe(mount);

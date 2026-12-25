@@ -59,6 +59,32 @@ function state(value, label) {
   return result;
 }
 
+const worldObjectKinds = ['location', 'building', 'mountain', 'forest', 'river', 'ocean', 'landmark', 'custom'];
+const worldObject = (value, label) => {
+  const result = object(value, label);
+  const allowed = ['id', 'kind', 'name', 'description', 'entityId', 'chapterId', 'x', 'z', 'rotY', 'scale', 'color', 'connections'];
+  for (const key of Object.keys(result)) if (!allowed.includes(key)) throw bad('world object field');
+  const clean = {};
+  if (result.id !== undefined) clean.id = identifier(result.id, 'world object ID');
+  clean.kind = choice(worldObjectKinds)(result.kind, 'world object kind');
+  clean.name = text(160, 1)(result.name, 'world object name');
+  if (result.description !== undefined) clean.description = text(3000)(result.description, 'world object description');
+  if (result.entityId !== undefined) clean.entityId = nullable(identifier)(result.entityId, 'linked entity ID');
+  if (result.chapterId !== undefined) clean.chapterId = nullable(identifier)(result.chapterId, 'linked chapter ID');
+  for (const key of ['x', 'z']) if (result[key] !== undefined) clean[key] = finite(-40, 40)(result[key], `world object ${key}`);
+  if (result.rotY !== undefined) clean.rotY = finite(-360, 360)(result.rotY, 'world object rotation');
+  if (result.scale !== undefined) clean.scale = finite(0.3, 4)(result.scale, 'world object scale');
+  if (result.color !== undefined) clean.color = result.color === null ? null : text(30)(result.color, 'world object colour');
+  if (result.connections !== undefined) clean.connections = list(identifier, 120)(result.connections, 'world object connections');
+  return clean;
+};
+const worldLayout = (value, label) => {
+  const items = list(worldObject, 120, false)(value, label);
+  const ids = items.map(item => item.id).filter(Boolean);
+  if (new Set(ids).size !== ids.length) throw fail(400, 'Duplicate world object IDs are not allowed.');
+  return items;
+};
+
 const schemas = {
   'POST /api/novels': { title: text(160, 1), genre: text(80), description: text(3000) },
   'PATCH /api/novels/:id': { title: text(160, 1), genre: text(80), description: text(3000) },
@@ -106,6 +132,7 @@ const schemas = {
   'POST /api/novels/:id/worlds3d/:worldId/objects': { kind: choice(['location', 'building', 'mountain', 'forest', 'river', 'ocean', 'landmark', 'custom']), name: text(160, 1), description: text(3000), entityId: nullable(identifier), chapterId: nullable(identifier), x: finite(-40, 40), z: finite(-40, 40), rotY: finite(-360, 360), scale: finite(0.3, 4), color: text(30) },
   'PATCH /api/novels/:id/worlds3d/:worldId/objects/:objectId': { kind: choice(['location', 'building', 'mountain', 'forest', 'river', 'ocean', 'landmark', 'custom']), name: text(160, 1), description: text(3000), entityId: nullable(identifier), chapterId: nullable(identifier), x: finite(-40, 40), z: finite(-40, 40), rotY: finite(-360, 360), scale: finite(0.3, 4), color: text(30) },
   'POST /api/novels/:id/worlds3d/:worldId/objects/:objectId/connect': { targetObjectId: identifier },
+  'PUT /api/novels/:id/worlds3d/:worldId/layout': { objects: worldLayout, sky: choice(['dusk', 'day', 'night', 'dawn']), fog: boolValue, grid: boolValue, mountainCount: integer(0, 60), forestCount: integer(0, 80), waterLevel: integer(0, 100) },
   'POST /api/novels/:id/worlds3d/:worldId/objects/:objectId/disconnect': { targetObjectId: identifier },
   'POST /api/novels/:id/worlds3d/:worldId/states': { name: text(160) },
   'POST /api/novels/:id/worlds3d/:worldId/states/:stateId/restore': {},
@@ -124,23 +151,25 @@ const schemas = {
   // Phase 3 — collaborative rooms (novelId in body; routes live outside /api/novels)
   'POST /api/rooms': { novelId: identifier, branchId: identifier, name: text(160, 1), chapterId: nullable(identifier) },
   'POST /api/rooms/:roomId/presence': { chapterId: nullable(identifier), cursorStart: nullable(integer(0, 10000000)) },
-  'POST /api/rooms/:roomId/members': { email: text(200, 1), role: choice(['editor', 'viewer']) },
-  'PATCH /api/rooms/:roomId/members/:userId': { role: choice(['editor', 'viewer', 'owner']) },
+  'POST /api/rooms/:roomId/invites': { email: text(200, 1), role: choice(['admin', 'editor', 'contributor', 'viewer']), expiresHours: integer(1, 720) },
+  'POST /api/rooms/:roomId/invites/accept': { token: text(300, 1) },
+  'POST /api/rooms/accept-invite': { token: text(300, 1) },
+  'PATCH /api/rooms/:roomId/members/:userId': { role: choice(['admin', 'editor', 'contributor', 'viewer']) },
   'POST /api/rooms/:roomId/comments': { text: text(3000, 1), chapterId: nullable(identifier) },
   'PATCH /api/rooms/:roomId/comments/:commentId': { resolved: boolValue, text: text(3000, 1) },
   'POST /api/rooms/:roomId/suggestions': { chapterId: identifier, originalText: text(4000, 1), suggestedText: text(4000, 1) },
   'PATCH /api/rooms/:roomId/suggestions/:suggestionId': { status: choice(['accepted', 'rejected']) },
   'PATCH /api/rooms/:roomId': { name: text(160, 1), chapterId: nullable(identifier) },
   // Phase 3 — reading companion (spoiler-safe; identity enforced in handler)
-  'PUT /api/reader/:id/companion/progress': { chapterId: identifier, token: text(200) },
-  'PUT /api/reader/:id/companion/level': { level: choice(['simple', 'standard', 'detailed']), token: text(200) },
-  'POST /api/reader/:id/companion/marks': { chapterId: identifier, label: text(200), excerpt: text(500), token: text(200) },
-  'PATCH /api/reader/:id/companion/marks/:markId': { label: text(200), excerpt: text(500), token: text(200) },
-  'POST /api/reader/:id/companion/highlights': { chapterId: identifier, text: text(1000, 1), note: text(1000), token: text(200) },
-  'PATCH /api/reader/:id/companion/highlights/:highlightId': { text: text(1000, 1), note: text(1000), token: text(200) },
-  'POST /api/reader/:id/companion/notes': { chapterId: nullable(identifier), text: text(4000, 1), token: text(200) },
-  'PATCH /api/reader/:id/companion/notes/:noteId': { text: text(4000, 1), token: text(200) },
-  'POST /api/reader/:id/companion/questions': { text: text(500, 1), chapterId: nullable(identifier), token: text(200) },
+  'PUT /api/reader/:id/companion/progress': { chapterId: identifier, token: nullable(text(200)) },
+  'PUT /api/reader/:id/companion/level': { level: choice(['simple', 'standard', 'detailed', 'off']), token: nullable(text(200)) },
+  'POST /api/reader/:id/companion/marks': { chapterId: identifier, label: text(200), excerpt: text(500), token: nullable(text(200)) },
+  'PATCH /api/reader/:id/companion/marks/:markId': { label: text(200), excerpt: text(500), token: nullable(text(200)) },
+  'POST /api/reader/:id/companion/highlights': { chapterId: identifier, text: text(1000, 1), note: text(1000), token: nullable(text(200)) },
+  'PATCH /api/reader/:id/companion/highlights/:highlightId': { text: text(1000, 1), note: text(1000), token: nullable(text(200)) },
+  'POST /api/reader/:id/companion/notes': { chapterId: nullable(identifier), text: text(4000, 1), token: nullable(text(200)) },
+  'PATCH /api/reader/:id/companion/notes/:noteId': { text: text(4000, 1), token: nullable(text(200)) },
+  'POST /api/reader/:id/companion/questions': { text: text(500, 1), chapterId: nullable(identifier), token: nullable(text(200)) },
   // Phase 3 — community collections
   'POST /api/collections': { name: text(120, 1) },
   'PATCH /api/collections/:collectionId': { name: text(120, 1) },
@@ -151,9 +180,11 @@ const schemas = {
   'POST /api/novels/:id/graph/reset': {},
 };
 const required = {
-  'POST /api/novels': ['title'], 'POST /api/novels/:id/entities': ['name', 'type'], 'POST /api/novels/:id/relationships': ['from', 'to', 'label'], 'POST /api/novels/:id/secrets': ['title'], 'POST /api/novels/:id/chapters': ['title'], 'POST /api/novels/:id/chat': ['characterId', 'message'], 'POST /api/novels/:id/chat/:messageId/notes': ['characterId'], 'POST /api/novels/:id/chat/:messageId/canon': ['characterId'], 'POST /api/novels/:id/branches': ['name'], 'POST /api/novels/:id/branches/:branchId/merge': ['ideas'], 'POST /api/novels/:id/events': ['title'], 'POST /api/novels/:id/memory': ['text'], 'POST /api/novels/:id/assets': ['name', 'url'], 'POST /api/novels/:id/memories': ['title', 'body'], 'POST /api/novels/:id/plot': ['name'], 'POST /api/novels/:id/plot/:versionId/nodes': ['title'], 'POST /api/novels/:id/plot/:versionId/nodes/:nodeId/connect': ['targetNodeId'], 'POST /api/novels/:id/plot/:versionId/nodes/:nodeId/disconnect': ['targetNodeId'], 'POST /api/novels/:id/coauthor': ['action'], 'POST /api/novels/:id/worlds3d': ['name'], 'POST /api/novels/:id/worlds3d/:worldId/objects': ['name'], 'POST /api/novels/:id/worlds3d/:worldId/objects/:objectId/connect': ['targetObjectId'], 'POST /api/novels/:id/worlds3d/:worldId/objects/:objectId/disconnect': ['targetObjectId'], 'POST /api/novels/:id/characters/:characterId/design/outfits': ['name', 'params'], 'POST /api/novels/:id/scenes3d/from-template': ['templateId'],
+  'POST /api/novels': ['title'], 'POST /api/novels/:id/entities': ['name', 'type'], 'POST /api/novels/:id/relationships': ['from', 'to', 'label'], 'POST /api/novels/:id/secrets': ['title'], 'POST /api/novels/:id/chapters': ['title'], 'POST /api/novels/:id/chat': ['characterId', 'message'], 'POST /api/novels/:id/chat/:messageId/notes': ['characterId'], 'POST /api/novels/:id/chat/:messageId/canon': ['characterId'], 'POST /api/novels/:id/branches': ['name'], 'POST /api/novels/:id/branches/:branchId/merge': ['ideas'], 'POST /api/novels/:id/events': ['title'], 'POST /api/novels/:id/memory': ['text'], 'POST /api/novels/:id/assets': ['name', 'url'], 'POST /api/novels/:id/memories': ['title', 'body'], 'POST /api/novels/:id/plot': ['name'], 'POST /api/novels/:id/plot/:versionId/nodes': ['title'], 'POST /api/novels/:id/plot/:versionId/nodes/:nodeId/connect': ['targetNodeId'], 'POST /api/novels/:id/plot/:versionId/nodes/:nodeId/disconnect': ['targetNodeId'], 'POST /api/novels/:id/coauthor': ['action'], 'POST /api/novels/:id/worlds3d': ['name'], 'POST /api/novels/:id/worlds3d/:worldId/objects': ['name'], 'PUT /api/novels/:id/worlds3d/:worldId/layout': ['objects'], 'POST /api/novels/:id/worlds3d/:worldId/objects/:objectId/connect': ['targetObjectId'], 'POST /api/novels/:id/worlds3d/:worldId/objects/:objectId/disconnect': ['targetObjectId'], 'POST /api/novels/:id/characters/:characterId/design/outfits': ['name', 'params'], 'POST /api/novels/:id/scenes3d/from-template': ['templateId'],
   'POST /api/rooms': ['novelId', 'name'],
-  'POST /api/rooms/:roomId/members': ['email'],
+  'POST /api/rooms/:roomId/invites': ['email'],
+  'POST /api/rooms/:roomId/invites/accept': ['token'],
+  'POST /api/rooms/accept-invite': ['token'],
   'POST /api/rooms/:roomId/comments': ['text'],
   'POST /api/rooms/:roomId/suggestions': ['chapterId', 'originalText', 'suggestedText'],
   'PUT /api/reader/:id/companion/progress': ['chapterId'],

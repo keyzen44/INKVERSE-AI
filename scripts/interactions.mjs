@@ -95,12 +95,43 @@ try {
   const worldCreated = await page.getByText('Objects in The Pine Coast', { exact: false }).count();
   check('world creation flow reaches the editor', worldCreated > 0);
 
+  // 2D plan toggle renders the top-down view of the same layout.
+  await page.getByRole('button', { name: '2D plan', exact: true }).click();
+  await page.locator('.world-plan').waitFor({ timeout: 10000 });
+  check('2D plan renders for the world', true);
+  await page.getByRole('button', { name: '3D view', exact: true }).click();
+  await page.locator('.scene-viewport canvas').first().waitFor({ timeout: 10000 });
+
+  // Placing an object arms undo; undo restores the layout without it; redo re-arms.
+  await page.getByLabel('Name', { exact: true }).first().fill('Silverpine Harbor');
+  await page.getByRole('button', { name: 'Place object', exact: true }).click();
+  await page.getByText('Silverpine Harbor', { exact: false }).first().waitFor({ timeout: 10000 });
+  check('undo armed after placing an object', await page.getByRole('button', { name: 'Undo last edit', exact: true }).isEnabled());
+  await page.getByRole('button', { name: 'Undo last edit', exact: true }).click();
+  let remaining = -1;
+  for (let attempt = 0; attempt < 24; attempt++) {
+    remaining = await page.getByText('Silverpine Harbor', { exact: false }).count();
+    if (remaining === 0) break;
+    await page.waitForTimeout(250);
+  }
+  check('undo removes the placed object', remaining === 0, `remaining ${remaining}`);
+  check('redo armed after undo', await page.getByRole('button', { name: 'Redo last undone edit', exact: true }).isEnabled());
+
   // Phase 3 pages render inside the workspace shell.
   for (const [navLabel, heading] of [['Consistency lock', 'Character consistency lock'], ['Animatic preview', 'Animatic preview'], ['Writing rooms', 'Writing rooms'], ['Community', 'Community & collections']]) {
     await page.locator('.nav-item').filter({ hasText: navLabel }).click();
     await page.getByRole('heading', { name: heading, exact: true }).waitFor({ timeout: 15000 });
     check(`page renders: ${heading}`, true);
   }
+
+  // Creator dashboard card on Community (the loop lands here last).
+  await page.getByText('Creator dashboard', { exact: false }).first().waitFor({ timeout: 10000 });
+  check('creator dashboard card renders', true);
+
+  // Writing rooms: join-with-token card for invitees.
+  await page.locator('.nav-item').filter({ hasText: 'Writing rooms' }).click();
+  await page.getByText('Join with a token', { exact: true }).waitFor({ timeout: 10000 });
+  check('join-with-token card renders in Writing rooms', true);
 
   // Reading companion panel mounts in the reader chapter view (spoiler-safe boundary UI).
   await page.locator('.nav-item').filter({ hasText: 'Discover stories' }).click();
@@ -117,8 +148,11 @@ try {
   });
   if (companionReady === 'routed') {
     await page.waitForTimeout(2500);
-    const panel = await page.getByText(/reading companion/i).first().count();
+    await page.locator('.reader-companion').waitFor({ timeout: 15000 }).catch(() => {});
+    const panel = await page.locator('.reader-companion').count();
     check('reading companion panel mounts in chapter view', panel > 0);
+    const offOption = await page.locator('.reader-companion select option[value="off"]').count();
+    check('companion offers an assistance-off level', offOption > 0);
   } else {
     check('reading companion panel mounts in chapter view', false, companionReady);
   }

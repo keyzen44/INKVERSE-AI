@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, MessageSquare, PencilLine, Plus, Send, Trash2, Users, X } from 'lucide-react';
+import { Check, Copy, History, KeyRound, MessageSquare, PencilLine, Plus, Send, Trash2, Users, X } from 'lucide-react';
 import { api } from './api';
 import { useApp } from './context';
 import { Badge, Button, Field, PageHeading } from './ui';
 
-interface Member { userId: string; name: string; role: 'owner' | 'editor' | 'viewer'; joinedAt: string; }
+type RoomRole = 'owner' | 'admin' | 'editor' | 'contributor' | 'viewer';
+interface Member { userId: string; name: string; role: RoomRole; joinedAt: string; }
+interface RoomInvite { id: string; email: string; role: RoomRole; status: string; expiresAt: string; createdAt: string; acceptedAt?: string | null; }
+interface RoomActivity { id: string; userId: string | null; name: string; action: string; detail: string; at: string; }
 interface RoomComment { id: string; userId: string; name: string; text: string; chapterId: string | null; resolved: boolean; createdAt: string; }
 interface Suggestion {
   id: string; userId: string; name: string; chapterId: string;
@@ -12,12 +15,21 @@ interface Suggestion {
 }
 interface Room {
   id: string; novelId: string; branchId: string; name: string; chapterId: string | null;
-  createdBy: string; members: Member[]; comments: RoomComment[]; suggestions: Suggestion[];
+  createdBy: string; members: Member[]; invites: RoomInvite[]; comments: RoomComment[]; suggestions: Suggestion[]; activity: RoomActivity[];
   createdAt: string; updatedAt: string;
 }
 interface PresenceEntry { userId: string; name: string; role: string; chapterId: string | null; at: string; }
 
-const ROLE_TONE: Record<string, string> = { owner: 'purple', editor: 'neutral', viewer: 'neutral' };
+const ROLE_TONE: Record<string, string> = { owner: 'purple', admin: 'teal', editor: 'neutral', contributor: 'neutral', viewer: 'neutral' };
+const ROLE_RANK: Record<string, number> = { viewer: 0, contributor: 1, editor: 2, admin: 3, owner: 4 };
+const ROLE_CHOICES: RoomRole[] = ['admin', 'editor', 'contributor', 'viewer'];
+const ACTION_LABELS: Record<string, string> = {
+  'room-created': 'created the room', 'room-updated': 'updated the room',
+  'invite-created': 'invited', 'invite-accepted': 'accepted an invitation for', 'invite-revoked': 'revoked an invitation for',
+  'member-role-changed': 'changed a role:', 'member-removed': 'removed',
+  'comment-added': 'commented:', 'comment-resolved': 'resolved a comment:', 'comment-reopened': 'reopened a comment:', 'comment-deleted': 'deleted a comment:',
+  'suggestion-added': 'suggested replacing:', 'suggestion-accepted': 'accepted a suggestion replacing:', 'suggestion-rejected': 'rejected a suggestion replacing:', 'suggestion-withdrawn': 'withdrew a suggestion replacing:',
+};
 
 export default function RoomsPage() {
   const { story, toast } = useApp();
@@ -28,7 +40,10 @@ export default function RoomsPage() {
   const [newName, setNewName] = useState('');
   const [newChapter, setNewChapter] = useState('');
   const [inviteEmail, setInviteEmail] = useState('');
-  const [inviteRole, setInviteRole] = useState<'editor' | 'viewer'>('editor');
+  const [inviteRole, setInviteRole] = useState<RoomRole>('contributor');
+  const [myUserId, setMyUserId] = useState('');
+  const [lastInvite, setLastInvite] = useState<{ token: string; email: string; role: string; expiresAt: string } | null>(null);
+  const [joinToken, setJoinToken] = useState('');
   const [commentText, setCommentText] = useState('');
   const [suggChapter, setSuggChapter] = useState('');
   const [suggOriginal, setSuggOriginal] = useState('');
@@ -55,6 +70,10 @@ export default function RoomsPage() {
   useEffect(() => {
     void loadRooms().then(list => { if (list[0]) void loadRoom(list[0].id); });
   }, [loadRooms, loadRoom]);
+
+  useEffect(() => {
+    api<any>('/account').then(result => setMyUserId(result.user?.id || '')).catch(() => undefined);
+  }, []);
 
   // Presence heartbeat + polling fallback + SSE live updates while a room is open.
   useEffect(() => {
@@ -107,10 +126,28 @@ export default function RoomsPage() {
 
   const invite = () => act(async () => {
     if (!room || !inviteEmail.trim()) return;
-    const result: any = await api(`/rooms/${room.id}/members`, { method: 'POST', body: JSON.stringify({ email: inviteEmail.trim(), role: inviteRole }) });
+    const result: any = await api(`/rooms/${room.id}/invites`, { method: 'POST', body: JSON.stringify({ email: inviteEmail.trim(), role: inviteRole }) });
     applyRoom(result.room);
     setInviteEmail('');
-    toast('Member invited.');
+    setLastInvite({ token: result.token, email: result.invite.email, role: result.invite.role, expiresAt: result.invite.expiresAt });
+    toast('Invitation created — share the one-time token below.');
+  });
+
+  const revokeInvite = (entry: RoomInvite) => act(async () => {
+    if (!room) return;
+    const result: any = await api(`/rooms/${room.id}/invites/${entry.id}`, { method: 'DELETE' });
+    applyRoom(result.room);
+    if (lastInvite?.email === entry.email) setLastInvite(null);
+    toast('Invitation revoked.');
+  });
+
+  const joinByToken = () => act(async () => {
+    if (!joinToken.trim()) return;
+    const result: any = await api('/rooms/accept-invite', { method: 'POST', body: JSON.stringify({ token: joinToken.trim() }) });
+    setJoinToken('');
+    setRoom(result.room);
+    setRooms(current => [result.room, ...current.filter(r => r.id !== result.room.id)]);
+    toast(`Joined “${result.room.name}” as ${result.member.role}.`);
   });
 
   const setRole = (member: Member, role: string) => act(async () => {
@@ -121,9 +158,18 @@ export default function RoomsPage() {
 
   const removeMember = (member: Member) => act(async () => {
     if (!room) return;
-    if (!confirm(`Remove ${member.name} from this room?`)) return;
+    const isSelf = member.userId === myId;
+    if (!confirm(isSelf ? `Leave “${room.name}”? You will need a fresh invitation to return.` : `Remove ${member.name} from this room?`)) return;
     const result: any = await api(`/rooms/${room.id}/members/${member.userId}`, { method: 'DELETE' });
-    applyRoom(result.room);
+    if (isSelf) {
+      setRoom(null);
+      setLastInvite(null);
+      setRooms(current => current.filter(r => r.id !== room.id));
+      toast('You left the room.');
+    } else {
+      applyRoom(result.room);
+      toast(`${member.name} removed.`);
+    }
   });
 
   const addComment = () => act(async () => {
@@ -168,10 +214,17 @@ export default function RoomsPage() {
   });
 
   const chapterTitle = (id: string | null) => id ? story.data.chapters.find(c => c.id === id)?.title || 'a chapter' : 'the whole story';
+  const myMember = room?.members.find(m => m.userId === myUserId) || room?.members.find(m => m.userId === 'local') || null;
+  const myId = myMember?.userId || myUserId;
+  const myRank = myMember ? (ROLE_RANK[myMember.role] ?? 0) : -1;
+  const canInvite = myRank >= ROLE_RANK.admin;
+  const canPropose = myRank >= ROLE_RANK.contributor;
+  const canAccept = myRank >= ROLE_RANK.editor;
+  const pendingInvites = (room?.invites || []).filter(entry => entry.status === 'pending');
 
   return (
     <>
-      <PageHeading eyebrow="PHASE 3 · COLLABORATIVE WRITING ROOMS" title="Writing rooms" description="Shared chapters with people you trust: members with owner/editor/viewer roles, live presence, comments and text suggestions. Suggestions only touch the manuscript when an editor or owner accepts them — and always with a version snapshot first." />
+      <PageHeading eyebrow="PHASE 3 · COLLABORATIVE WRITING ROOMS" title="Writing rooms" description="Shared chapters with people you trust: ranked roles (owner > administrator > editor > contributor > viewer), expiring one-time token invitations, live presence, comments, text suggestions and a full activity log. Suggestions only touch the manuscript when an editor or administrator accepts them — and always with a version snapshot first." />
       <div className="studio3d-layout">
         <section className="card studio3d-main">
           <div className="studio3d-toolbar">
@@ -222,21 +275,32 @@ export default function RoomsPage() {
                     <p className="sugg-diff"><span className="sugg-before">− {suggestion.originalText}</span><span className="sugg-after">+ {suggestion.suggestedText}</span></p>
                     {suggestion.status === 'pending' && (
                       <div className="button-row tight">
-                        <Button icon={Check} variant="primary" onClick={() => void decide(suggestion, 'accepted')}>Accept &amp; apply</Button>
+                        <Button icon={Check} variant="primary" disabled={!canAccept} title={canAccept ? undefined : 'Accepting needs the editor role or above'} onClick={() => void decide(suggestion, 'accepted')}>Accept &amp; apply</Button>
                         <Button icon={X} onClick={() => void decide(suggestion, 'rejected')}>Reject</Button>
                         <Button icon={Trash2} variant="danger" onClick={() => void withdraw(suggestion)}>Withdraw</Button>
                       </div>
                     )}
                   </div>
                 ))}
-                {(room.suggestions || []).length === 0 && <p className="muted small">No suggestions yet. Editors and the owner can propose exact text replacements below.</p>}
+                {(room.suggestions || []).length === 0 && <p className="muted small">No suggestions yet. Contributors and above can propose exact text replacements below.</p>}
               </div>
               <div className="sugg-form">
                 <Field label="Chapter"><select value={suggChapter || room.chapterId || ''} onChange={e => setSuggChapter(e.target.value)}>{story.data.chapters.map(ch => <option key={ch.id} value={ch.id}>Ch {ch.number} · {ch.title}</option>)}</select></Field>
                 <Field label="Original text (exact)"><textarea rows={2} value={suggOriginal} onChange={e => setSuggOriginal(e.target.value)} placeholder="Paste the exact passage to replace…" /></Field>
                 <Field label="Suggested replacement"><textarea rows={2} value={suggReplacement} onChange={e => setSuggReplacement(e.target.value)} placeholder="Your improved version…" /></Field>
-                <Button icon={Plus} variant="primary" onClick={propose} disabled={Boolean(busy) || !suggOriginal.trim() || !suggReplacement.trim()}>Propose suggestion</Button>
-                <p className="muted small">Viewers can read and comment, but proposing and accepting need editor or owner rights (the server enforces this). Accepting replaces the first exact match and snapshots the previous chapter version.</p>
+                <Button icon={Plus} variant="primary" onClick={propose} disabled={Boolean(busy) || !canPropose || !suggOriginal.trim() || !suggReplacement.trim()}>Propose suggestion</Button>
+                <p className="muted small">Viewers can read and comment; contributors propose; editors and above accept (the server enforces this). Accepting replaces the first exact match and snapshots the previous chapter version.{canPropose ? '' : ' Your current role cannot propose suggestions.'}</p>
+              </div>
+
+              <h3 className="studio3d-subtitle"><History size={15} /> Room activity</h3>
+              <div className="stack-list">
+                {(room.activity || []).slice().reverse().slice(0, 30).map(entry => (
+                  <div key={entry.id} className="list-row">
+                    <span><strong>{entry.name}</strong> {ACTION_LABELS[entry.action] || entry.action.replace(/-/g, ' ')}{entry.detail ? <span className="muted small"> · “{String(entry.detail).slice(0, 80)}”</span> : null}</span>
+                    <span className="muted small">{new Date(entry.at).toLocaleString()}</span>
+                  </div>
+                ))}
+                {(room.activity || []).length === 0 && <p className="muted small">No activity recorded yet — room events will collect here.</p>}
               </div>
             </>
           ) : (
@@ -245,6 +309,13 @@ export default function RoomsPage() {
         </section>
 
         <aside className="studio3d-side">
+          <section className="card">
+            <h3>Join with a token</h3>
+            <p className="muted small">Invited to someone else's room? Paste your one-time invitation token here — you must be signed in with the email it was issued to.</p>
+            <Field label="Invitation token"><input value={joinToken} onChange={e => setJoinToken(e.target.value)} placeholder="Paste the token you received…" onKeyDown={e => { if (e.key === 'Enter' && joinToken.trim()) void joinByToken(); }} /></Field>
+            <Button icon={KeyRound} variant="primary" onClick={joinByToken} disabled={!joinToken.trim() || Boolean(busy)}>Join room</Button>
+          </section>
+
           <section className="card">
             <h3>Create a room</h3>
             <Field label="Room name"><input value={newName} onChange={e => setNewName(e.target.value)} placeholder="Crossing — chapter room" /></Field>
@@ -259,25 +330,51 @@ export default function RoomsPage() {
               <div className="stack-list">
                 {room.members.map(member => (
                   <div key={member.userId} className="list-row">
-                    <span><strong>{member.name}</strong><span className="muted small"> · joined {new Date(member.joinedAt).toLocaleDateString()}</span></span>
+                    <span><strong>{member.name}{member.userId === myId ? ' (you)' : ''}</strong><span className="muted small"> · joined {new Date(member.joinedAt).toLocaleDateString()}</span></span>
                     <span className="button-row tight">
                       <Badge tone={ROLE_TONE[member.role] || 'neutral'}>{member.role}</Badge>
                       {member.role !== 'owner' && <>
-                        <select aria-label={`Role for ${member.name}`} value={member.role} onChange={e => void setRole(member, e.target.value)}>
-                          <option value="editor">editor</option><option value="viewer">viewer</option>
+                        <select aria-label={`Role for ${member.name}`} value={member.role} disabled={member.userId === myId} title={member.userId === myId ? 'Ask the owner to change your own role' : undefined} onChange={e => void setRole(member, e.target.value)}>
+                          {ROLE_CHOICES.map(r => <option key={r} value={r}>{r}</option>)}
                         </select>
-                        <Button icon={Trash2} variant="danger" onClick={() => void removeMember(member)}>Remove</Button>
+                        <Button icon={Trash2} variant="danger" onClick={() => void removeMember(member)}>{member.userId === myId ? 'Leave' : 'Remove'}</Button>
                       </>}
                     </span>
                   </div>
                 ))}
               </div>
-              <div className="inline-form">
-                <Field label="Invite by email"><input type="email" value={inviteEmail} onChange={e => setInviteEmail(e.target.value)} placeholder="collaborator@example.com" /></Field>
-                <Field label="Role"><select value={inviteRole} onChange={e => setInviteRole(e.target.value as 'editor' | 'viewer')}><option value="editor">editor</option><option value="viewer">viewer</option></select></Field>
-                <Button icon={Plus} onClick={invite} disabled={!inviteEmail.trim() || Boolean(busy)}>Invite</Button>
-              </div>
-              <p className="muted small">Only the room owner can invite or change roles. Presence and room events stream live (SSE) with polling fallback; simultaneous chapter typing uses revision checks rather than silent merges.</p>
+              {lastInvite && (
+                <div className="notice-line" role="status">
+                  <p className="small" style={{ marginTop: 0 }}><strong>Invitation ready for {lastInvite.email}</strong> ({lastInvite.role}) — share this one-time token; it expires {new Date(lastInvite.expiresAt).toLocaleString()}. They paste it under “Join with a token” while signed in with that email account.</p>
+                  <div className="inline-form">
+                    <input readOnly value={lastInvite.token} aria-label="Invitation token" onFocus={e => e.currentTarget.select()} style={{ flex: 1 }} />
+                    <Button icon={Copy} onClick={() => { navigator.clipboard?.writeText(lastInvite.token).then(() => toast('Invitation token copied.')).catch(() => toast('Copy failed — select the token and copy it manually.', 'error')); }}>Copy token</Button>
+                  </div>
+                </div>
+              )}
+              {canInvite ? (
+                <div className="inline-form">
+                  <Field label="Invite by email"><input type="email" value={inviteEmail} onChange={e => setInviteEmail(e.target.value)} placeholder="collaborator@example.com" /></Field>
+                  <Field label="Role"><select value={inviteRole} onChange={e => setInviteRole(e.target.value as RoomRole)}>{ROLE_CHOICES.map(r => <option key={r} value={r}>{r}</option>)}</select></Field>
+                  <Button icon={Plus} onClick={invite} disabled={!inviteEmail.trim() || Boolean(busy)}>Invite</Button>
+                </div>
+              ) : (
+                <p className="muted small">Only administrators and the owner can invite or change roles. Your role in this room: {myMember?.role || '—'}.</p>
+              )}
+              {pendingInvites.length > 0 && (
+                <>
+                  <h4>Pending invitations</h4>
+                  <div className="stack-list">
+                    {pendingInvites.map(entry => (
+                      <div key={entry.id} className="list-row">
+                        <span><strong>{entry.email}</strong><span className="muted small"> · {entry.role} · expires {new Date(entry.expiresAt).toLocaleString()}</span></span>
+                        {canInvite && <Button icon={X} variant="danger" onClick={() => void revokeInvite(entry)}>Revoke</Button>}
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+              <p className="muted small">Roles rank owner &gt; administrator &gt; editor &gt; contributor &gt; viewer. Invitations are one-time tokens (72h by default) tied to the invited email. Presence and room events stream live (SSE) with polling fallback; simultaneous chapter typing uses revision checks rather than silent merges.</p>
             </section>
           )}
         </aside>

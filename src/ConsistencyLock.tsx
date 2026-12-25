@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Camera, Check, History, Lock, Unlock } from 'lucide-react';
+import { AlertTriangle, Camera, Check, Copy, History, Lock, Unlock } from 'lucide-react';
 import { api } from './api';
 import { useApp } from './context';
 import { Badge, Button, Field, PageHeading } from './ui';
@@ -13,6 +13,13 @@ interface Lock {
   snapshot: Snapshot; history?: { at: string; snapshot: Snapshot }[]; verifications?: Verification[]; updatedAt?: string;
 }
 interface MangaProject { id: string; title: string; panels: number; }
+interface ReferencePackage {
+  source: string; lockedAt: string | null; appearanceText: string;
+  colorWords: { hair: string | null; eyes: string | null };
+  distinguishingFeatures: { key: string; value: string }[];
+  views: { front: string; sideBack: string; expressions: string; other: string };
+  promptBlock: string; note: string;
+}
 interface SceneSummary { id: string; name: string; }
 
 const SEV_TONE: Record<string, string> = { warning: 'amber', suggestion: 'purple', info: 'neutral' };
@@ -31,6 +38,7 @@ export default function ConsistencyLockPage() {
   const [busy, setBusy] = useState('');
   const [scope, setScope] = useState({ chapterId: '', mangaProjectId: '', sceneId: '' });
   const [result, setResult] = useState<Verification | null>(null);
+  const [referencePackage, setReferencePackage] = useState<ReferencePackage | null>(null);
 
   const character = characters.find(c => c.id === characterId) || characters[0];
 
@@ -43,7 +51,9 @@ export default function ConsistencyLockPage() {
       setNotes(detail.lock?.notes || '');
       setOutfitLocked(Boolean(detail.lock?.outfitLocked));
       setResult(detail.lock?.verifications?.[0] || null);
-    } catch { setLock(null); setDefaults(null); }
+      const pkg: any = await api(`/novels/${story.id}/character-locks/${id}/reference-package?branchId=${story.branchId}`).catch(() => null);
+      setReferencePackage(pkg && typeof pkg.promptBlock === 'string' ? pkg : null);
+    } catch { setLock(null); setDefaults(null); setReferencePackage(null); }
   }, [story.id, story.branchId]);
 
   const loadAlerts = useCallback(async () => {
@@ -146,6 +156,28 @@ export default function ConsistencyLockPage() {
                   <div key={r.assetId} className="list-row"><span><strong>{r.name || r.role}</strong><span className="muted small"> · {r.role}</span></span><Badge tone="neutral">reference</Badge></div>
                 ))}
               </div>
+              {referencePackage && (
+                <div className="reference-package">
+                  <h4>Reference package <Badge tone={referencePackage.source === 'lock' ? 'purple' : 'neutral'}>{referencePackage.source === 'lock' ? 'from lock snapshot' : 'from live profile'}</Badge></h4>
+                  <div className="chip-row">
+                    <span className="chip">front · {referencePackage.views.front}</span>
+                    <span className="chip">side/back · {referencePackage.views.sideBack}</span>
+                    <span className="chip">expressions · {referencePackage.views.expressions}</span>
+                    <span className="chip">other · {referencePackage.views.other}</span>
+                  </div>
+                  {referencePackage.distinguishingFeatures.length > 0 && (
+                    <ul className="lock-evidence">
+                      {referencePackage.distinguishingFeatures.map(f => <li key={f.key}><strong>{f.key}:</strong> {f.value}</li>)}
+                    </ul>
+                  )}
+                  <Field label="Prompt block (paste into image generation)"><textarea rows={3} readOnly value={referencePackage.promptBlock} /></Field>
+                  <div className="button-row tight">
+                    <Button icon={Copy} onClick={() => { navigator.clipboard?.writeText(referencePackage.promptBlock).then(() => toast('Prompt block copied.')).catch(() => toast('Copy failed — select the text and copy manually.', 'error')); }}>Copy prompt block</Button>
+                    {referencePackage.lockedAt && <span className="muted small">Locked {new Date(referencePackage.lockedAt).toLocaleString()}</span>}
+                  </div>
+                  <p className="muted small">{referencePackage.note}</p>
+                </div>
+              )}
             </>
           ) : <p className="muted small">Loading snapshot…</p>}
 

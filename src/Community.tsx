@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { BookOpen, Heart, Library, Plus, Star, Trash2, UserPlus } from 'lucide-react';
+import { BarChart3, BookOpen, Heart, Library, Plus, Star, Trash2, UserPlus } from 'lucide-react';
 import { api } from './api';
 import { Badge, Button, Field, PageHeading } from './ui';
 
@@ -12,6 +12,8 @@ interface RatingSummary { average: number | null; count: number; distribution: R
 interface CommunityItem { id: string; author: string; type: string; text?: string; rating?: number; created?: string; }
 interface Collection { id: string; name: string; novelIds: string[]; stories: CatalogBook[]; createdAt: string; }
 interface FeedEntry extends CatalogBook { latestChapter: { id: string; number: number; title: string; updated: string } | null; recentReviews: CommunityItem[]; }
+interface DashboardNovel { id: string; title: string; visibility: string; publicChapters: number; likes: number; followers: number; ratings: { average: number | null; count: number }; reviews: number; readers: number; chaptersPerformance: { id: string; number: number; title: string; readersReached: number }[]; }
+interface CreatorDashboard { totals: { stories: number; publishedStories: number; followers: number; ratingsReceived: number; reviewsReceived: number; readersTotal: number }; novels: DashboardNovel[]; note: string; }
 
 const stars = (value: number | null) => '★★★★★'.slice(0, Math.round(value || 0)) + '☆☆☆☆☆'.slice(0, 5 - Math.round(value || 0));
 
@@ -28,6 +30,7 @@ export default function CommunityPage() {
   const [feed, setFeed] = useState<FeedEntry[]>([]);
   const [suggestions, setSuggestions] = useState<CatalogBook[]>([]);
   const [following, setFollowing] = useState(0);
+  const [dashboard, setDashboard] = useState<CreatorDashboard | null>(null);
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -39,6 +42,11 @@ export default function CommunityPage() {
   const loadCollections = useCallback(async () => {
     const result: any = await api('/collections').catch(() => null);
     if (result) setCollections(result.collections || []);
+  }, []);
+
+  const loadDashboard = useCallback(async () => {
+    const result: any = await api('/community/creator-dashboard').catch(() => null);
+    if (result?.totals) setDashboard(result);
   }, []);
 
   const loadFeed = useCallback(async () => {
@@ -57,7 +65,7 @@ export default function CommunityPage() {
   }, []);
 
   useEffect(() => { void loadCatalog(); }, [loadCatalog]);
-  useEffect(() => { void loadCollections(); void loadFeed(); }, [loadCollections, loadFeed]);
+  useEffect(() => { void loadCollections(); void loadFeed(); void loadDashboard(); }, [loadCollections, loadFeed, loadDashboard]);
 
   const act = async (fn: () => Promise<void>, ok?: string) => {
     setBusy('…'); setNotice('');
@@ -160,6 +168,35 @@ export default function CommunityPage() {
         </section>
 
         <aside className="studio3d-side">
+          <section className="card">
+            <h3><BarChart3 size={15} /> Creator dashboard</h3>
+            {dashboard ? (
+              <>
+                <div className="chip-row">
+                  <span className="chip">{dashboard.totals.stories} stor{dashboard.totals.stories === 1 ? 'y' : 'ies'}</span>
+                  <span className="chip">{dashboard.totals.publishedStories} published</span>
+                  <span className="chip">{dashboard.totals.followers} follower{dashboard.totals.followers === 1 ? '' : 's'}</span>
+                  <span className="chip">{dashboard.totals.ratingsReceived} rating{dashboard.totals.ratingsReceived === 1 ? '' : 's'} received</span>
+                  <span className="chip">{dashboard.totals.reviewsReceived} review{dashboard.totals.reviewsReceived === 1 ? '' : 's'}</span>
+                  <span className="chip">{dashboard.totals.readersTotal} reader{dashboard.totals.readersTotal === 1 ? '' : 's'}</span>
+                </div>
+                {dashboard.novels.length === 0 && <p className="muted small">No stories yet — your audience numbers will collect here once you create and publish work.</p>}
+                <div className="stack-list">
+                  {dashboard.novels.map(novel => (
+                    <div key={novel.id} className="feed-entry">
+                      <strong>{novel.title}</strong>
+                      <span className="muted small">{novel.visibility} · {novel.publicChapters} public chapter{novel.publicChapters === 1 ? '' : 's'}</span>
+                      <span className="muted small"><span className="rating-stars small">{stars(novel.ratings.average)}</span> {novel.ratings.average ?? '—'} ({novel.ratings.count} rating{novel.ratings.count === 1 ? '' : 's'}) · {novel.reviews} review{novel.reviews === 1 ? '' : 's'}</span>
+                      <span className="muted small"><Heart size={11} /> {novel.likes} · {novel.followers} follower{novel.followers === 1 ? '' : 's'} · {novel.readers} reader{novel.readers === 1 ? '' : 's'} with progress saved</span>
+                      {novel.chaptersPerformance.length > 0 && (() => { const best = [...novel.chaptersPerformance].sort((a, b) => b.readersReached - a.readersReached)[0]; return <span className="muted small">Best-reached chapter: ch {best.number} “{best.title}” — {best.readersReached} reader{best.readersReached === 1 ? '' : 's'} currently there</span>; })()}
+                    </div>
+                  ))}
+                </div>
+                <p className="muted small">{dashboard.note}</p>
+              </>
+            ) : <p className="muted small">Loading your audience numbers…</p>}
+          </section>
+
           <section className="card">
             <h3>Following feed</h3>
             <p className="muted small">You follow {following} author(s). New chapters from them land here.</p>

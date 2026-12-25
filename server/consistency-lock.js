@@ -178,6 +178,52 @@ export function attachConsistencyLock(app, store) {
     res.json({ ok: true });
   }));
 
+  app.get('/api/novels/:id/character-locks/:entityId/reference-package', route((req, res) => {
+    const { novel, branch } = branchOf(store, req);
+    const character = findCharacter(branch, req.params.entityId);
+    ensure(novel);
+    const lock = findLock(novel, character.id);
+    const snapshot = lock?.snapshot || snapshotOf(novel, branch, character);
+    const profile = character.profile || {};
+    const references = snapshot.references || referencesOf(branch, character);
+    const byRole = { portrait: [], reference: [], turnaround: [], 'expression-sheet': [] };
+    for (const ref of references) {
+      const asset = (branch.data.assets || []).find(a => a.id === ref.assetId);
+      const entry = { assetId: ref.assetId, name: ref.name || asset?.name || '', url: asset?.url || null };
+      (byRole[ref.role] ||= []).push(entry);
+    }
+    const design = snapshot.design || {};
+    const distinguishing = ['hair', 'eyes', 'facialFeatures', 'clothing', 'distinguishingMarks', 'build', 'height', 'voice', 'bodyLanguage']
+      .map(key => ({ key, value: String(profile[key] || '').trim() })).filter(f => f.value);
+    const promptParts = [
+      `${character.name}: ${snapshot.appearanceText || character.description || ''}`.trim(),
+      snapshot.colorWords?.hair ? `hair ${snapshot.colorWords.hair}` : '',
+      snapshot.colorWords?.eyes ? `eyes ${snapshot.colorWords.eyes}` : '',
+      design.hairStyle ? `${design.hairStyle} hair` : '',
+      design.height ? `${Number(design.height).toFixed(2)}m tall` : '',
+      design.outfitTop ? `wears ${design.outfitTop} in ${design.outfitColor}` : '',
+      profile.distinguishingMarks ? `distinguishing: ${profile.distinguishingMarks}` : '',
+    ].filter(Boolean);
+    res.json({
+      character: { id: character.id, name: character.name, role: character.role || '' },
+      source: lock ? 'lock' : 'live-profile',
+      lockedAt: lock?.updatedAt || null,
+      appearanceText: snapshot.appearanceText || '',
+      colorWords: snapshot.colorWords || { hair: null, eyes: null },
+      design,
+      distinguishingFeatures: distinguishing,
+      referencesByRole: byRole,
+      views: {
+        front: byRole.portrait.length ? `${byRole.portrait.length} portrait reference(s)` : 'none captured',
+        sideBack: byRole.turnaround.length ? `${byRole.turnaround.length} turnaround reference(s)` : 'none captured',
+        expressions: byRole['expression-sheet'].length ? `${byRole['expression-sheet'].length} expression sheet(s)` : 'none captured',
+        other: byRole.reference.length ? `${byRole.reference.length} general reference(s)` : 'none captured',
+      },
+      promptBlock: promptParts.join('; '),
+      note: 'Reference package aggregates the lock snapshot (or live profile), structured profile features, design parameters and reference images by role. Feed promptBlock into image generation for conditioning where the provider supports it; compare results manually — pixel-level identity verification is not claimed.',
+    });
+  }));
+
   app.post('/api/novels/:id/character-locks/:entityId/verify', route((req, res) => {
     const { novel, branch } = branchOf(store, req);
     const character = findCharacter(branch, req.params.entityId);
