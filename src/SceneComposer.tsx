@@ -4,6 +4,7 @@ import { api } from './api';
 import { useApp } from './context';
 import { Badge, Button, Field, PageHeading } from './ui';
 import { FALLBACK_DESIGN, buildFigure, buildKindMesh, makeLabel, type DesignParams } from './figure3d';
+import { profileBudget, watchContextLoss } from './perf3d';
 
 interface SceneCharacter { entityId: string; x: number; z: number; rotY: number; pose: string; expression: string; }
 interface SceneObject { kind: string; label: string; x: number; z: number; rotY: number; scale: number; }
@@ -186,9 +187,10 @@ export default function SceneComposerPage() {
       if (disposed || !mountRef.current) return;
       const mount = mountRef.current;
       const renderer = new THREE.WebGLRenderer({ antialias: true });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, profileBudget().pixelRatioCap));
       renderer.setSize(mount.clientWidth, mount.clientHeight);
       mount.appendChild(renderer.domElement);
+      const unwatchContext = watchContextLoss(renderer.domElement, mount);
       const scene = new THREE.Scene();
       scene.background = new THREE.Color('#1c1f2b');
       const camera = new THREE.PerspectiveCamera(50, mount.clientWidth / mount.clientHeight, 0.1, 200);
@@ -226,6 +228,7 @@ export default function SceneComposerPage() {
       const observer = new ResizeObserver(resize);
       observer.observe(mount);
       cleanup = () => {
+        unwatchContext();
         cancelAnimationFrame(raf);
         observer.disconnect();
         controls.dispose();

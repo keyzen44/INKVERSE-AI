@@ -4,6 +4,7 @@ import { api } from './api';
 import { useApp } from './context';
 import { Badge, Button, Field, PageHeading } from './ui';
 import { buildKindMesh, makeLabel, shade } from './figure3d';
+import { profileBudget, watchContextLoss } from './perf3d';
 
 interface WorldObject {
   id: string; kind: string; name: string; description: string; entityId: string | null;
@@ -61,6 +62,7 @@ export default function WorldBuilderPage() {
   const dragEnabledRef = useRef(true);
   dragEnabledRef.current = dragEnabled;
   const draggingRef = useRef<{ id: string; moved: boolean; snapshot?: any } | null>(null);
+  const cameraTweenRef = useRef(0);
   const pushHistoryRef = useRef<(snap?: any) => void>(() => undefined);
   const loadedWorldIdRef = useRef<string | null>(null);
 
@@ -171,9 +173,10 @@ export default function WorldBuilderPage() {
       if (disposed || !mountRef.current) return;
       const mount = mountRef.current;
       const renderer = new THREE.WebGLRenderer({ antialias: true });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, profileBudget().pixelRatioCap));
       renderer.setSize(mount.clientWidth, mount.clientHeight);
       mount.appendChild(renderer.domElement);
+      const unwatchContext = watchContextLoss(renderer.domElement, mount, () => sceneRef.current?.renderOnce?.());
       const scene = new THREE.Scene();
       const camera = new THREE.PerspectiveCamera(52, mount.clientWidth / mount.clientHeight, 0.1, 300);
       camera.position.set(16, 13, 20);
@@ -288,6 +291,7 @@ export default function WorldBuilderPage() {
       }
       if (worldRef.current) syncScene(THREE, scene, worldRef.current);
       cleanup = () => {
+        unwatchContext();
         cancelAnimationFrame(raf);
         observer.disconnect();
         renderer.domElement.removeEventListener('pointerdown', onPointerDown);
@@ -320,10 +324,29 @@ export default function WorldBuilderPage() {
     const refs = sceneRef.current;
     if (!refs) return;
     const { camera, controls } = refs;
-    if (name === 'top') { camera.position.set(0.01, 38, 0.01); controls.target.set(0, 0, 0); }
-    else if (name === 'ground') { camera.position.set(0, 1.7, 14); controls.target.set(0, 1.4, 0); }
-    else { camera.position.set(16, 13, 20); controls.target.set(0, 1, 0); }
-    controls.update();
+    const dest = name === 'top' ? { p: [0.01, 38, 0.01], t: [0, 0, 0] }
+      : name === 'ground' ? { p: [0, 1.7, 14], t: [0, 1.4, 0] }
+      : { p: [16, 13, 20], t: [0, 1, 0] };
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      cancelAnimationFrame(cameraTweenRef.current);
+      camera.position.set(...dest.p); controls.target.set(...dest.t); controls.update();
+      return;
+    }
+    cancelAnimationFrame(cameraTweenRef.current);
+    const startPos = camera.position.clone();
+    const startTarget = controls.target.clone();
+    const endPos = new refs.THREE.Vector3(...dest.p);
+    const endTarget = new refs.THREE.Vector3(...dest.t);
+    const began = performance.now();
+    const step = (now: number) => {
+      const t = Math.min(1, (now - began) / 650);
+      const e = 1 - Math.pow(1 - t, 3);
+      camera.position.lerpVectors(startPos, endPos, e);
+      controls.target.lerpVectors(startTarget, endTarget, e);
+      controls.update();
+      if (t < 1) cameraTweenRef.current = requestAnimationFrame(step);
+    };
+    cameraTweenRef.current = requestAnimationFrame(step);
   };
 
   const selected = useMemo(() => world?.objects?.find(o => o.id === selectedId) || null, [world, selectedId]);

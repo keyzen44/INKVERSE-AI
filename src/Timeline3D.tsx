@@ -4,6 +4,7 @@ import { api } from './api';
 import { useApp } from './context';
 import { Badge, Button, PageHeading } from './ui';
 import { makeLabel } from './figure3d';
+import { profileBudget, watchContextLoss } from './perf3d';
 
 interface TimelineEvent {
   id: string; title: string; chapter: number; date?: string; description?: string;
@@ -130,9 +131,10 @@ export default function Timeline3DPage() {
       if (disposed || !mountRef.current) return;
       const mount = mountRef.current;
       const renderer = new THREE.WebGLRenderer({ antialias: true });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, profileBudget().pixelRatioCap));
       renderer.setSize(mount.clientWidth, mount.clientHeight);
       mount.appendChild(renderer.domElement);
+      const unwatchContext = watchContextLoss(renderer.domElement, mount, () => renderOnce());
       const scene = new THREE.Scene();
       scene.background = new THREE.Color('#11151f');
       scene.fog = new THREE.Fog('#11151f', 30, 80);
@@ -185,6 +187,7 @@ export default function Timeline3DPage() {
       const observer = new ResizeObserver(resize);
       observer.observe(mount);
       cleanup = () => {
+        unwatchContext();
         cancelAnimationFrame(raf);
         observer.disconnect();
         renderer.domElement.removeEventListener('click', onClick);

@@ -5,6 +5,31 @@ The platform shipped in three phases on top of the original writing studio;
 each phase landed behind the full test suite (server tests, typecheck,
 production build, Playwright UI checks).
 
+## 2026-12-25 — 3D experience Phase A: performance architecture
+
+- **Shared 3D performance layer (`src/perf3d.ts`):** real WebGL2/WebGL1
+  capability probe (texture limits, software-renderer detection, cores/RAM,
+  mobile signals), WebGPU detected-and-reported (renderer remains WebGL2 for
+  compatibility), and LOW/MEDIUM/HIGH budgets (pixel-ratio caps 1/1.5/2,
+  shadow policy, hero particles) with hardware auto-detect. Account settings
+  gains a persistent "3D rendering quality" selector with live capability
+  chips; every 3D scene caps its pixel ratio from the active profile.
+- **Context-loss handling everywhere:** Graph3D keeps its 2D-fallback path;
+  hero, character studio, world builder, scene composer, relationship net
+  and 3D timeline show a calm "graphics context lost" overlay and resume on
+  restore instead of a black canvas.
+- **Story graph:** click-to-focus minimap of saved node positions and a
+  browser-fullscreen mode (the 3D scene resizes with the card).
+- **World builder:** camera presets (top/ground/default) ease over 650 ms
+  instead of snapping; instant under reduced-motion.
+- **Character studio:** import real GLB/glTF models for preview (lazy
+  GLTFLoader chunk, Meshopt decoder, 25 MB cap, auto-fit to stage, first
+  animation clip plays). Session-only for now — library persistence is
+  Phase B; Draco-compressed models are not yet supported (honest error).
+- Verified: typecheck clean, 102/102 tests, production build OK, `test:ui`
+  green (smoke + axe + 31/31 interactions incl. quality selector, graph
+  fullscreen enter/exit, minimap).
+
 ## 2026-12-25 — Phase 3: production, collaboration, community (PR #6)
 
 - **Character consistency lock:** snapshot a character's appearance text, 3D

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, type PointerEvent as ReactPointerEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { effectiveProfile, profileBudget, type PerfProfile } from './perf3d';
 
 /**
  * Lightweight imperative Three.js knowledge-graph scene.
@@ -14,6 +15,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 export interface Graph3DHandle {
   zoomBy(delta: number): void;
   resetView(): void;
+  focusNode(id: string): void;
 }
 
 export interface Graph3DNodeInput {
@@ -232,6 +234,9 @@ class GraphEngine {
   private particleSignature = '';
   private basePixelRatio = 1;
   private qualityLevel = 0;
+  private profile: PerfProfile = 'medium';
+  private profileFloor = 0;
+  private profilePixelCap = 2;
   private frameEmaMs = 16;
   private prevTickTime = 0;
   private lastQualityCheck = 0;
@@ -285,6 +290,10 @@ class GraphEngine {
     this.compact = compact;
     this.software = probeSoftwareRenderer();
     this.mobile = window.innerWidth <= 680;
+    const profile = effectiveProfile();
+    this.profile = profile;
+    this.profileFloor = profile === 'low' ? 1 : 0;
+    this.profilePixelCap = profileBudget(profile).pixelRatioCap;
 
     this.renderer = new THREE.WebGLRenderer({ antialias: !this.mobile && !this.software, alpha: false, stencil: false, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -309,6 +318,7 @@ class GraphEngine {
 
     this.scene.add(this.nodeGroup, this.edgeGroup);
     this.buildEnvironment();
+    if (this.profile === 'low' && this.keyLight) this.keyLight.castShadow = false;
     this.applyTheme(document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
     this.resize();
 
@@ -446,7 +456,7 @@ class GraphEngine {
     const width = this.host.clientWidth;
     const height = this.host.clientHeight;
     if (!width || !height) return;
-    const ratio = Math.min(window.devicePixelRatio || 1, this.mobile ? 1.25 : this.software ? 1 : 1.5);
+    const ratio = Math.min(window.devicePixelRatio || 1, this.mobile ? 1.25 : this.software ? 1 : 1.5, this.profilePixelCap);
     this.basePixelRatio = ratio;
     this.width = width;
     this.height = height;
@@ -464,7 +474,7 @@ class GraphEngine {
   }
 
   private applyQuality(level: number) {
-    this.qualityLevel = Math.max(0, Math.min(2, level));
+    this.qualityLevel = Math.max(this.profileFloor, Math.min(2, level));
     this.renderer.setPixelRatio(this.qualityPixelRatio());
     if (this.dust) this.dust.visible = this.qualityLevel < 1;
     if (this.particles) this.particles.visible = this.qualityLevel < 2;
