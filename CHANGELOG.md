@@ -180,3 +180,22 @@ Full reports: `DEBUG_AUDIT.md`, `IMPLEMENTATION_PLAN.md`, `FEATURE_STATUS.md`, `
   `RESPONSIVE_TEST_REPORT.md`, before/after screenshots in `docs/ux-before|after/`.
   Verification: tsc 0, build 0, `npm test` 114/114, `test:ui` 88/88,
   `test:design` axe clean.
+
+## 2026-12-25 (later) — Repository cleanup
+
+- Removed superseded point-in-time documents whose content is absorbed by
+  `CHANGELOG.md` and the current reports: `DEBUG_AUDIT.md`,
+  `IMPLEMENTATION_PLAN.md`, `UI_UX_AUDIT.md` (superseded by
+  `HUMAN_UX_AUDIT.md`), `MASTER_AUDIT.md`, `QA_REPORT.md`,
+  `STABILIZATION_REPORT.md`, `PLATFORM_UPGRADE.md`, `3D_EVOLUTION_AUDIT.md`,
+  and the stale generated route inventory `API_DOCUMENTATION.md`
+  (`docs/API.md` is the canonical API overview). References in `README.md`,
+  `ARCHITECTURE.md`, `REMAINING_ISSUES.md`, and `docs/MIGRATIONS.md` repointed
+  to current docs. Deleted files remain recoverable from git history.
+- Removed one-off `scripts/originals-covers.mjs` (its input artifacts are
+  gitignored/absent; the generated covers are committed and served via
+  `server/originals/catalog.js`).
+- Verified non-deletions by reachability/reference checks: all `src/` modules
+  reachable from `main.tsx`; Draco decoder assets runtime-loaded; originals
+  cover art served from the catalog; `server/db/*` CLI entrypoints wired via
+  `package.json`. `npm test` 114/114, build clean.
