@@ -206,6 +206,48 @@ export async function syncRelationalMirror(pool, data) {
     }
     if (plotIds.length) await query('DELETE FROM plot_versions WHERE id <> ALL($1::text[])', [plotIds]);
     else await query('DELETE FROM plot_versions');
+    const worldIds = [];
+    for (const novel of novels) {
+      for (const world of novel.worlds3d || []) {
+        worldIds.push(world.id);
+        await query(
+          `INSERT INTO world_scenes (novel_id, id, name, data, updated_at)
+           VALUES ($1, $2, $3, $4::jsonb, COALESCE($5::timestamptz, now()))
+           ON CONFLICT (novel_id, id) DO UPDATE SET name = EXCLUDED.name, data = EXCLUDED.data, updated_at = EXCLUDED.updated_at`,
+          [novel.id, world.id, world.name || '', JSON.stringify(world), world.updatedAt || null],
+        );
+      }
+    }
+    if (worldIds.length) await query('DELETE FROM world_scenes WHERE id <> ALL($1::text[])', [worldIds]);
+    else await query('DELETE FROM world_scenes');
+    const designKeys = [];
+    for (const novel of novels) {
+      for (const design of novel.characterDesigns || []) {
+        designKeys.push(`${novel.id}:${design.entityId}`);
+        await query(
+          `INSERT INTO character_designs (novel_id, entity_id, data, updated_at)
+           VALUES ($1, $2, $3::jsonb, COALESCE($4::timestamptz, now()))
+           ON CONFLICT (novel_id, entity_id) DO UPDATE SET data = EXCLUDED.data, updated_at = EXCLUDED.updated_at`,
+          [novel.id, design.entityId, JSON.stringify(design), design.updatedAt || null],
+        );
+      }
+    }
+    if (designKeys.length) await query('DELETE FROM character_designs WHERE (novel_id || chr(58) || entity_id) <> ALL($1::text[])', [designKeys]);
+    else await query('DELETE FROM character_designs');
+    const sceneIds = [];
+    for (const novel of novels) {
+      for (const scene of novel.scenes3d || []) {
+        sceneIds.push(scene.id);
+        await query(
+          `INSERT INTO scenes3d (novel_id, id, name, chapter_id, data, updated_at)
+           VALUES ($1, $2, $3, $4, $5::jsonb, COALESCE($6::timestamptz, now()))
+           ON CONFLICT (novel_id, id) DO UPDATE SET name = EXCLUDED.name, chapter_id = EXCLUDED.chapter_id, data = EXCLUDED.data, updated_at = EXCLUDED.updated_at`,
+          [novel.id, scene.id, scene.name || '', scene.chapterId || null, JSON.stringify(scene), scene.updatedAt || null],
+        );
+      }
+    }
+    if (sceneIds.length) await query('DELETE FROM scenes3d WHERE id <> ALL($1::text[])', [sceneIds]);
+    else await query('DELETE FROM scenes3d');
     return { novels: novels.length };
   });
 }

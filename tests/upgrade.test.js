@@ -103,7 +103,7 @@ test('ComfyUI workflow and image flow stay text-free and validate PNG bytes', as
 
 test('Postgres migrations are numbered, relational, and idempotent with a fake pool', async () => {
   const migrations = listMigrations();
-  assert.deepEqual(migrations.map(m => m.version), ['001_core', '002_indexes', '003_normalize', '004_intelligence']);
+  assert.deepEqual(migrations.map(m => m.version), ['001_core', '002_indexes', '003_normalize', '004_intelligence', '005_phase2']);
   assert.match(migrations[0].sql, /CREATE TABLE IF NOT EXISTS users/);
   assert.match(migrations[0].sql, /REFERENCES users\(id\) ON DELETE CASCADE/);
   assert.match(migrations[0].sql, /inkverse_store/);
@@ -120,7 +120,7 @@ test('Postgres migrations are numbered, relational, and idempotent with a fake p
     async end() {},
   };
   const first = await runMigrations(pool, { log: () => {} });
-  assert.deepEqual(first.ran, ['001_core', '002_indexes', '003_normalize', '004_intelligence']);
+  assert.deepEqual(first.ran, ['001_core', '002_indexes', '003_normalize', '004_intelligence', '005_phase2']);
   const second = await runMigrations(pool, { log: () => {} });
   assert.deepEqual(second.ran, []);
   const backend = new PostgresBackend(pool, { debounceMs: 1 });

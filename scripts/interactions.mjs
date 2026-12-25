@@ -76,6 +76,25 @@ try {
   check('co-author summarise yields accept/reject suggestion', true);
   await page.getByRole('button', { name: 'Reject', exact: true }).click();
 
+  // Phase 2: 3D studio pages render, and the world builder creates a world.
+  for (const [navLabel, heading] of [['3D character creator', '3D character creator'], ['Relationship network', 'Relationship network'], ['Scene composer', 'Cinematic scene composer'], ['3D timeline', '3D story timeline']]) {
+    await page.locator('.nav-item').filter({ hasText: navLabel }).click();
+    await page.getByRole('heading', { name: heading, exact: true }).waitFor({ timeout: 15000 });
+    await page.locator('.scene-viewport canvas').first().waitFor({ timeout: 20000 });
+    check(`page renders with 3D canvas: ${heading}`, true);
+  }
+
+  await page.locator('.nav-item').filter({ hasText: '3D world builder' }).click();
+  await page.getByRole('heading', { name: '3D world builder', exact: true }).waitFor({ timeout: 15000 });
+  await page.locator('.scene-viewport canvas').first().waitFor({ timeout: 20000 });
+  check('page renders with 3D canvas: 3D world builder', true);
+  await page.getByLabel('New world name', { exact: false }).fill('The Pine Coast');
+  await page.getByRole('button', { name: 'Create world', exact: true }).click();
+  await page.getByLabel('Name', { exact: true }).first().waitFor({ timeout: 10000 }).catch(() => {});
+  await page.waitForTimeout(1200);
+  const worldCreated = await page.getByText('Objects in The Pine Coast', { exact: false }).count();
+  check('world creation flow reaches the editor', worldCreated > 0);
+
   await page.screenshot({ path: 'artifacts/graph-focus.png' });
   check('no page errors', errors.length === 0, errors.join('; ').slice(0, 200));
 } finally {

@@ -113,3 +113,36 @@ When no text provider is configured, `summarise` (extractive, algorithmic) and `
 - `POST …/plot/:versionId/derive` — build a beat skeleton from chapters + timeline (fills an empty version, otherwise creates a derived copy).
 - `POST /novels/:id/plot/generate` — `{ premise?, name?, model? }`; AI outline when a provider is configured, otherwise the derived skeleton (`provider: "local-skeleton"`).
 - `GET /novels/:id/plot-analysis` — pacing heuristics: per-chapter word counts, short/long chapter warnings, quiet stretches, ending-hook signal, flat character arcs.
+
+
+## Phase 2 — 3D world building (`server/studio3d.js`)
+
+All routes are token/session-authenticated, project-scoped, and validated (`server/validation.js`). The document store is the source of truth; PostgreSQL mirrors `world_scenes`, `character_designs`, and `scenes3d` (migration 005).
+
+### 3D world scenes
+
+- `GET/POST /novels/:id/worlds3d`; `GET/PATCH/DELETE /novels/:id/worlds3d/:worldId` — a world has `settings { sky: day|dusk|night|dawn, fog, grid, mountainCount 0–60, forestCount 0–80, waterLevel 0–100 }` (PATCH takes these flat), `objects[]`, and saved `states[]`.
+- `POST /novels/:id/worlds3d/:worldId/objects`; `PATCH/DELETE …/objects/:objectId` — objects `{ kind: location|building|mountain|forest|river|ocean|landmark|custom, name, description, entityId?, chapterId?, x/z −40…40, rotY, scale 0.3–4, color?, connections[] }` (max 120/world; linked entity/chapter must exist in-branch).
+- `POST …/objects/:objectId/connect|disconnect` — `{ targetObjectId }` creates/removes a plotted path between two objects.
+- `POST …/states`; `POST …/states/:stateId/restore` — named layout snapshots (max 10 kept). Restoring first auto-saves a `Before restoring …` safety snapshot.
+
+### 3D character creator
+
+- `GET /novels/:id/characters/:characterId/design` → `{ design|null, defaults }`. Defaults derive from the entity profile (e.g. height `182 cm` or `5'9"` → metres).
+- `PUT …/design` — validated params `{ height 1.1–2.4, build 1–5, skinTone, eyeColor, hairStyle: bald|buzz|short|long|ponytail|bun|mohawk, hairColor, outfitTop, outfitBottom, outfitColor, accentColor, pose: stand|heroic|relaxed|action|seated, expression: neutral|smile|serious|fierce|sad|surprised, accessories ⊆ glasses|hat|earring|necklace|cloak|sword, lighting }`. The first save sets the baseline; later saves snapshot the previous design into `versions[]` (last 20). Optional `label`.
+- `POST …/design/outfits` `{ name, params }`; `POST …/outfits/:outfitId/apply` (snapshots current first); `DELETE …/outfits/:outfitId`.
+
+### Relationship network
+
+- `GET /novels/:id/relationship-network?chapter=` — characters + relationships active at that chapter (a relationship with `fromChapter`/`toChapter` only appears inside its range; no chapter = all). Relationships gained optional `strength` (0–100) and chapter-range fields on `POST/PATCH /novels/:id/relationships[/:relationshipId]`.
+
+### Cinematic scene composer
+
+- `GET /novels/:id/scenes3d` → `{ scenes, cameraPresets }`; `GET /novels/:id/scenes3d/templates` — four templates (`tavern-reunion`, `forest-ambush`, `throne-room`, `quiet-bedroom`) with default lighting/camera/objects/dialogue.
+- `POST /novels/:id/scenes3d/from-template` `{ templateId, name?, characterIds[≤12], chapterId? }` — instantiates a scene: characters placed with pose/expression, dialogue lines assigned round-robin, objects placed.
+- `POST /novels/:id/scenes3d`; `GET/PATCH/DELETE …/scenes3d/:sceneId` — `{ name, chapterId?, mangaProjectId?, panelId?, lighting: stage|warm|noir|daylight|moonlit|dusk, transition, camera { preset: wide|medium|close-up|extreme-close-up|over-the-shoulder|high-angle|low-angle|custom, azimuth, elevation, distance, focusIndex }, characters[] { entityId, x, z, rotY, pose, expression }, objects[] { kind, label, x, z, rotY, scale }, dialogue[] { characterId?, text, seconds } }`.
+
+### Writing context & 3D timeline
+
+- `GET /novels/:id/writing-context?chapterId=` — characters mentioned in the chapter (with latest state snapshot and secret-knowledge count), locations mentioned, events set in that chapter, open consistency issues (project + chapter-filtered), top-5 retrieved project memories for the chapter text, and world objects linked to the chapter. Powers the Writing Studio “3D Context” tab.
+- `GET /novels/:id/timeline-3d` → `{ events (all branches, chapter-sorted), lanes (branches), conflicts, maxChapter }`. Conflicts flag events set beyond the current manuscript, negative chapters, and dangling entity references; Historical/Flashback events are exempt from the chapter bound.

@@ -1,0 +1,278 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, Camera, Clock3 } from 'lucide-react';
+import { api } from './api';
+import { useApp } from './context';
+import { Badge, Button, PageHeading } from './ui';
+import { makeLabel } from './figure3d';
+
+interface TimelineEvent {
+  id: string; title: string; chapter: number; date?: string; description?: string;
+  entityIds?: string[]; type?: string; branchId?: string;
+}
+interface Lane { id: string; name: string; }
+interface Conflict { eventId: string; branchId: string; message: string; }
+interface TimelineData { events: TimelineEvent[]; lanes: Lane[]; conflicts: Conflict[]; maxChapter: number; }
+
+const TYPE_COLORS: Record<string, string> = {
+  Historical: '#9aa3b2', Flashback: '#a18cf5', Future: '#e9ad68',
+  Plot: '#60dfbd', Character: '#7bb8f5', World: '#4fae7a', Climax: '#e0655f',
+};
+const TYPE_PALETTE = ['#60dfbd', '#a18cf5', '#e9ad68', '#7bb8f5', '#4fae7a', '#e08bd8'];
+const colorForType = (type?: string) => {
+  if (type && TYPE_COLORS[type]) return TYPE_COLORS[type];
+  let h = 0;
+  for (const ch of type || 'Event') h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return TYPE_PALETTE[h % TYPE_PALETTE.length];
+};
+
+export default function Timeline3DPage() {
+  const { story } = useApp();
+  const [data, setData] = useState<TimelineData>({ events: [], lanes: [], conflicts: [], maxChapter: 0 });
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [error, setError] = useState('');
+
+  const mountRef = useRef<HTMLDivElement>(null);
+  const sceneRef = useRef<any>(null);
+  const dataRef = useRef<TimelineData>(data);
+  dataRef.current = data;
+  const selectedRef = useRef<string | null>(null);
+  selectedRef.current = selectedId;
+
+  const load = useCallback(async () => {
+    try {
+      const result: any = await api(`/novels/${story.id}/timeline-3d?branchId=${story.branchId}`);
+      const next: TimelineData = {
+        events: result.events || [],
+        lanes: result.lanes || [],
+        conflicts: result.conflicts || [],
+        maxChapter: result.maxChapter || 0,
+      };
+      setData(next);
+      setError('');
+      if (!next.events.some(e => e.id === selectedRef.current)) setSelectedId(next.events[0]?.id || null);
+    } catch (loadError: any) { setError(loadError?.message || 'Could not load the 3D timeline.'); }
+  }, [story.id, story.branchId]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const conflictIds = useMemo(() => new Set(data.conflicts.map(c => c.eventId)), [data.conflicts]);
+  const conflictIdsRef = useRef(conflictIds);
+  conflictIdsRef.current = conflictIds;
+
+  const syncScene = useCallback(() => {
+    const refs = sceneRef.current;
+    if (!refs) return;
+    const { THREE, group } = refs;
+    group.clear();
+    const current = dataRef.current;
+    const lanes = current.lanes.length ? current.lanes : [{ id: '', name: story.branchName || 'Main line' }];
+    const scaleX = 2.2;
+    const laneGap = 3.4;
+    const totalWidth = Math.max(4, current.maxChapter) * scaleX;
+    const zFor = (branchId?: string) => {
+      const idx = Math.max(0, lanes.findIndex(l => l.id === branchId));
+      return (idx - (lanes.length - 1) / 2) * laneGap;
+    };
+
+    // Lane rails + chapter ticks
+    const railMat = new THREE.LineBasicMaterial({ color: 0x5a6b7d, transparent: true, opacity: 0.8 });
+    for (const lane of lanes) {
+      const z = zFor(lane.id);
+      const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, z), new THREE.Vector3(totalWidth, 0, z)]);
+      group.add(new THREE.Line(geo, railMat));
+      const label = makeLabel(THREE, lane.name, '#9fb4c8', 0.85);
+      label.position.set(-2.4, 0.5, z);
+      group.add(label);
+    }
+    const tickMat = new THREE.LineBasicMaterial({ color: 0x3d4a5a });
+    for (let ch = 0; ch <= Math.max(0, current.maxChapter); ch++) {
+      const geo = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(ch * scaleX, 0, zFor(lanes[0]?.id) - laneGap * 0.3),
+        new THREE.Vector3(ch * scaleX, 0, zFor(lanes[lanes.length - 1]?.id) + laneGap * 0.3),
+      ]);
+      group.add(new THREE.Line(geo, tickMat));
+      const tickLabel = makeLabel(THREE, `Ch ${ch}`, '#7d8aa0', 0.55);
+      tickLabel.position.set(ch * scaleX, -0.55, zFor(lanes[lanes.length - 1]?.id) + laneGap * 0.75);
+      group.add(tickLabel);
+    }
+
+    // Events
+    for (const event of current.events) {
+      const x = Math.max(0, Number(event.chapter) || 0) * scaleX;
+      const z = zFor(event.branchId);
+      const isConflict = conflictIdsRef.current.has(event.id);
+      const isSel = event.id === selectedRef.current;
+      const mesh = new THREE.Mesh(
+        new THREE.SphereGeometry(isSel ? 0.42 : 0.3, 20, 16),
+        new THREE.MeshStandardMaterial({
+          color: isConflict ? '#e0655f' : colorForType(event.type),
+          roughness: 0.35, metalness: 0.15,
+          emissive: isSel ? 0x2a6b57 : isConflict ? 0x5a1610 : 0x000000,
+        }),
+      );
+      mesh.position.set(x, 0.35, z);
+      mesh.userData.eventId = event.id;
+      const label = makeLabel(THREE, event.title, isConflict ? '#ffb3ab' : '#ffffff', isSel ? 1 : 0.8);
+      label.position.set(x, 1.25, z);
+      label.userData.eventId = event.id;
+      group.add(mesh, label);
+    }
+  }, [story.branchName]);
+
+  useEffect(() => { syncScene(); }, [data, selectedId, syncScene]);
+
+  useEffect(() => {
+    let disposed = false;
+    let cleanup: (() => void) | undefined;
+    (async () => {
+      const THREE = await import('three');
+      const { OrbitControls } = await import('three/addons/controls/OrbitControls.js');
+      if (disposed || !mountRef.current) return;
+      const mount = mountRef.current;
+      const renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(mount.clientWidth, mount.clientHeight);
+      mount.appendChild(renderer.domElement);
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color('#11151f');
+      scene.fog = new THREE.Fog('#11151f', 30, 80);
+      const camera = new THREE.PerspectiveCamera(50, mount.clientWidth / mount.clientHeight, 0.1, 300);
+      camera.position.set(10, 9, 14);
+      const controls = new OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.target.set(6, 0.4, 0);
+      scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x232733, 1.0));
+      const key = new THREE.DirectionalLight(0xffffff, 1.3);
+      key.position.set(8, 14, 8);
+      scene.add(key);
+      const group = new THREE.Group();
+      scene.add(group);
+      sceneRef.current = { THREE, scene, camera, renderer, controls, group };
+
+      const raycaster = new THREE.Raycaster();
+      const pointer = new THREE.Vector2();
+      const onClick = (event: MouseEvent) => {
+        const rect = renderer.domElement.getBoundingClientRect();
+        pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+        pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+        raycaster.setFromCamera(pointer, camera);
+        const hits = raycaster.intersectObjects(group.children, true);
+        for (const hit of hits) {
+          if (hit.object.userData.eventId) { setSelectedId(hit.object.userData.eventId); return; }
+        }
+      };
+      renderer.domElement.addEventListener('click', onClick);
+      syncScene();
+      let raf = 0;
+      const loop = () => { raf = requestAnimationFrame(loop); controls.update(); renderer.render(scene, camera); };
+      loop();
+      const resize = () => {
+        renderer.setSize(mount.clientWidth, mount.clientHeight);
+        camera.aspect = mount.clientWidth / mount.clientHeight;
+        camera.updateProjectionMatrix();
+      };
+      const observer = new ResizeObserver(resize);
+      observer.observe(mount);
+      cleanup = () => {
+        cancelAnimationFrame(raf);
+        observer.disconnect();
+        renderer.domElement.removeEventListener('click', onClick);
+        controls.dispose();
+        renderer.dispose();
+        mount.removeChild(renderer.domElement);
+        sceneRef.current = null;
+      };
+    })();
+    return () => { disposed = true; cleanup?.(); };
+  }, [syncScene]);
+
+  const cameraPreset = (name: string) => {
+    const refs = sceneRef.current;
+    if (!refs) return;
+    const { THREE, camera, controls } = refs;
+    const width = Math.max(8, dataRef.current.maxChapter * 2.2);
+    const center = new THREE.Vector3(width / 2, 0.4, 0);
+    if (name === 'front') camera.position.set(width / 2, 2.5, Math.max(12, width * 0.9));
+    else if (name === 'side') camera.position.set(width + 7, 3, 0);
+    else if (name === 'top') camera.position.set(width / 2, Math.max(16, width * 1.1), 0.01);
+    else camera.position.set(width / 2 + 8, 9, 13);
+    controls.target.copy(center);
+    controls.update();
+  };
+
+  const selected = data.events.find(e => e.id === selectedId) || null;
+  const typesPresent = [...new Set(data.events.map(e => e.type || 'Event'))];
+  const nameOf = (id: string) => story.data.entities.find(e => e.id === id)?.name || 'another branch';
+  const laneName = (branchId?: string) => data.lanes.find(l => l.id === branchId)?.name || story.branchName || 'Main line';
+
+  return (
+    <>
+      <PageHeading eyebrow="PHASE 2 · 3D STORY TIMELINE" title="3D story timeline" description="Your whole chronology as a navigable 3D ribbon: branches run as parallel lanes, chapters form the spine, and chronology problems glow red. The classic 2D timeline stays available under “Timeline”." />
+      <div className="studio3d-layout">
+        <section className="card studio3d-main">
+          <div className="studio3d-toolbar">
+            <div className="chip-row" role="group" aria-label="Timeline camera presets">
+              <Button icon={Camera} onClick={() => cameraPreset('front')}>Front</Button>
+              <Button icon={Camera} onClick={() => cameraPreset('side')}>Side</Button>
+              <Button icon={Camera} onClick={() => cameraPreset('top')}>Top</Button>
+              <Button icon={Camera} onClick={() => cameraPreset('overview')}>Overview</Button>
+            </div>
+            <Badge tone="neutral"><Clock3 size={13} /> {data.events.length} events · {data.lanes.length || 1} lanes · chapters 0–{data.maxChapter}</Badge>
+          </div>
+          <div ref={mountRef} className="scene-viewport" role="img" aria-label="3D timeline of story events across branches. Drag to orbit; click an event for details." />
+          {error && <p className="muted" role="alert">{error}</p>}
+          <div className="chip-row" aria-label="Event type legend">
+            {typesPresent.map(type => <span key={type} className="chip"><span className="chip-dot" style={{ background: colorForType(type) }} />{type}</span>)}
+            <span className="chip"><span className="chip-dot" style={{ background: '#e0655f' }} />chronology flag</span>
+          </div>
+          <h3 className="studio3d-subtitle">Events (chapter order)</h3>
+          <div className="chip-row">
+            {data.events.map(event => (
+              <button key={`${event.branchId}-${event.id}`} type="button" className={`chip ${event.id === selectedId ? 'chip-active' : ''}`} onClick={() => setSelectedId(event.id)} aria-pressed={event.id === selectedId}>
+                <span className="chip-dot" style={{ background: conflictIds.has(event.id) ? '#e0655f' : colorForType(event.type) }} />
+                Ch {event.chapter} · {event.title}
+              </button>
+            ))}
+            {data.events.length === 0 && <span className="muted small">No timeline events yet — add events in the Timeline page.</span>}
+          </div>
+        </section>
+
+        <aside className="studio3d-side">
+          <section className="card">
+            <h3>{selected ? selected.title : 'Select an event'}</h3>
+            {selected ? (
+              <>
+                <div className="chip-row">
+                  <Badge tone="neutral">{selected.type || 'Event'}</Badge>
+                  <Badge tone="neutral">Chapter {selected.chapter}</Badge>
+                  <Badge tone="neutral">{laneName(selected.branchId)}</Badge>
+                  {conflictIds.has(selected.id) && <Badge tone="critical">Chronology flag</Badge>}
+                </div>
+                {selected.date && <p className="muted small">Date in story: {selected.date}</p>}
+                {selected.description && <p>{selected.description}</p>}
+                {(selected.entityIds || []).length > 0 && (
+                  <p className="muted small">Involves: {selected.entityIds!.map(nameOf).join(', ')}</p>
+                )}
+                {!selected.description && <p className="muted small">No description recorded. Edit this event in the Timeline page.</p>}
+              </>
+            ) : <p className="muted small">Click an event in the ribbon, or pick one from the list, to see its details here.</p>}
+          </section>
+
+          <section className="card">
+            <h3><AlertTriangle size={15} /> Chronology flags</h3>
+            <div className="stack-list">
+              {data.conflicts.map((conflict, i) => (
+                <button key={i} type="button" className="list-row" onClick={() => setSelectedId(conflict.eventId)}>
+                  <span>{conflict.message}</span>
+                </button>
+              ))}
+              {data.conflicts.length === 0 && <p className="muted small">Nothing flagged: every dated event sits inside the written chapters and references exist in their branch. Historical and flashback events are exempt from the chapter bound by design.</p>}
+            </div>
+            <p className="muted small">Flags are questions, never edits — resolve them in the event editor or with the Story Consistency page.</p>
+          </section>
+        </aside>
+      </div>
+    </>
+  );
+}
+
