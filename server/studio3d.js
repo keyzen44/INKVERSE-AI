@@ -59,8 +59,51 @@ function cleanIkTarget(value) {
   if (value === null || !value || typeof value !== 'object' || Array.isArray(value)) return null;
   return { x: clampNum(value.x, 0, -0.8, 0.8), y: clampNum(value.y, -0.3, -1, 0.2) };
 }
-function cleanDesignParams(input) {
-  const src = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
+const BUILD_TYPES = ['neutral', 'lean', 'athletic', 'curvy', 'heavy'];
+const HEAD_CONSTRUCTIONS = ['sphere', 'box'];
+const TOPOLOGY_PRESETS = ['a', 'b', 'c', 'd'];
+const SHADER_STYLES = ['flat', 'toon', 'soft'];
+
+/** Flatten a v2 character spec ({version:2, meta, head, body, outfit[], hair, eyes, style})
+ * into flat design params. This is the v1 -> v2 migration path: older flat payloads pass
+ * through untouched (defaults fill the new fields), v2 payloads map onto the same keys. */
+function flattenSpecV2(raw) {
+  const out = {};
+  const obj = v => (v && typeof v === 'object' && !Array.isArray(v)) ? v : {};
+  const meta = obj(raw.meta), head = obj(raw.head), body = obj(raw.body), eyes = obj(raw.eyes), hair = obj(raw.hair), style = obj(raw.style);
+  const morphs = { ...obj(head.morphs), ...obj(body.morphs), ...obj(eyes.morphs) };
+  for (const key of ['jawWidth', 'chinLength', 'cheekFullness', 'noseSize', 'earSize', 'lipFullness', 'eyeScale', 'eyeSpacing', 'browThickness', 'muscle', 'breadth', 'hipScale', 'armLength', 'legLength', 'headScale', 'handScale', 'height']) {
+    if (morphs[key] !== undefined) out[key] = morphs[key];
+  }
+  if (morphs.shoulderWidth !== undefined && out.breadth === undefined) out.breadth = morphs.shoulderWidth;
+  if (morphs.hipWidth !== undefined && out.hipScale === undefined) out.hipScale = morphs.hipWidth;
+  if (typeof morphs.eyeShape === 'string') out.eyeShape = morphs.eyeShape;
+  if (Number.isFinite(Number(meta.heightCm))) out.height = Number(meta.heightCm) / 100;
+  if (meta.age !== undefined) out.age = meta.age;
+  if (BUILD_TYPES.includes(meta.build)) out.buildType = meta.build;
+  if (typeof head.construction === 'string') out.construction = head.construction === 'box-subdivision' ? 'box' : head.construction;
+  if (TOPOLOGY_PRESETS.includes(head.mouthTopology)) out.mouthTopology = head.mouthTopology;
+  if (TOPOLOGY_PRESETS.includes(head.noseTopology)) out.noseTopology = head.noseTopology;
+  if (body.subdivisionLevel !== undefined) out.subdivisionLevel = body.subdivisionLevel;
+  if (typeof hair.assetId === 'string') out.hairStyle = hair.assetId;
+  if (typeof hair.colorHex === 'string') out.hairColor = hair.colorHex;
+  if (typeof eyes.colorHex === 'string') out.eyeColor = eyes.colorHex;
+  if (SHADER_STYLES.includes(style.shader)) out.styleShader = style.shader;
+  if (typeof style.outline === 'boolean') out.styleOutline = style.outline;
+  if (Array.isArray(raw.outfit)) for (const item of raw.outfit) {
+    if (!item || typeof item !== 'object') continue;
+    const slot = String(item.slot || '');
+    if (slot === 'top') { if (item.assetId) out.outfitTop = item.assetId; if (item.colorHex) out.outfitColor = item.colorHex; }
+    else if (slot === 'bottom') { if (item.assetId) out.outfitBottom = item.assetId; if (item.colorHex) out.bottomColor = item.colorHex; }
+    else if (slot === 'footwear' || slot === 'shoes') { if (item.assetId) out.shoeStyle = item.assetId; if (item.colorHex) out.shoeColor = item.colorHex; }
+    else if (slot === 'gloves' && item.colorHex) out.gloveColor = item.colorHex;
+  }
+  return out;
+}
+
+export function cleanDesignParams(input) {
+  const rawInput = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
+  const src = { ...flattenSpecV2(rawInput), ...rawInput }; // flat keys win over nested spec
   const out = {};
   const str = (key, max = 40) => { if (typeof src[key] === 'string') out[key] = src[key].slice(0, max); };
   if (Number.isFinite(Number(src.height))) out.height = clampNum(src.height, 1.75, 1.1, 2.4);
@@ -81,6 +124,16 @@ function cleanDesignParams(input) {
   if (typeof src.bangs === 'boolean') out.bangs = src.bangs;
   for (const [key, lo, hi] of [['eyeSpacing', 0.8, 1.25], ['cheekFullness', 0.8, 1.3], ['lipFullness', 0.7, 1.5], ['browThickness', 0.6, 1.6], ['handScale', 0.8, 1.3], ['expressionIntensity', 0, 1], ['hairLength', 0.5, 1.8]]) if (Number.isFinite(Number(src[key]))) out[key] = clampNum(src[key], 1, lo, hi);
   if (src.skeletonPose !== undefined) out.skeletonPose = cleanSkeletonPose(src.skeletonPose);
+  // Character topology pipeline (v2, additive)
+  if (HEAD_CONSTRUCTIONS.includes(src.construction)) out.construction = src.construction;
+  if (TOPOLOGY_PRESETS.includes(src.mouthTopology)) out.mouthTopology = src.mouthTopology;
+  if (TOPOLOGY_PRESETS.includes(src.noseTopology)) out.noseTopology = src.noseTopology;
+  if (BUILD_TYPES.includes(src.buildType)) out.buildType = src.buildType;
+  if (Number.isFinite(Number(src.hipScale))) out.hipScale = clampNum(src.hipScale, 1, 0.8, 1.35);
+  if (Number.isFinite(Number(src.age))) out.age = Math.round(clampNum(src.age, 0, 0, 120));
+  if (SHADER_STYLES.includes(src.styleShader)) out.styleShader = src.styleShader;
+  if (typeof src.styleOutline === 'boolean') out.styleOutline = src.styleOutline;
+  if (Number.isFinite(Number(src.subdivisionLevel))) out.subdivisionLevel = Math.round(clampNum(src.subdivisionLevel, 0, 0, 3));
   return out;
 }
 export const CAMERA_PRESETS = ['wide', 'medium', 'close-up', 'extreme-close-up', 'over-the-shoulder', 'high-angle', 'low-angle', 'custom'];
@@ -92,6 +145,8 @@ export const DESIGN_DEFAULTS = {
   noseSize: 1, earSize: 1, jawWidth: 1, chinLength: 1, eyeScale: 1, armLength: 1, legLength: 1, muscle: 0, roughness: 0.75, metalness: 0, skeletonPose: {},
   eyeSpacing: 1, eyeShape: 'round', browThickness: 1, lipFullness: 1, cheekFullness: 1, expressionIntensity: 1, handScale: 1,
   hairLength: 1, hairHighlight: '', bangs: false, bottomColor: '', shoeColor: '#23252c', shoeStyle: 'flats', backdrop: '', gloveColor: '#1c1e24',
+  construction: 'sphere', mouthTopology: 'a', noseTopology: 'a', buildType: 'neutral', hipScale: 1, age: 0,
+  styleShader: 'flat', styleOutline: false, subdivisionLevel: 0,
 };
 
 export function defaultDesignFor(entity) {
@@ -443,7 +498,7 @@ export function attachStudio3d(app, store, storage = createStorage()) {
     });
   }));
 
-  const DESIGN_KEYS = ['height', 'build', 'skinTone', 'eyeColor', 'hairStyle', 'hairColor', 'outfitTop', 'outfitBottom', 'outfitColor', 'accentColor', 'pose', 'expression', 'accessories', 'lighting', 'headScale', 'breadth', 'materialFinish', 'poseJoints', 'ikTarget', 'noseSize', 'earSize', 'jawWidth', 'chinLength', 'eyeScale', 'armLength', 'legLength', 'muscle', 'roughness', 'metalness', 'skeletonPose', 'eyeSpacing', 'eyeShape', 'browThickness', 'lipFullness', 'cheekFullness', 'expressionIntensity', 'handScale', 'hairLength', 'hairHighlight', 'bangs', 'bottomColor', 'shoeColor', 'shoeStyle', 'backdrop', 'gloveColor'];
+  const DESIGN_KEYS = ['height', 'build', 'skinTone', 'eyeColor', 'hairStyle', 'hairColor', 'outfitTop', 'outfitBottom', 'outfitColor', 'accentColor', 'pose', 'expression', 'accessories', 'lighting', 'headScale', 'breadth', 'materialFinish', 'poseJoints', 'ikTarget', 'noseSize', 'earSize', 'jawWidth', 'chinLength', 'eyeScale', 'armLength', 'legLength', 'muscle', 'roughness', 'metalness', 'skeletonPose', 'eyeSpacing', 'eyeShape', 'browThickness', 'lipFullness', 'cheekFullness', 'expressionIntensity', 'handScale', 'hairLength', 'hairHighlight', 'bangs', 'bottomColor', 'shoeColor', 'shoeStyle', 'backdrop', 'gloveColor', 'construction', 'mouthTopology', 'noseTopology', 'buildType', 'hipScale', 'age', 'styleShader', 'styleOutline', 'subdivisionLevel'];
   app.put('/api/novels/:id/characters/:characterId/design', route((req, res) => {
     const { novel, branch } = branchOf(store, req);
     const character = findCharacter(branch.data, req.params.characterId);
@@ -457,6 +512,11 @@ export function attachStudio3d(app, store, storage = createStorage()) {
     if (!isFirstDesign) entry.versions.push({ ...entry.current, label: req.body.label || undefined, at: nowIso() });
     if (entry.versions.length > 20) entry.versions = entry.versions.slice(-20);
     for (const key of DESIGN_KEYS) if (req.body[key] !== undefined) entry.current[key] = req.body[key];
+    // v2 nested character spec ({version:2, meta, head, body, outfit[], hair, eyes, style})
+    // maps onto the same flat keys; flat keys already copied above win.
+    if (req.body.head || req.body.body || req.body.meta || req.body.eyes || req.body.style || Array.isArray(req.body.outfit)) {
+      Object.assign(entry.current, cleanDesignParams(req.body));
+    }
     if (req.body.poseJoints !== undefined) entry.current.poseJoints = cleanPoseJoints(req.body.poseJoints);
     if (req.body.ikTarget !== undefined) entry.current.ikTarget = cleanIkTarget(req.body.ikTarget);
     if (req.body.skeletonPose !== undefined) entry.current.skeletonPose = cleanSkeletonPose(req.body.skeletonPose);
