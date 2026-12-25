@@ -14,7 +14,9 @@
     "test:originals:ui": "node scripts/originals-qa.mjs",
     "test:ui": "node scripts/smoke.mjs && node scripts/design-qa.mjs after --axe",
     "test:design": "node scripts/design-qa.mjs after --axe",
-    "db:migrate": "node server/db/migrate.js"
+    "db:migrate": "node server/db/migrate.js",
+    "db:backup": "node server/db/backup.js backup",
+    "db:restore": "node server/db/backup.js restore"
   },
   "dependencies": {
     "@fontsource/inter": "^5.2.6",

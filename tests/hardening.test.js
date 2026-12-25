@@ -92,3 +92,85 @@ test.after(async () => {
     fs.rmSync(server.directory, { recursive: true, force: true });
   }
 });
+
+/* ---------------- Phase 2: PostgreSQL mirror + backup/restore ---------------- */
+
+import { listMigrations, syncRelationalMirror, backupToFile, restoreFromFile } from '../server/postgres.js';
+import { makeNovel } from '../server/seed.js';
+
+class FakePool {
+  constructor({ failOn = null, doc = null } = {}) { this.queries = []; this.failOn = failOn; this.doc = doc; this.applied = new Set(); }
+  async query(text, params = []) {
+    this.queries.push({ text: String(text), params });
+    if (this.failOn && String(text).includes(this.failOn)) throw new Error('simulated failure');
+    if (String(text).startsWith('SELECT version FROM inkverse_migrations')) return { rows: [...this.applied].map(version => ({ version })) };
+    if (String(text).startsWith('INSERT INTO inkverse_migrations')) { this.applied.add(params[0]); return { rows: [] }; }
+    if (String(text).startsWith('SELECT data')) return { rows: this.doc ? [{ data: this.doc, schema_version: this.doc.schemaVersion || 4, updated_at: null }] : [] };
+    return { rows: [] };
+  }
+  async connect() { const pool = this; return { query: (t, p) => pool.query(t, p), release() {} }; }
+  async end() {}
+}
+
+function mirrorFixture() {
+  const novel = makeNovel('Mirror Story', 'Fantasy');
+  novel.ownerId = 'user-1';
+  const branch = novel.branches[0];
+  branch.data.entities.push({ id: 'c1', name: 'Kael', type: 'Character' });
+  branch.data.chapters.push({ id: 'ch1', number: 1, title: 'One', status: 'Draft', revision: 2, content: 'Words.' });
+  return {
+    schemaVersion: 4, novels: [novel],
+    accounts: [], community: [{ id: 'cm1', novelId: novel.id, userId: 'user-2', authorId: 'user-1', type: 'comment', text: 'Nice', hidden: false, created: '2026-12-24T00:00:00Z' }],
+    notifications: [{ id: 'n1', userId: 'user-1', message: 'Hello', read: false, created: '2026-12-24T00:00:00Z' }],
+    reading: [{ userId: 'user-2', novelId: novel.id, chapterId: 'ch1', progress: 40, bookmarked: true }],
+    files: [{ id: 'f1', ownerId: 'user-1', name: 'cover.png', mime: 'image/png', size: 123, storageKey: 'user-1/f1.png', public: false, created: '2026-12-24T00:00:00Z' }],
+  };
+}
+
+test('migration 003 normalizes branches/chapters/characters/comments/notifications/files with FKs', () => {
+  const migrations = listMigrations();
+  assert.deepEqual(migrations.map(m => m.version), ['001_core', '002_indexes', '003_normalize']);
+  const sql = migrations[2].sql;
+  for (const table of ['branches', 'chapters', 'characters', 'comments', 'notifications', 'files']) assert.match(sql, new RegExp(`CREATE TABLE IF NOT EXISTS ${table}`));
+  assert.match(sql, /REFERENCES novels\(id\) ON DELETE CASCADE/);
+});
+
+test('relational mirror sync writes all tables in one transaction', async () => {
+  const pool = new FakePool();
+  const data = mirrorFixture();
+  await syncRelationalMirror(pool, data);
+  const texts = pool.queries.map(q => q.text);
+  assert.equal(texts[0], 'BEGIN');
+  assert.equal(texts.at(-1), 'COMMIT');
+  for (const marker of ['INSERT INTO novels', 'INSERT INTO branches', 'INSERT INTO chapters', 'INSERT INTO characters', 'INSERT INTO comments', 'INSERT INTO notifications', 'INSERT INTO reading_progress', 'INSERT INTO files']) {
+    assert.ok(texts.some(t => t.includes(marker)), marker);
+  }
+});
+
+test('relational mirror rolls back on failure', async () => {
+  const pool = new FakePool({ failOn: 'INSERT INTO chapters' });
+  await assert.rejects(syncRelationalMirror(pool, mirrorFixture()), /simulated failure/);
+  const texts = pool.queries.map(q => q.text);
+  assert.ok(texts.includes('ROLLBACK'));
+  assert.ok(!texts.includes('COMMIT'));
+});
+
+test('backup and restore round-trip through the Postgres document', async () => {
+  const data = mirrorFixture();
+  const source = new FakePool({ doc: data });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'inkverse-backup-'));
+  const target = path.join(dir, 'backup.json');
+  try {
+    const backed = await backupToFile(source, target);
+    assert.equal(backed.novels, 1);
+    const manifest = JSON.parse(fs.readFileSync(target, 'utf8'));
+    assert.equal(manifest.kind, 'inkverse-backup');
+    assert.equal(manifest.data.novels[0].title, 'Mirror Story');
+    const dest = new FakePool();
+    const restored = await restoreFromFile(dest, target);
+    assert.equal(restored.novels, 1);
+    assert.ok(dest.queries.some(q => q.text.includes('INSERT INTO inkverse_store')));
+    assert.ok(dest.queries.some(q => q.text.includes('INSERT INTO chapters')));
+    await assert.rejects(restoreFromFile(dest, path.join(dir, 'missing.json')));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

@@ -39,6 +39,159 @@ export async function runMigrations(pool, { dir = migrationsDir, log = () => {} 
   return { applied: [...applied], ran: pending.map(migration => migration.version) };
 }
 
+
+async function withTransaction(pool, fn) {
+  const client = typeof pool.connect === 'function' ? await pool.connect() : null;
+  const query = client ? (text, params) => client.query(text, params) : (text, params) => pool.query(text, params);
+  try {
+    await query('BEGIN');
+    const result = await fn(query);
+    await query('COMMIT');
+    return result;
+  } catch (error) {
+    await query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client?.release?.();
+  }
+}
+
+/**
+ * Mirror the store document into relational tables (novels, branches,
+ * chapters, characters, comments, notifications, reading progress, files)
+ * inside one transaction. The document remains the source of truth; these
+ * tables give FK integrity and indexes for queries like chapter lists,
+ * character searches, comment feeds, and unread counts.
+ */
+export async function syncRelationalMirror(pool, data) {
+  const novels = Array.isArray(data?.novels) ? data.novels : [];
+  return withTransaction(pool, async (query) => {
+    const novelIds = [];
+    for (const novel of novels) {
+      novelIds.push(novel.id);
+      await query(
+        `INSERT INTO novels (id, owner_id, title, genre, visibility, publication, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6::jsonb, now())
+         ON CONFLICT (id) DO UPDATE SET owner_id = EXCLUDED.owner_id, title = EXCLUDED.title, genre = EXCLUDED.genre,
+           visibility = EXCLUDED.visibility, publication = EXCLUDED.publication, updated_at = now()`,
+        [novel.id, novel.ownerId || null, novel.title || '', novel.genre || '', novel.publication?.visibility || 'private', JSON.stringify(novel.publication || {})],
+      );
+    }
+    if (novelIds.length) await query('DELETE FROM novels WHERE id <> ALL($1::text[])', [novelIds]);
+    for (const novel of novels) {
+      const branchIds = [];
+      for (const branch of novel.branches || []) {
+        branchIds.push(branch.id);
+        await query(
+          `INSERT INTO branches (novel_id, id, name, status, fork_chapter, is_main, data, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, now())
+           ON CONFLICT (novel_id, id) DO UPDATE SET name = EXCLUDED.name, status = EXCLUDED.status,
+             fork_chapter = EXCLUDED.fork_chapter, is_main = EXCLUDED.is_main, data = EXCLUDED.data, updated_at = now()`,
+          [novel.id, branch.id, branch.name || '', branch.status || '', Number(branch.forkChapter || 0), branch.id === novel.mainBranchId, JSON.stringify(branch.data || {})],
+        );
+        const chapterIds = [];
+        for (const chapter of branch.data?.chapters || []) {
+          chapterIds.push(chapter.id);
+          await query(
+            `INSERT INTO chapters (novel_id, branch_id, chapter_id, number, title, status, revision, content, published, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())
+             ON CONFLICT (novel_id, branch_id, chapter_id) DO UPDATE SET number = EXCLUDED.number, title = EXCLUDED.title,
+               status = EXCLUDED.status, revision = EXCLUDED.revision, content = EXCLUDED.content,
+               published = EXCLUDED.published, updated_at = now()`,
+            [novel.id, branch.id, chapter.id, Number(chapter.number || 0), chapter.title || '', chapter.status || '', Number(chapter.revision || 1), chapter.content || '', novel.publication?.chapters?.[chapter.id]?.published === true],
+          );
+        }
+        if (chapterIds.length) await query('DELETE FROM chapters WHERE novel_id = $1 AND branch_id = $2 AND chapter_id <> ALL($3::text[])', [novel.id, branch.id, chapterIds]);
+        else await query('DELETE FROM chapters WHERE novel_id = $1 AND branch_id = $2', [novel.id, branch.id]);
+        const entityIds = [];
+        for (const entity of branch.data?.entities || []) {
+          entityIds.push(entity.id);
+          await query(
+            `INSERT INTO characters (novel_id, branch_id, entity_id, name, entity_type, data)
+             VALUES ($1, $2, $3, $4, $5, $6::jsonb)
+             ON CONFLICT (novel_id, branch_id, entity_id) DO UPDATE SET name = EXCLUDED.name, entity_type = EXCLUDED.entity_type, data = EXCLUDED.data`,
+            [novel.id, branch.id, entity.id, entity.name || '', entity.type || '', JSON.stringify(entity)],
+          );
+        }
+        if (entityIds.length) await query('DELETE FROM characters WHERE novel_id = $1 AND branch_id = $2 AND entity_id <> ALL($3::text[])', [novel.id, branch.id, entityIds]);
+        else await query('DELETE FROM characters WHERE novel_id = $1 AND branch_id = $2', [novel.id, branch.id]);
+      }
+      if (branchIds.length) await query('DELETE FROM branches WHERE novel_id = $1 AND id <> ALL($2::text[])', [novel.id, branchIds]);
+    }
+    const commentIds = [];
+    for (const entry of data.community || []) {
+      commentIds.push(entry.id);
+      await query(
+        `INSERT INTO comments (id, novel_id, user_id, author_id, type, text, rating, hidden, created_at, data)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::timestamptz, $10::jsonb)
+         ON CONFLICT (id) DO UPDATE SET novel_id = EXCLUDED.novel_id, user_id = EXCLUDED.user_id, author_id = EXCLUDED.author_id,
+           type = EXCLUDED.type, text = EXCLUDED.text, rating = EXCLUDED.rating, hidden = EXCLUDED.hidden, created_at = EXCLUDED.created_at, data = EXCLUDED.data`,
+        [entry.id, entry.novelId || null, entry.userId || null, entry.authorId || null, entry.type || '', entry.text || '', entry.rating ?? null, entry.hidden === true, entry.created || null, JSON.stringify(entry)],
+      );
+    }
+    if (commentIds.length) await query('DELETE FROM comments WHERE id <> ALL($1::text[])', [commentIds]);
+    else await query('DELETE FROM comments');
+    for (const entry of data.notifications || []) {
+      await query(
+        `INSERT INTO notifications (id, user_id, message, read, created_at, data)
+         VALUES ($1, $2, $3, $4, $5::timestamptz, $6::jsonb)
+         ON CONFLICT (id) DO UPDATE SET user_id = EXCLUDED.user_id, message = EXCLUDED.message, read = EXCLUDED.read, created_at = EXCLUDED.created_at, data = EXCLUDED.data`,
+        [entry.id, entry.userId, entry.message || '', entry.read === true, entry.created || null, JSON.stringify(entry)],
+      );
+    }
+    const notificationIds = (data.notifications || []).map(n => n.id);
+    if (notificationIds.length) await query('DELETE FROM notifications WHERE id <> ALL($1::text[])', [notificationIds]);
+    else await query('DELETE FROM notifications');
+    for (const entry of data.reading || []) {
+      await query(
+        `INSERT INTO reading_progress (user_id, novel_id, chapter_id, progress, bookmarked, updated_at)
+         VALUES ($1, $2, $3, $4, $5, now())
+         ON CONFLICT (user_id, novel_id) DO UPDATE SET chapter_id = EXCLUDED.chapter_id, progress = EXCLUDED.progress, bookmarked = EXCLUDED.bookmarked, updated_at = now()`,
+        [entry.userId, entry.novelId, entry.chapterId || null, Number(entry.progress || 0), entry.bookmarked === true],
+      );
+    }
+    const readingKeys = (data.reading || []).map(r => r.userId);
+    if (readingKeys.length) await query('DELETE FROM reading_progress WHERE user_id = ANY($1::text[]) AND novel_id <> ALL($2::text[])', [readingKeys, novels.map(n => n.id)]);
+    for (const file of data.files || []) {
+      await query(
+        `INSERT INTO files (id, owner_id, name, mime, size, storage_key, public, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8::timestamptz)
+         ON CONFLICT (id) DO UPDATE SET owner_id = EXCLUDED.owner_id, name = EXCLUDED.name, mime = EXCLUDED.mime, size = EXCLUDED.size, storage_key = EXCLUDED.storage_key, public = EXCLUDED.public`,
+        [file.id, file.ownerId, file.name || '', file.mime || '', Number(file.size || 0), file.storageKey || '', file.public === true, file.created || null],
+      );
+    }
+    return { novels: novels.length };
+  });
+}
+
+async function upsertStoreDocument(pool, data) {
+  await pool.query(
+    `INSERT INTO inkverse_store (id, schema_version, data, updated_at) VALUES (1, $1, $2::jsonb, now())
+     ON CONFLICT (id) DO UPDATE SET schema_version = EXCLUDED.schema_version, data = EXCLUDED.data, updated_at = now()`,
+    [Number(data?.schemaVersion || 2), JSON.stringify(data)],
+  );
+}
+
+/** Logical backup: export the store document to a timestamped JSON file. */
+export async function backupToFile(pool, targetPath) {
+  const { rows } = await pool.query('SELECT data, schema_version, updated_at FROM inkverse_store WHERE id = 1');
+  if (!rows.length) throw new Error('No Inkverse store document found in PostgreSQL to back up.');
+  const data = typeof rows[0].data === 'string' ? JSON.parse(rows[0].data) : rows[0].data;
+  const manifest = { kind: 'inkverse-backup', version: 1, exportedAt: new Date().toISOString(), source: 'postgres', schemaVersion: rows[0].schema_version, sourceUpdatedAt: rows[0].updated_at || null, data };
+  fs.mkdirSync(path.dirname(path.resolve(targetPath)), { recursive: true });
+  fs.writeFileSync(targetPath, JSON.stringify(manifest, null, 2));
+  return { path: targetPath, schemaVersion: manifest.schemaVersion, novels: data.novels?.length || 0 };
+}
+
+/** Restore a backup file produced by backupToFile (document + relational mirror). */
+export async function restoreFromFile(pool, sourcePath) {
+  const manifest = JSON.parse(fs.readFileSync(sourcePath, 'utf8'));
+  if (manifest.kind !== 'inkverse-backup' || !manifest.data || !Array.isArray(manifest.data.novels)) throw new Error('Not a valid Inkverse backup file.');
+  await upsertStoreDocument(pool, manifest.data);
+  await syncRelationalMirror(pool, manifest.data);
+  return { schemaVersion: manifest.data.schemaVersion || null, novels: manifest.data.novels.length };
+}
+
 /**
  * PostgreSQL persistence backend for the Store document.
  * The whole store (accounts, novels, branches, journals, reader data) is
@@ -66,12 +219,13 @@ export class PostgresBackend {
   }
 
   async saveNow(data) {
-    const payload = JSON.stringify(data);
-    await this.pool.query(
-      `INSERT INTO inkverse_store (id, schema_version, data, updated_at) VALUES (1, $1, $2::jsonb, now())
-       ON CONFLICT (id) DO UPDATE SET schema_version = EXCLUDED.schema_version, data = EXCLUDED.data, updated_at = now()`,
-      [Number(data?.schemaVersion || 2), payload],
-    );
+    await upsertStoreDocument(this.pool, data);
+    await syncRelationalMirror(this.pool, data);
+  }
+
+  async ping() {
+    await this.pool.query('SELECT 1');
+    return true;
   }
 
   scheduleSave(data) {
