@@ -166,7 +166,7 @@ function cleanSceneObjects(list) {
   if (!Array.isArray(list) || list.length > 30) throw fail(400, 'A scene can hold at most 30 background objects.');
   return list.map((entry, i) => {
     if (!entry || typeof entry !== 'object' || typeof entry.label !== 'string' || !entry.label.trim()) throw fail(400, `Scene object ${i + 1} needs a label.`);
-    return { kind: String(entry.kind || 'custom').slice(0, 30), label: entry.label.trim().slice(0, 80), x: num(entry.x, 0), z: num(entry.z, 0), rotY: num(entry.rotY, 0), scale: num(entry.scale, 1), hidden: entry.hidden === true, material: MATERIAL_FINISHES.includes(entry.material) ? entry.material : 'matte' };
+    return { kind: String(entry.kind || 'custom').slice(0, 30), label: entry.label.trim().slice(0, 80), x: num(entry.x, 0), z: num(entry.z, 0), rotY: num(entry.rotY, 0), scale: num(entry.scale, 1), hidden: entry.hidden === true, locked: entry.locked === true, material: MATERIAL_FINISHES.includes(entry.material) ? entry.material : 'matte' };
   });
 }
 function cleanSceneDialogue(list, data) {
