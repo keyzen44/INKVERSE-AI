@@ -307,7 +307,7 @@ export function buildFigure(THREE: any, design: DesignParams): any {
     mouth.position.set(0, -headR * 0.42, headR * 0.94);
   }
   head.add(mouth);
-  figure.userData.faceParts = { eyes: eyeMeshes, brows: browMeshes, mouth };
+  figure.userData.faceParts = { eyes: eyeMeshes, brows: browMeshes, mouth, eyeBaseY: eyeMeshes.map(e => e.scale.y) };
   // Facial proportions (Evolution S2): nose, ears, jaw mass, chin.
   const nose = new THREE.Mesh(new THREE.ConeGeometry(headR * 0.14 * noseScale, headR * 0.34 * noseScale, 8), skin);
   nose.rotation.x = Math.PI / 2;
@@ -349,22 +349,24 @@ export function buildFigure(THREE: any, design: DesignParams): any {
 function addHair(THREE: any, head: any, d: DesignParams, headR: number, hair: any) {
   if (d.hairStyle === 'bald') return;
   const len = Math.max(0.5, Math.min(1.8, Number(d.hairLength) || 1));
-  const capTheta = d.hairStyle === 'buzz' ? 0.42 : d.hairStyle === 'layered' ? 0.62 : 0.55;
+  const capTheta = d.hairStyle === 'buzz' ? 0.38 : d.hairStyle === 'layered' ? 0.42 : 0.44;
   const cap = new THREE.Mesh(new THREE.SphereGeometry(headR * 1.06, 18, 12, 0, Math.PI * 2, 0, Math.PI * capTheta), hair);
   cap.position.y = headR * 0.12;
   cap.scale.y = 1.12;
+  cap.rotation.x = -0.12; // raise the front hairline above the brows, keep coverage at the back
   head.add(cap);
   if (d.hairHighlight) {
     const hi = new THREE.Mesh(new THREE.SphereGeometry(headR * 1.085, 18, 12, 0, Math.PI * 2, 0, Math.PI * capTheta * 0.62), mat(THREE, d.hairHighlight, true, d.materialFinish as string));
     hi.position.y = headR * 0.14;
     hi.scale.y = 1.12;
+    hi.rotation.x = -0.12;
     head.add(hi);
   }
   if (d.hairStyle === 'layered') {
     for (let i = -2; i <= 2; i++) {
-      const lock = new THREE.Mesh(new THREE.BoxGeometry(headR * 0.3, headR * (0.55 + (i === 0 ? 0.18 : 0)), headR * 0.16), hair);
-      lock.position.set(i * headR * 0.34, headR * 0.52, headR * 0.88);
-      lock.rotation.x = 0.35;
+      const lock = new THREE.Mesh(new THREE.BoxGeometry(headR * 0.3, headR * (0.5 + (i === 0 ? 0.12 : 0)), headR * 0.16), hair);
+      lock.position.set(i * headR * 0.34, headR * (i === 0 ? 0.66 : 0.62), headR * 0.88);
+      lock.rotation.x = 0.3;
       lock.rotation.z = -i * 0.12;
       head.add(lock);
     }
@@ -374,7 +376,7 @@ function addHair(THREE: any, head: any, d: DesignParams, headR: number, hair: an
   }
   if (d.bangs && !['buzz', 'mohawk'].includes(d.hairStyle)) {
     const fringe = new THREE.Mesh(new THREE.BoxGeometry(headR * 1.45, headR * 0.38, headR * 0.2), hair);
-    fringe.position.set(0, headR * 0.34, headR * 0.9);
+    fringe.position.set(0, headR * 0.42, headR * 0.9);
     fringe.rotation.x = 0.22;
     head.add(fringe);
   }
