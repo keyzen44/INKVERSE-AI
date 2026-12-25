@@ -252,6 +252,71 @@ try {
     console.log('  SKIP minimap not rendered');
   }
 
+  // ---- Phase C: writing workspace (autosave, shortcuts, focus, resizable split) ----
+  const statusHas = (txt) => page.waitForFunction((t) => [...document.querySelectorAll('[role="status"]')].some(el => (el.textContent || '').includes(t)), txt, { timeout: 15000 });
+  await page.evaluate(() => { window.location.hash = 'writing'; });
+  await page.getByRole('heading', { name: 'Writing studio', exact: true }).waitFor({ timeout: 20000 });
+  const titleInput = page.getByLabel('Chapter title', { exact: true });
+  await titleInput.waitFor({ timeout: 15000 });
+  const originalTitle = await titleInput.inputValue();
+  await titleInput.fill('Phase C autosave probe');
+  await statusHas('All changes saved');
+  check('writing autosave settles to All changes saved without shortcuts', true);
+  await titleInput.fill('Phase C autosave probe!');
+  await page.keyboard.press('Control+s');
+  await statusHas('All changes saved');
+  check('writing Ctrl+S saves immediately', true);
+  await titleInput.fill(originalTitle);
+  await page.keyboard.press('Control+s');
+  await statusHas('All changes saved').catch(() => {});
+  await page.keyboard.press('Control+Shift+f');
+  await page.waitForFunction(() => document.body.classList.contains('writing-focus'), null, { timeout: 10000 });
+  check('writing focus mode engages via shortcut (chrome hidden)', true);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.body.classList.contains('writing-focus'), null, { timeout: 10000 });
+  check('writing focus mode exits on Escape', true);
+  const resizeHandle = page.locator('.writing-resize-handle');
+  check('writing tools panel resize handle present', await resizeHandle.isVisible());
+  const widthBefore = await page.evaluate(() => Number(localStorage.getItem('inkverse.writing.panelWidth') || 275));
+  await resizeHandle.focus();
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  const widthAfter = await page.evaluate(() => Number(localStorage.getItem('inkverse.writing.panelWidth') || 275));
+  check('resize handle widens tools panel and persists', widthAfter === widthBefore + 32, `${widthBefore}->${widthAfter}`);
+
+  // ---- Phase C: story timeline 2D/3D modes ----
+  await page.evaluate(() => { window.location.hash = 'timeline3d'; });
+  await page.getByRole('heading', { name: '3D story timeline', exact: true }).waitFor({ timeout: 20000 });
+  await page.locator('[aria-label="Timeline view mode"] button', { hasText: '2D list' }).waitFor({ timeout: 15000 });
+  await page.locator('[aria-label="Timeline view mode"] button', { hasText: '2D list' }).click();
+  await page.waitForFunction(() => !document.querySelector('.scene-viewport'), null, { timeout: 10000 });
+  check('timeline 2D list mode hides the 3D viewport', true);
+  await page.locator('[aria-label="Timeline view mode"] button', { hasText: '3D ribbon' }).click();
+  await page.locator('.scene-viewport canvas').first().waitFor({ timeout: 20000 });
+  check('timeline returns to 3D ribbon with a live canvas', true);
+
+  // ---- Phase C: landing hero (canvas when WebGL works; fully usable without it) ----
+  await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'domcontentloaded' });
+  await page.locator('.hero-webgl[data-rendered="true"] canvas').waitFor({ timeout: 20000 });
+  check('landing 3D hero canvas renders when WebGL is available', true);
+  const noGlContext = await browser.newContext();
+  const noGlPage = await noGlContext.newPage();
+  await noGlPage.addInitScript(() => {
+    const orig = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
+      if (String(type).includes('webgl')) return null;
+      return orig.call(this, type, ...rest);
+    };
+  });
+  await noGlPage.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'domcontentloaded' });
+  await noGlPage.getByRole('heading', { name: 'Every Universe Begins With a Thought.', exact: true }).waitFor({ timeout: 20000 });
+  check('landing renders with WebGL unavailable', true);
+  check('landing hero fallback image shows without WebGL', await noGlPage.locator('.hero-image img').isVisible().catch(() => false));
+  await noGlPage.getByRole('button', { name: 'Start Creating' }).first().click();
+  await noGlPage.getByRole('heading', { name: 'The Last Ember', exact: true }).waitFor({ timeout: 20000 });
+  check('landing CTA navigates into the workspace with WebGL unavailable', true);
+  await noGlContext.close();
+
   await page.screenshot({ path: 'artifacts/graph-focus.png' });
   check('no page errors', errors.length === 0, errors.join('; ').slice(0, 200));
 } finally {

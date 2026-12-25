@@ -144,3 +144,28 @@ composer, relationship network, 3D timeline) share `src/perf3d.ts`:
 - **Scene Composer:** per-element visibility (cast + props, persisted via
   the scene cleaners as `hidden`), prop rotation control, and scene
   duplication (POST copy keeping chapter/manga-project links).
+
+## 3D experience Phase C: writing workspace, timeline modes, landing resilience
+
+- **Writing studio** (`src/Writing.tsx`): the right tools panel is now a
+  resizable split — drag handle (pointer + arrow keys, `role="separator"`
+  with aria-valuenow/min/max) driving a `--writing-panel-w` grid variable,
+  persisted in `localStorage` (240–480px, hidden ≤1050px where panels stack
+  full-width). Shortcuts: Ctrl/⌘+S saves immediately through the existing
+  save queue; Ctrl/⌘+Shift+F toggles distraction-free focus mode (Esc
+  exits); both documented in the Help modal. The save status now shows the
+  last-saved time. Autosave (1.2s debounce + queue + session drafts +
+  beforeunload guard) already existed and is unchanged; the writing path
+  touches no WebGL — the optional 3D Context tab loads lazily on demand.
+- **Story timeline** (`src/Timeline3D.tsx`): persisted 2D-list/3D-ribbon
+  mode toggle. 2D mode unmounts the WebGL scene entirely (no hidden canvas
+  cost) and keeps the selectable chapter-ordered event list + detail
+  panel; when WebGL is unavailable the toggle forces 2D and disables the
+  3D option. The separate classic Timeline page remains as before.
+- **Landing hero**: already resilient by construction (lazy HeroScene
+  inside ErrorBoundary, static hero image beneath the transparent WebGL
+  book, plain-button navigation, profile-capped pixels/particles,
+  IntersectionObserver + scroll pause, reduced-motion stills). Phase C
+  verified it end-to-end with WebGL forcibly broken (canvas `getContext`
+  stubbed to null in a fresh browser context): heading renders, fallback
+  image shows, and the CTA navigates into the workspace.

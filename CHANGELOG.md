@@ -5,6 +5,23 @@ The platform shipped in three phases on top of the original writing studio;
 each phase landed behind the full test suite (server tests, typecheck,
 production build, Playwright UI checks).
 
+## 2026-12-25 — 3D experience Phase C: writing workspace, timeline modes, landing resilience
+
+- **Writing studio:** resizable tools-panel split (drag or arrow keys,
+  persisted, hidden when panels stack), Ctrl/⌘+S immediate save,
+  Ctrl/⌘+Shift+F focus-mode toggle (Esc exits), last-saved time in the
+  status line, shortcuts documented in Help. Autosave and the lazy,
+  optional 3D Context tab unchanged — writing never waits on WebGL.
+- **3D Story Timeline:** persisted 2D-list/3D-ribbon toggle; 2D mode
+  unmounts WebGL entirely; unavailable WebGL forces 2D automatically.
+- **Landing:** hero verified with WebGL forcibly unavailable — fallback
+  image shows and every CTA/navigation path works; with WebGL the 3D
+  book hero renders as before.
+- Verified: typecheck clean, 104/104 tests, production build OK,
+  `test:ui` green (smoke + 120 axe scans + 49/49 interactions incl.
+  autosave/shortcut/focus/resize, timeline mode switching, and the
+  no-WebGL landing flow).
+
 ## 2026-12-25 — 3D experience Phase B: persistent models + studio upgrades
 
 - **Character model library:** GLB/glTF uploads persist per character
