@@ -18,7 +18,7 @@ const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'inkverse-interactions-'
 const port = await new Promise(resolve => { const probe = net.createServer(); probe.listen(0, '127.0.0.1', () => { const p = probe.address().port; probe.close(() => resolve(p)); }); });
 const server = spawn(process.execPath, ['server/index.js'], {
   cwd: process.cwd(),
-  env: { ...process.env, PORT: String(port), NODE_ENV: 'production', INKVERSE_DATA_FILE: path.join(directory, 'store.json'), OPENAI_API_KEY: '', INKVERSE_API_TOKEN: '', INKVERSE_JOBS: 'off' },
+  env: { ...process.env, PORT: String(port), NODE_ENV: 'production', INKVERSE_DATA_FILE: path.join(directory, 'store.json'), INKVERSE_UPLOAD_DIR: path.join(directory, 'uploads'), OPENAI_API_KEY: '', INKVERSE_API_TOKEN: '', INKVERSE_JOBS: 'off' },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 let logs = ''; server.stdout.on('data', c => logs += c); server.stderr.on('data', c => logs += c);
@@ -119,6 +119,16 @@ try {
   check('undo removes the placed object', remaining === 0, `remaining ${remaining}`);
   check('redo armed after undo', await page.getByRole('button', { name: 'Redo last undone edit', exact: true }).isEnabled());
 
+  // Phase B: snap toggle present; duplicate the placed object from the inspector.
+  check('world builder snap toggle present', await page.getByRole('button', { name: 'Snap 0.5m', exact: true }).isVisible());
+  await page.getByRole('button', { name: 'Redo last undone edit', exact: true }).click();
+  await page.getByText('Silverpine Harbor', { exact: false }).first().waitFor({ timeout: 10000 });
+  await page.locator('.chip', { hasText: 'Silverpine Harbor' }).first().click();
+  await page.getByRole('button', { name: 'Duplicate', exact: true }).waitFor({ timeout: 10000 });
+  await page.getByRole('button', { name: 'Duplicate', exact: true }).click();
+  await page.getByText('Silverpine Harbor copy', { exact: false }).first().waitFor({ timeout: 10000 });
+  check('duplicate object creates a copy via the inspector', true);
+
   // Phase 3 pages render inside the workspace shell.
   for (const [navLabel, heading] of [['Consistency lock', 'Character consistency lock'], ['Animatic preview', 'Animatic preview'], ['Writing rooms', 'Writing rooms'], ['Community', 'Community & collections']]) {
     await page.locator('.nav-item').filter({ hasText: navLabel }).click();
@@ -158,6 +168,49 @@ try {
   } else {
     check('reading companion panel mounts in chapter view', false, companionReady);
   }
+
+  // ---- Phase B: GLB model library (import persists) + relationship search ----
+  await page.evaluate(() => { window.location.hash = 'characters3d'; });
+  await page.getByRole('heading', { name: '3D character creator', exact: true }).waitFor({ timeout: 20000 });
+  await page.locator('.scene-viewport canvas').first().waitFor({ timeout: 20000 });
+  const glbJson = Buffer.from(JSON.stringify({ asset: { version: '2.0' }, scenes: [{ nodes: [] }], scene: 0 }));
+  const glbPad = (4 - (glbJson.length % 4)) % 4;
+  const glbChunk = Buffer.concat([glbJson, Buffer.alloc(glbPad, 0x20)]);
+  const glbHeader = Buffer.alloc(12);
+  glbHeader.write('glTF', 0, 'latin1'); glbHeader.writeUInt32LE(2, 4); glbHeader.writeUInt32LE(20 + glbChunk.length, 8);
+  const glbChunkHead = Buffer.alloc(8);
+  glbChunkHead.writeUInt32LE(glbChunk.length, 0); glbChunkHead.writeUInt32LE(0x4e4f534a, 4);
+  const probeGlb = Buffer.concat([glbHeader, glbChunkHead, glbChunk]);
+  await page.locator('input[aria-label="Import GLB model file"]').setInputFiles({ name: 'probe-bot.glb', mimeType: 'model/gltf-binary', buffer: probeGlb });
+  await page.locator('.chip', { hasText: 'probe-bot.glb' }).waitFor({ timeout: 20000 });
+  check('GLB import previews in the character studio', true);
+  // The chip only gains its "· saved" suffix once the server upload resolves.
+  await page.locator('.chip', { hasText: '· saved' }).waitFor({ timeout: 20000 });
+  const persistedModel = await page.evaluate(async () => {
+    const list = await (await fetch('/api/novels')).json();
+    const novelId = list?.find(n => n.title === 'The Last Ember')?.id || list?.[0]?.id || localStorage.getItem('inkverse.novel');
+    if (!novelId) return 'no-novel';
+    const story = await (await fetch(`/api/novels/${novelId}`)).json();
+    const data = story.data || story;
+    const branchId = data.activeBranchId || data.mainBranchId || story.activeBranchId || story.mainBranchId || data.branches?.[0]?.id || story.branches?.[0]?.id || '';
+    for (const entity of (data.entities || []).filter(e => e.type === 'Character')) {
+      const design = await (await fetch(`/api/novels/${novelId}/characters/${entity.id}/design?branchId=${branchId}`)).json();
+      if (design.design?.model?.name === 'probe-bot.glb') return 'probe-bot.glb';
+    }
+    return 'missing';
+  });
+  check('imported GLB persisted to the character model library (server)', persistedModel === 'probe-bot.glb', persistedModel);
+  await page.evaluate(() => { window.location.hash = 'network'; });
+  await page.getByRole('heading', { name: 'Relationship network', exact: true }).waitFor({ timeout: 20000 });
+  const relSearch = page.getByLabel('Search characters in network', { exact: true });
+  await relSearch.waitFor({ timeout: 15000 });
+  await relSearch.fill('Kael');
+  await page.locator('.chip', { hasText: 'Kael Voss' }).first().waitFor({ timeout: 10000 });
+  check('relationship search keeps matching character chip', true);
+  await relSearch.fill('zzz-no-match');
+  await page.getByText(/No characters match/, { exact: false }).waitFor({ timeout: 10000 });
+  check('relationship search empty state renders', true);
+  await relSearch.fill('');
 
   // ---- Phase A: 3D perf profiles (Account selector) + graph fullscreen/minimap ----
   await page.evaluate(() => { window.location.hash = 'account'; });

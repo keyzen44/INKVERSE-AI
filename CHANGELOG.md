@@ -5,6 +5,25 @@ The platform shipped in three phases on top of the original writing studio;
 each phase landed behind the full test suite (server tests, typecheck,
 production build, Playwright UI checks).
 
+## 2026-12-25 — 3D experience Phase B: persistent models + studio upgrades
+
+- **Character model library:** GLB/glTF uploads persist per character
+  (validated raw-byte upload → object storage → novel-scoped download;
+  25 MB cap, magic-byte + glTF 2.0 header checks, external references
+  rejected, storage keys never exposed). Character Studio auto-loads the
+  saved model, adds Draco decoding, camera view presets and a clip picker.
+- **World Builder:** duplicate objects from the inspector, 0.5 m snap for
+  dragging, export/import layout JSON (validated PUT layout, settings
+  included), plus a null-colour save fix.
+- **Relationship Network:** search, status filters and a label toggle on
+  top of the existing chapter history scrubber.
+- **Scene Composer:** hide/show cast and props (persisted), prop rotation
+  sliders, duplicate scene.
+- Verified: typecheck clean, 104/104 tests (new `tests/phaseB.test.js`),
+  production build OK, `test:ui` green (smoke + axe + 37/37 interactions —
+  real GLB upload persisted server-side, world duplicate, relationship
+  search driven in Chromium).
+
 ## 2026-12-25 — 3D experience Phase A: performance architecture
 
 - **Shared 3D performance layer (`src/perf3d.ts`):** real WebGL2/WebGL1

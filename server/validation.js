@@ -202,7 +202,8 @@ const entity = (data, id, label = 'Entity', character = false) => { const found 
 export function validateRequest(req, store) {
   const key = `${req.method} ${req.route.path}`;
   const body = req.body ?? {};
-  if (req.body !== undefined && !plain(req.body)) throw fail(400, 'The request body must be a JSON object.');
+  const modelUpload = key === 'POST /api/novels/:id/characters/:characterId/design/model';
+  if (!modelUpload && req.body !== undefined && !plain(req.body)) throw fail(400, 'The request body must be a JSON object.');
   for (const [name, value] of Object.entries(req.params)) identifier(value, name === 'id' ? 'story ID' : name.replace(/Id$/, ' ID'));
   if (body.branchId !== undefined) identifier(body.branchId, 'branch ID');
   if (req.query.branchId !== undefined) identifier(req.query.branchId, 'branch ID');
@@ -210,6 +211,7 @@ export function validateRequest(req, store) {
   const novel = req.params.id ? store.novel(req.params.id) : null;
   const current = novel ? getBranch(novel, body.branchId || req.query.branchId || novel.activeBranchId || novel.mainBranchId) : null;
   if (current) req.inkverseBranchId = current.id;
+  if (modelUpload) return; // raw model bytes: identifiers/branch checked above, payload validated by the upload handler
   if (novel && req.params.branchId) getBranch(novel, req.params.branchId);
   if (novel && body.targetId !== undefined) { identifier(body.targetId, 'target branch ID'); getBranch(novel, body.targetId); }
   if (key === 'GET /api/novels/:id/compare') {

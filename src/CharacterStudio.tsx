@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Camera, Check, History, Plus, RotateCcw, Save, Shirt, Trash2, Upload, X } from 'lucide-react';
-import { api } from './api';
+import { api, getApiToken } from './api';
 import { useApp } from './context';
 import { Badge, Button, Field, PageHeading } from './ui';
 import { FALLBACK_DESIGN, buildFigure, type DesignParams } from './figure3d';
@@ -8,7 +8,7 @@ import { profileBudget, watchContextLoss } from './perf3d';
 
 interface Version extends DesignParams { label?: string; at?: string; }
 interface Outfit { id: string; name: string; params: Partial<DesignParams>; createdAt?: string; }
-interface DesignEntry { entityId: string; current: DesignParams; versions: Version[]; outfits: Outfit[]; updatedAt?: string; }
+interface DesignEntry { entityId: string; current: DesignParams; versions: Version[]; outfits: Outfit[]; updatedAt?: string; model?: { name: string; format: string; size: number; uploadedAt: string } | null; }
 
 const HAIR_STYLES = ['bald', 'buzz', 'short', 'long', 'ponytail', 'bun', 'mohawk'];
 const POSES = ['stand', 'heroic', 'relaxed', 'action', 'seated'];
@@ -50,6 +50,12 @@ export default function CharacterStudioPage() {
   const modelMixerRef = useRef<any>(null);
   const modelFileRef = useRef<HTMLInputElement | null>(null);
   const [importedModel, setImportedModel] = useState<string | null>(null);
+  const modelActionsRef = useRef<any[]>([]);
+  const [savedModel, setSavedModel] = useState<DesignEntry['model']>(null);
+  const [modelClips, setModelClips] = useState<string[]>([]);
+  const [clipIndex, setClipIndex] = useState(0);
+  const [sceneReady, setSceneReady] = useState(false);
+  const savedLoadKeyRef = useRef('');
 
   const character = characters.find(c => c.id === characterId) || characters[0];
 
@@ -105,6 +111,7 @@ export default function CharacterStudioPage() {
       const figureGroup = new THREE.Group();
       scene.add(figureGroup);
       sceneRef.current = { THREE, scene, camera, renderer, controls, key, fill, rim, figureGroup };
+      setSceneReady(true);
       rebuildFigure();
       let raf = 0;
       const clock = new THREE.Clock();
@@ -144,60 +151,156 @@ export default function CharacterStudioPage() {
     refs.controls.update();
   };
 
-  // Import a real GLB/glTF model for preview (Phase A asset pipeline).
-  // Meshopt-compressed and uncompressed models are supported; Draco is not
-  // yet. Imported models preview in this session — persisting model files
-  // into the character library (storage API + design reference) is the next
-  // step; the procedural designer always saves as before.
-  const importModel = async (file: File) => {
+  const setCameraView = (name: string) => {
     const refs = sceneRef.current;
     if (!refs) return;
+    const views: Record<string, [number, number, number]> = {
+      front: [0, 1.15, 4.3], profile: [4.3, 1.15, 0], threequarter: [2.4, 1.5, 3.4], top: [0.01, 5.2, 0.01],
+    };
+    const p = views[name] || views.threequarter;
+    refs.camera.position.set(p[0], p[1], p[2]);
+    refs.controls.target.set(0, 0.95, 0);
+    refs.controls.update();
+  };
+
+  // Real GLB/glTF models (Phase B): preview + persist to the character
+  // library. Uploads are raw bytes validated server-side (magic bytes,
+  // 25 MB cap, no external references) and stored in object storage;
+  // downloads stream back through the same novel-scoped route. Meshopt and
+  // Draco decoders are wired (Draco decoder files served from /draco/).
+  const createModelLoader = async () => {
+    const [{ GLTFLoader }, meshopt]: any[] = await Promise.all([
+      import('three/addons/loaders/GLTFLoader.js'),
+      import('three/addons/libs/meshopt_decoder.module.js').catch(() => null),
+    ]);
+    const loader = new GLTFLoader();
+    const decoder = meshopt?.MeshoptDecoder || meshopt?.default;
+    if (decoder) loader.setMeshoptDecoder(decoder);
+    try {
+      const { DRACOLoader } = await import('three/addons/loaders/DRACOLoader.js');
+      const draco = new DRACOLoader();
+      draco.setDecoderPath('/draco/');
+      draco.setDecoderConfig({ type: 'wasm' });
+      loader.setDRACOLoader(draco);
+    } catch { /* Draco optional — Meshopt/uncompressed models still load */ }
+    return loader;
+  };
+
+  const showModel = (gltf: any) => {
+    const refs = sceneRef.current;
+    if (!refs) return false;
+    const model = gltf.scene || new refs.THREE.Group(); // parseable files without scenes still show an empty stage
+    const box = new refs.THREE.Box3().setFromObject(model);
+    const size = new refs.THREE.Vector3(); box.getSize(size);
+    const center = new refs.THREE.Vector3(); box.getCenter(center);
+    const fit = size.y > 0 ? 1.7 / size.y : 1;
+    model.scale.setScalar(fit);
+    model.position.set(-center.x * fit, -box.min.y * fit, -center.z * fit);
+    refs.figureGroup.clear();
+    refs.figureGroup.add(model);
+    figureRef.current = model;
+    modelImportedRef.current = true;
+    const clips = (gltf.animations || []) as any[];
+    modelActionsRef.current = [];
+    setModelClips(clips.map(c => c.name || ''));
+    setClipIndex(0);
+    if (clips.length) {
+      const mixer = new refs.THREE.AnimationMixer(model);
+      modelMixerRef.current = mixer;
+      modelActionsRef.current = clips.map(clip => mixer.clipAction(clip));
+      modelActionsRef.current[0].play();
+    } else {
+      modelMixerRef.current = null;
+    }
+    return true;
+  };
+
+  const playClip = (index: number) => {
+    setClipIndex(index);
+    modelActionsRef.current.forEach((action: any, i: number) => { if (i === index) action.play(); else action.stop(); });
+  };
+
+  const modelEndpoint = (id: string) => `/novels/${story.id}/characters/${id}/design/model?branchId=${story.branchId}`;
+
+  const loadModelFromBlob = async (blob: Blob) => {
+    if (!sceneRef.current) return false;
+    const loader = await createModelLoader();
+    const url = URL.createObjectURL(blob);
+    try {
+      const gltf = await loader.loadAsync(url);
+      return showModel(gltf);
+    } finally { URL.revokeObjectURL(url); }
+  };
+
+  const importModel = async (file: File) => {
+    const refs = sceneRef.current;
+    if (!refs || !character) return;
     if (file.size > 25 * 1024 * 1024) { toast('That model is larger than 25 MB — export a lighter GLB (Meshopt compression helps a lot).', 'error'); return; }
     setBusy('…');
     try {
-      const [{ GLTFLoader }, meshopt]: any[] = await Promise.all([
-        import('three/addons/loaders/GLTFLoader.js'),
-        import('three/addons/libs/meshopt_decoder.module.js').catch(() => null),
-      ]);
-      const loader = new GLTFLoader();
-      const decoder = meshopt?.MeshoptDecoder || meshopt?.default;
-      if (decoder) loader.setMeshoptDecoder(decoder);
+      const loader = await createModelLoader();
       const url = URL.createObjectURL(file);
-      const gltf = await loader.loadAsync(url);
-      URL.revokeObjectURL(url);
-      const model = gltf.scene;
-      const box = new refs.THREE.Box3().setFromObject(model);
-      const size = new refs.THREE.Vector3(); box.getSize(size);
-      const center = new refs.THREE.Vector3(); box.getCenter(center);
-      const fit = size.y > 0 ? 1.7 / size.y : 1;
-      model.scale.setScalar(fit);
-      model.position.set(-center.x * fit, -box.min.y * fit, -center.z * fit);
-      refs.figureGroup.clear();
-      refs.figureGroup.add(model);
-      figureRef.current = model;
-      modelImportedRef.current = true;
+      let gltf: any;
+      try { gltf = await loader.loadAsync(url); } finally { URL.revokeObjectURL(url); }
+      if (!showModel(gltf)) throw new Error('3D stage is not ready yet');
       setImportedModel(file.name);
-      if (gltf.animations?.length) {
-        const mixer = new refs.THREE.AnimationMixer(model);
-        mixer.clipAction(gltf.animations[0]).play();
-        modelMixerRef.current = mixer;
-        toast(`Imported “${file.name}” with ${gltf.animations.length} animation clip${gltf.animations.length === 1 ? '' : 's'} — playing the first.`);
-      } else {
-        modelMixerRef.current = null;
-        toast(`Imported “${file.name}”. It has no animation clips (static model).`);
+      const clipCount = (gltf.animations || []).length;
+      try {
+        const token = getApiToken();
+        const response = await fetch(`/api${modelEndpoint(character.id)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/octet-stream', 'x-model-name': encodeURIComponent(file.name), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+          body: file,
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'Upload failed.');
+        setSavedModel(data.model);
+        savedLoadKeyRef.current = `${character.id}:${data.model.name}:${data.model.uploadedAt}`;
+        toast(`Saved “${file.name}” to ${character.name}'s model library${clipCount ? ` — playing “${gltf.animations[0].name || 'clip 1'}”` : ' (static model)'}.`);
+      } catch (uploadError: any) {
+        toast(`Previewing “${file.name}” here, but saving failed: ${uploadError?.message || 'server rejected the upload'}. Use a self-contained .glb under 25 MB.`, 'error');
       }
     } catch (error: any) {
-      toast(`Could not load that model (${error?.message || 'invalid GLB/glTF'}). Meshopt-compressed and uncompressed models are supported; Draco-compressed models are not yet.`, 'error');
+      toast(`Could not load that model (${error?.message || 'invalid GLB/glTF'}). Meshopt and Draco compressed models are supported.`, 'error');
     } finally { setBusy(''); }
   };
 
-  const clearImportedModel = () => {
+  const removeModel = async () => {
+    const hadSaved = Boolean(savedModel);
     modelImportedRef.current = false;
     modelMixerRef.current = null;
+    modelActionsRef.current = [];
+    setModelClips([]);
     setImportedModel(null);
+    if (hadSaved && character) {
+      setSavedModel(null);
+      savedLoadKeyRef.current = '';
+      try { await api(modelEndpoint(character.id), { method: 'DELETE', body: JSON.stringify({ branchId: story.branchId }) }); }
+      catch { /* preview already cleared; the server copy may already be gone */ }
+    }
     rebuildFigure();
-    toast('Back to the procedural figure.');
+    toast(hadSaved ? 'Saved model removed — back to the procedural figure.' : 'Back to the procedural figure.');
   };
+
+  // Load the character's saved model once the stage and design are ready.
+  useEffect(() => {
+    if (!sceneReady || !savedModel || !character) return;
+    const key = `${character.id}:${savedModel.name}:${savedModel.uploadedAt}`;
+    if (savedLoadKeyRef.current === key) return;
+    savedLoadKeyRef.current = key;
+    void (async () => {
+      try {
+        const token = getApiToken();
+        const response = await fetch(`/api${modelEndpoint(character.id)}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+        if (!response.ok) throw new Error('download failed');
+        const blob = await response.blob();
+        if (await loadModelFromBlob(blob)) setImportedModel(savedModel.name);
+      } catch {
+        savedLoadKeyRef.current = '';
+        toast('Could not load the saved 3D model for this character.', 'error');
+      }
+    })();
+  }, [sceneReady, savedModel, character?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadDesign = useCallback(async (id: string) => {
     if (!id) return;
@@ -205,6 +308,14 @@ export default function CharacterStudioPage() {
       const result: any = await api(`/novels/${story.id}/characters/${id}/design?branchId=${story.branchId}`);
       setDesign(result.design || null);
       setParams({ ...FALLBACK_DESIGN, ...(result.design?.current || result.defaults || {}) });
+      setSavedModel(result.design?.model || null);
+      setImportedModel(null);
+      modelImportedRef.current = false;
+      modelMixerRef.current = null;
+      modelActionsRef.current = [];
+      setModelClips([]);
+      savedLoadKeyRef.current = '';
+      rebuildFigure();
     } catch { setDesign(null); }
   }, [story.id, story.branchId]);
 
@@ -269,20 +380,29 @@ export default function CharacterStudioPage() {
 
   return (
     <>
-      <PageHeading eyebrow="PHASE 2 · 3D CHARACTER CREATOR" title="3D character creator" description="A persistent visual identity for every character: height, build, hair, outfit, pose and accessories — versioned, with reusable outfits. The preview is a stylised mannequin built from your parameters, not a final render." />
+      <PageHeading eyebrow="PHASE 2 · 3D CHARACTER CREATOR" title="3D character creator" description="A persistent visual identity for every character: height, build, hair, outfit, pose and accessories — versioned, with reusable outfits. Procedural figures are stylised mannequins; imported GLB models show the real asset." />
       <div className="studio3d-layout">
         <section className="card studio3d-main">
           <div className="studio3d-toolbar">
             <Field label="Character"><select value={character.id} onChange={e => setCharacterId(e.target.value)}>{characters.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
             <label className="check-row"><input type="checkbox" checked={turntable} onChange={e => setTurntable(e.target.checked)} /> Turntable</label>
             <Button icon={Camera} onClick={resetCamera}>Reset camera</Button>
+            <span className="chip-row" role="group" aria-label="Camera views">
+              <button type="button" className="chip" onClick={() => setCameraView('front')}>Front</button>
+              <button type="button" className="chip" onClick={() => setCameraView('profile')}>Profile</button>
+              <button type="button" className="chip" onClick={() => setCameraView('threequarter')}>¾ view</button>
+              <button type="button" className="chip" onClick={() => setCameraView('top')}>Top</button>
+            </span>
             <input ref={modelFileRef} type="file" accept=".glb,.gltf,model/gltf-binary,model/gltf+json" className="hidden-file-input" aria-label="Import GLB model file" onChange={e => { const f = e.target.files?.[0]; if (f) void importModel(f); e.target.value = ''; }} />
             {importedModel ? (
-              <span className="chip">Model: {importedModel}<button type="button" aria-label="Use procedural figure instead" onClick={clearImportedModel}><X size={13} /></button></span>
+              <span className="chip">Model: {importedModel}{savedModel ? ' · saved' : ''}<button type="button" aria-label={savedModel ? 'Remove saved model and use procedural figure' : 'Use procedural figure instead'} onClick={() => void removeModel()}><X size={13} /></button></span>
             ) : (
               <Button icon={Upload} onClick={() => modelFileRef.current?.click()} disabled={Boolean(busy)}>Import GLB model</Button>
             )}
-            <span className="muted small">GLB/glTF imports preview here (Meshopt supported); saving models to your library is planned next.</span>
+            {modelClips.length > 1 && (
+              <Field label="Animation clip"><select value={clipIndex} onChange={e => playClip(Number(e.target.value))} aria-label="Model animation clip">{modelClips.map((clip, i) => <option key={`${clip}-${i}`} value={i}>{clip || `Clip ${i + 1}`}</option>)}</select></Field>
+            )}
+            <span className="muted small">GLB/glTF models (Meshopt + Draco) save to this character's library — up to 25 MB. The procedural designer always remains available.</span>
           </div>
           <div ref={mountRef} className="scene-viewport" role="img" aria-label={`3D preview of ${character.name}. Drag to orbit around the figure.`} />
           <p className="muted small">Design defaults are seeded from {character.name}'s profile (for example a stated height like “182 cm” or 5'9”). {design ? 'A saved design exists — edits are versioned on save.' : 'No saved design yet — saving creates the first version.'}</p>

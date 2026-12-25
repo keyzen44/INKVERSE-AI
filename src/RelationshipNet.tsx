@@ -29,6 +29,11 @@ export default function RelationshipNetPage() {
   const [drafts, setDrafts] = useState<Record<string, { strength: number; fromChapter: string; toChapter: string }>>({});
   const [busy, setBusy] = useState('');
   const [newRel, setNewRel] = useState({ from: '', to: '', label: '', strength: 60, fromChapter: '', toChapter: '' });
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [showLabels, setShowLabels] = useState(true);
+  const filterRef = useRef({ search: '', status: 'all', labels: true });
+  filterRef.current = { search, status: statusFilter, labels: showLabels };
 
   const mountRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<any>(null);
@@ -71,34 +76,43 @@ export default function RelationshipNetPage() {
       const pos = new THREE.Vector3(Math.cos(angle) * radius, Math.sin((i % 3) - 1) * 0.7, Math.sin(angle) * radius);
       positions.set(c.id, pos);
       const isSel = c.id === selectedRef.current;
+      const nodeQ = filterRef.current.search.trim().toLowerCase();
+      const isMatch = !nodeQ || c.name.toLowerCase().includes(nodeQ);
       const sphere = new THREE.Mesh(
         new THREE.SphereGeometry(isSel ? 0.42 : 0.34, 24, 18),
-        new THREE.MeshStandardMaterial({ color: c.color || '#60dfbd', roughness: 0.35, metalness: 0.15, emissive: isSel ? 0x2a6b57 : 0x000000 }),
+        new THREE.MeshStandardMaterial({ color: c.color || '#60dfbd', roughness: 0.35, metalness: 0.15, emissive: isSel ? 0x2a6b57 : 0x000000, transparent: !isMatch, opacity: isMatch ? 1 : 0.18 }),
       );
       sphere.position.copy(pos);
       sphere.userData.characterId = c.id;
-      const label = makeLabel(THREE, c.name, '#ffffff', 0.9);
-      label.position.copy(pos).add(new THREE.Vector3(0, 0.85, 0));
-      label.userData.characterId = c.id;
-      group.add(sphere, label);
+      group.add(sphere);
+      if (filterRef.current.labels) {
+        const label = makeLabel(THREE, c.name, '#ffffff', 0.9);
+        label.position.copy(pos).add(new THREE.Vector3(0, 0.85, 0));
+        label.userData.characterId = c.id;
+        group.add(label);
+      }
     });
     for (const rel of current.relationships) {
+      if (filterRef.current.status !== 'all' && (rel.status || 'active') !== filterRef.current.status) continue;
       const a = positions.get(rel.from);
       const b = positions.get(rel.to);
       if (!a || !b) continue;
+      const edgeQ = filterRef.current.search.trim().toLowerCase();
+      const edgeDim = edgeQ ? !(current.characters.find(c => c.id === rel.from)?.name.toLowerCase().includes(edgeQ) || current.characters.find(c => c.id === rel.to)?.name.toLowerCase().includes(edgeQ)) : false;
       const strength = rel.strength ?? 50;
       const mid = a.clone().add(b).multiplyScalar(0.5);
       mid.y += 0.8 + (strength / 100) * 1.1;
       const curve = new THREE.QuadraticBezierCurve3(a, mid, b);
       const tube = new THREE.Mesh(
         new THREE.TubeGeometry(curve, 28, 0.025 + (strength / 100) * 0.055, 8),
-        new THREE.MeshStandardMaterial({ color: strengthColor(THREE, strength), roughness: 0.5, transparent: true, opacity: 0.92 }),
+        new THREE.MeshStandardMaterial({ color: strengthColor(THREE, strength), roughness: 0.5, transparent: true, opacity: edgeDim ? 0.12 : 0.92 }),
       );
       group.add(tube);
     }
   }, []);
 
   useEffect(() => { syncScene(); }, [data, selectedId, syncScene]);
+  useEffect(() => { syncScene(); }, [search, statusFilter, showLabels, syncScene]);
 
   useEffect(() => {
     let disposed = false;
@@ -213,7 +227,11 @@ export default function RelationshipNetPage() {
 
   const selected = data.characters.find(c => c.id === selectedId) || null;
   const nameOf = (id: string) => data.characters.find(c => c.id === id)?.name || story.data.entities.find(e => e.id === id)?.name || '…';
-  const visibleRels = selected ? data.relationships.filter(r => r.from === selected.id || r.to === selected.id) : [];
+  const statuses = [...new Set(data.relationships.map(r => r.status || 'active'))];
+  const searchQ = search.trim().toLowerCase();
+  const statusOk = (r: NetRelationship) => statusFilter === 'all' || (r.status || 'active') === statusFilter;
+  const shownCharacters = data.characters.filter(c => !searchQ || c.name.toLowerCase().includes(searchQ));
+  const visibleRels = selected ? data.relationships.filter(r => (r.from === selected.id || r.to === selected.id) && statusOk(r)) : [];
 
   return (
     <>
@@ -224,17 +242,26 @@ export default function RelationshipNetPage() {
             <Field label={chapter === 0 ? 'Chapter · All chapters' : `Chapter · ${chapter} of ${data.maxChapter}`}>
               <input type="range" min={0} max={Math.max(1, data.maxChapter)} step={1} value={chapter} onChange={e => setChapter(Number(e.target.value))} aria-label="Show relationships at chapter" />
             </Field>
+            <Field label="Search characters"><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Filter by name…" aria-label="Search characters in network" /></Field>
+            {statuses.length > 0 && (
+              <div className="chip-row" role="group" aria-label="Relationship status filter">
+                <button type="button" className={`chip ${statusFilter === 'all' ? 'chip-active' : ''}`} onClick={() => setStatusFilter('all')} aria-pressed={statusFilter === 'all'}>All statuses</button>
+                {statuses.map(s => <button key={s} type="button" className={`chip ${statusFilter === s ? 'chip-active' : ''}`} onClick={() => setStatusFilter(s)} aria-pressed={statusFilter === s}>{s}</button>)}
+              </div>
+            )}
+            <button type="button" className={`chip ${showLabels ? 'chip-active' : ''}`} onClick={() => setShowLabels(v => !v)} aria-pressed={showLabels}>Name labels</button>
             <Badge tone="neutral"><Network size={13} /> {data.characters.length} characters · {data.relationships.length} bonds</Badge>
           </div>
           <div ref={mountRef} className="scene-viewport" role="img" aria-label="3D relationship network. Drag to orbit; click a character to inspect their bonds." />
           <p className="muted small">Thicker, greener lines are stronger bonds; thin red lines are strained ones. Relationships with a chapter range only appear while that range is active — exactly as a reader experiences them.</p>
           {data.characters.length === 0 && <p className="muted">No characters yet — add characters and relationships to your story graph first.</p>}
           <div className="chip-row">
-            {data.characters.map(c => (
+            {shownCharacters.map(c => (
               <button key={c.id} type="button" className={`chip ${c.id === selectedId ? 'chip-active' : ''}`} onClick={() => setSelectedId(c.id)} aria-pressed={c.id === selectedId}>
                 <span className="chip-dot" style={{ background: c.color || '#60dfbd' }} />{c.name}
               </button>
             ))}
+            {shownCharacters.length === 0 && <span className="muted small">No characters match “{search}”.</span>}
           </div>
         </section>
 
