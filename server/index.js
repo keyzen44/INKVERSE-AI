@@ -17,6 +17,7 @@ import { generateVisual } from './visuals.js';
 import { attachManga } from './manga.js';
 import { attachCharacters } from './characters.js';
 import { attachFiles, storageConfig } from './storage.js';
+import { startJobs, jobsStatus } from './jobs.js';
 import { providerStatus, textProviderConfig, imageProviderConfig, setUsageSink, providerConnectionTest } from './providers.js';
 import { postgresEnabled, createPostgresBackendFromEnv } from './postgres.js';
 
@@ -52,6 +53,7 @@ const snapshot = (novel, branch) => { initializePositions(branch.data); syncKnow
 app.get('/api/health', (_req, res) => res.json({ ok: true, provider: textProviderConfig().id === 'local' ? 'local' : textProviderConfig().id, imageProvider: imageProviderConfig().id, database: postgresEnabled() ? 'postgres' : 'json', storage: storageConfig().provider, version: '1.0.0' }));
 app.get('/api/health/ready', async (_req, res) => { const checks = { store: 'ok', database: postgresEnabled() ? 'postgres' : 'json' }; try { if (store.postgres) await Promise.race([store.postgres.ping(), new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 2000))]); } catch { checks.database = 'unavailable'; return res.status(503).json({ ok: false, checks }); } res.json({ ok: true, checks }); });
 app.get('/api/providers/status', (req, res) => { if (!req.inkverseAuth?.admin && !req.inkverseAuth?.user) return res.status(401).json({ error: 'Sign in to view provider status.' }); res.json({ ...providerStatus(), persistedUsage: store.data.aiUsage || {}, database: postgresEnabled() ? 'postgres' : 'json', storage: storageConfig().provider }); });
+app.get('/api/jobs/status', (req, res) => { if (!req.inkverseAuth?.admin && !req.inkverseAuth?.user) return res.status(401).json({ error: 'Sign in to view job status.' }); res.json(jobsStatus(store, jobTimer?.every)); });
 app.post('/api/providers/test', async (req, res) => { if (!req.inkverseAuth?.admin && !req.inkverseAuth?.user) return res.status(401).json({ error: 'Sign in to test providers.' }); res.json(await providerConnectionTest()); });
 app.get('/api/options', (_req, res) => res.json({ entityTypes: ENTITY_TYPES, knowledge: KNOWLEDGE, styles: STYLES, modes: MODES }));
 app.get('/api/novels', (req, res) => res.json(store.data.novels.filter(n => !n.platformManaged && (req.inkverseAuth.admin || req.inkverseAuth.projects.includes(n.id))).map(n => ({ id: n.id, title: n.title, genre: n.genre, cover: n.cover, updated: n.updated, branchCount: n.branches.filter(b => b.status !== 'archived').length }))));
@@ -125,6 +127,7 @@ if (postgresEnabled()) {
   await store.initPostgres(backend);
   console.log('Inkverse AI persistence: PostgreSQL (see docs/DEPLOYMENT.md).');
 }
+const jobTimer = startJobs(store);
 let shuttingDown = false;
 const shutdown = async () => { if (shuttingDown) return; shuttingDown = true; await store.flushPostgres().catch(() => {}); server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 3000).unref?.(); };
 process.on('SIGTERM', shutdown);

@@ -325,6 +325,41 @@ test('HTTP: providers/test and streaming generation endpoint (local engine)', as
   assert.equal(anon.status, 401);
 });
 
+
+/* ---------------- Background jobs: pruning + scheduled publishing ---------------- */
+
+import { runDueJobs } from '../server/jobs.js';
+
+test('runDueJobs prunes expired credentials and notifies followers once per scheduled chapter', () => {
+  const now = new Date('2026-12-24T12:00:00Z');
+  const store = {
+    saved: false,
+    save() { this.saved = true; },
+    data: {
+      sessions: [{ hash: 'old', userId: 'u1', expires: now.getTime() - 1000 }, { hash: 'live', userId: 'u1', expires: now.getTime() + 100000 }],
+      passwordResets: [{ hash: 'r1', userId: 'u1', expires: now.getTime() - 5 }],
+      emailVerifications: [{ hash: 'v1', userId: 'u1', expires: now.getTime() + 5000 }],
+      notifications: [],
+      community: [{ id: 'f1', type: 'follow', userId: 'reader-1', authorId: 'author-1' }],
+      novels: [{
+        id: 'n1', title: 'Scheduled Story', ownerId: 'author-1', mainBranchId: 'main',
+        publication: { visibility: 'public', chapters: { c1: { published: true, publishAt: '2026-12-24T10:00:00Z' }, c2: { published: true, publishAt: '2027-01-01T00:00:00Z' } } },
+        branches: [{ id: 'main', data: { chapters: [{ id: 'c1', number: 1, title: 'Due Chapter' }, { id: 'c2', number: 2, title: 'Future Chapter' }] } }],
+      }],
+    },
+  };
+  const first = runDueJobs(store, now);
+  assert.equal(first.prunedSessions, 1);
+  assert.equal(first.prunedTokens, 1);
+  assert.deepEqual(first.publishedDue, ['n1:c1']);
+  assert.equal(first.notificationsCreated, 1);
+  assert.equal(store.saved, true);
+  assert.match(store.data.notifications[0].message, /Due Chapter/);
+  const second = runDueJobs(store, now);
+  assert.equal(second.notificationsCreated, 0);
+  assert.deepEqual(second.publishedDue, []);
+});
+
 test.after(async () => {
   for (const server of servers) {
     if (server.child.exitCode === null && server.child.signalCode === null) { server.child.kill(); await new Promise(resolve => server.child.once('exit', resolve)); }
