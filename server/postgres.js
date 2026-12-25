@@ -248,6 +248,63 @@ export async function syncRelationalMirror(pool, data) {
     }
     if (sceneIds.length) await query('DELETE FROM scenes3d WHERE id <> ALL($1::text[])', [sceneIds]);
     else await query('DELETE FROM scenes3d');
+    const lockKeys = [];
+    for (const novel of novels) {
+      for (const lock of novel.characterLocks || []) {
+        lockKeys.push(`${novel.id}:${lock.entityId}`);
+        await query(
+          `INSERT INTO character_locks (novel_id, entity_id, data, updated_at)
+           VALUES ($1, $2, $3::jsonb, COALESCE($4::timestamptz, now()))
+           ON CONFLICT (novel_id, entity_id) DO UPDATE SET data = EXCLUDED.data, updated_at = EXCLUDED.updated_at`,
+          [novel.id, lock.entityId, JSON.stringify(lock), lock.updatedAt || null],
+        );
+      }
+    }
+    if (lockKeys.length) await query('DELETE FROM character_locks WHERE (novel_id || chr(58) || entity_id) <> ALL($1::text[])', [lockKeys]);
+    else await query('DELETE FROM character_locks');
+    const roomIds = [];
+    for (const novel of novels) {
+      for (const room of novel.rooms || []) {
+        roomIds.push(room.id);
+        await query(
+          `INSERT INTO collaboration_rooms (novel_id, id, name, data, updated_at)
+           VALUES ($1, $2, $3, $4::jsonb, COALESCE($5::timestamptz, now()))
+           ON CONFLICT (novel_id, id) DO UPDATE SET name = EXCLUDED.name, data = EXCLUDED.data, updated_at = EXCLUDED.updated_at`,
+          [novel.id, room.id, room.name || '', JSON.stringify(room), room.updatedAt || null],
+        );
+      }
+    }
+    if (roomIds.length) await query('DELETE FROM collaboration_rooms WHERE id <> ALL($1::text[])', [roomIds]);
+    else await query('DELETE FROM collaboration_rooms');
+    const companionKeys = [];
+    for (const [key, entry] of Object.entries(data.companion || {})) {
+      const split = key.indexOf(':');
+      if (split < 0) continue;
+      const userId = key.slice(0, split);
+      const novelId = key.slice(split + 1);
+      if (!novels.some(n => n.id === novelId)) continue; // orphaned key: skip FK-violating mirror row
+      companionKeys.push(key);
+      await query(
+        `INSERT INTO companion_data (user_id, novel_id, data, updated_at)
+         VALUES ($1, $2, $3::jsonb, now())
+         ON CONFLICT (user_id, novel_id) DO UPDATE SET data = EXCLUDED.data, updated_at = EXCLUDED.updated_at`,
+        [userId, novelId, JSON.stringify(entry)],
+      );
+    }
+    if (companionKeys.length) await query('DELETE FROM companion_data WHERE (user_id || chr(58) || novel_id) <> ALL($1::text[])', [companionKeys]);
+    else await query('DELETE FROM companion_data');
+    const collectionKeys = [];
+    for (const collection of data.collections || []) {
+      collectionKeys.push(`${collection.userId}:${collection.id}`);
+      await query(
+        `INSERT INTO collections (user_id, id, name, data, updated_at)
+         VALUES ($1, $2, $3, $4::jsonb, COALESCE($5::timestamptz, now()))
+         ON CONFLICT (user_id, id) DO UPDATE SET name = EXCLUDED.name, data = EXCLUDED.data, updated_at = EXCLUDED.updated_at`,
+        [collection.userId, collection.id, collection.name || '', JSON.stringify(collection), collection.updatedAt || null],
+      );
+    }
+    if (collectionKeys.length) await query('DELETE FROM collections WHERE (user_id || chr(58) || id) <> ALL($1::text[])', [collectionKeys]);
+    else await query('DELETE FROM collections');
     return { novels: novels.length };
   });
 }

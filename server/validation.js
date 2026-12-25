@@ -115,10 +115,55 @@ const schemas = {
   'POST /api/novels/:id/scenes3d': { name: text(160, 1), chapterId: nullable(identifier), mangaProjectId: nullable(identifier), panelId: nullable(identifier), templateId: text(60), lighting: choice(['stage', 'warm', 'noir', 'daylight', 'moonlit', 'dusk']), camera: object, characters: list(object, 12), objects: list(object, 30), dialogue: list(object, 40), transition: text(40) },
   'PATCH /api/novels/:id/scenes3d/:sceneId': { name: text(160, 1), chapterId: nullable(identifier), mangaProjectId: nullable(identifier), panelId: nullable(identifier), lighting: choice(['stage', 'warm', 'noir', 'daylight', 'moonlit', 'dusk']), camera: object, characters: list(object, 12), objects: list(object, 30), dialogue: list(object, 40), transition: text(40) },
   'POST /api/novels/:id/scenes3d/from-template': { templateId: text(60, 1), name: text(160), characterIds: list(identifier, 12), chapterId: nullable(identifier) },
+
+  // Phase 3 — character consistency lock
+  'PUT /api/novels/:id/character-locks/:entityId': { notes: text(2000), outfitLocked: boolValue },
+  'POST /api/novels/:id/character-locks/:entityId/verify': { chapterId: nullable(identifier), mangaProjectId: nullable(identifier), sceneId: nullable(identifier) },
+  // Phase 3 — animatic
+  'PATCH /api/novels/:id/animatic/settings': { defaultTransition: choice(['cut', 'fade', 'dissolve', 'wipe']), musicLabel: text(200), speed: finite(0.5, 2) },
+  // Phase 3 — collaborative rooms (novelId in body; routes live outside /api/novels)
+  'POST /api/rooms': { novelId: identifier, branchId: identifier, name: text(160, 1), chapterId: nullable(identifier) },
+  'POST /api/rooms/:roomId/presence': { chapterId: nullable(identifier), cursorStart: nullable(integer(0, 10000000)) },
+  'POST /api/rooms/:roomId/members': { email: text(200, 1), role: choice(['editor', 'viewer']) },
+  'PATCH /api/rooms/:roomId/members/:userId': { role: choice(['editor', 'viewer', 'owner']) },
+  'POST /api/rooms/:roomId/comments': { text: text(3000, 1), chapterId: nullable(identifier) },
+  'PATCH /api/rooms/:roomId/comments/:commentId': { resolved: boolValue, text: text(3000, 1) },
+  'POST /api/rooms/:roomId/suggestions': { chapterId: identifier, originalText: text(4000, 1), suggestedText: text(4000, 1) },
+  'PATCH /api/rooms/:roomId/suggestions/:suggestionId': { status: choice(['accepted', 'rejected']) },
+  'PATCH /api/rooms/:roomId': { name: text(160, 1), chapterId: nullable(identifier) },
+  // Phase 3 — reading companion (spoiler-safe; identity enforced in handler)
+  'PUT /api/reader/:id/companion/progress': { chapterId: identifier, token: text(200) },
+  'PUT /api/reader/:id/companion/level': { level: choice(['simple', 'standard', 'detailed']), token: text(200) },
+  'POST /api/reader/:id/companion/marks': { chapterId: identifier, label: text(200), excerpt: text(500), token: text(200) },
+  'PATCH /api/reader/:id/companion/marks/:markId': { label: text(200), excerpt: text(500), token: text(200) },
+  'POST /api/reader/:id/companion/highlights': { chapterId: identifier, text: text(1000, 1), note: text(1000), token: text(200) },
+  'PATCH /api/reader/:id/companion/highlights/:highlightId': { text: text(1000, 1), note: text(1000), token: text(200) },
+  'POST /api/reader/:id/companion/notes': { chapterId: nullable(identifier), text: text(4000, 1), token: text(200) },
+  'PATCH /api/reader/:id/companion/notes/:noteId': { text: text(4000, 1), token: text(200) },
+  'POST /api/reader/:id/companion/questions': { text: text(500, 1), chapterId: nullable(identifier), token: text(200) },
+  // Phase 3 — community collections
+  'POST /api/collections': { name: text(120, 1) },
+  'PATCH /api/collections/:collectionId': { name: text(120, 1) },
+  'POST /api/collections/:collectionId/items': { novelId: identifier },
+  // Phase 3 — monetisation (disabled by default; see server/monetization.js)
+  'PATCH /api/novels/:id/monetization/settings': { supportIntent: boolValue, message: text(500) },
+  'POST /api/novels/:id/monetization/checkout-intent': { amountCents: integer(50, 1000000) },
   'POST /api/novels/:id/graph/reset': {},
 };
 const required = {
   'POST /api/novels': ['title'], 'POST /api/novels/:id/entities': ['name', 'type'], 'POST /api/novels/:id/relationships': ['from', 'to', 'label'], 'POST /api/novels/:id/secrets': ['title'], 'POST /api/novels/:id/chapters': ['title'], 'POST /api/novels/:id/chat': ['characterId', 'message'], 'POST /api/novels/:id/chat/:messageId/notes': ['characterId'], 'POST /api/novels/:id/chat/:messageId/canon': ['characterId'], 'POST /api/novels/:id/branches': ['name'], 'POST /api/novels/:id/branches/:branchId/merge': ['ideas'], 'POST /api/novels/:id/events': ['title'], 'POST /api/novels/:id/memory': ['text'], 'POST /api/novels/:id/assets': ['name', 'url'], 'POST /api/novels/:id/memories': ['title', 'body'], 'POST /api/novels/:id/plot': ['name'], 'POST /api/novels/:id/plot/:versionId/nodes': ['title'], 'POST /api/novels/:id/plot/:versionId/nodes/:nodeId/connect': ['targetNodeId'], 'POST /api/novels/:id/plot/:versionId/nodes/:nodeId/disconnect': ['targetNodeId'], 'POST /api/novels/:id/coauthor': ['action'], 'POST /api/novels/:id/worlds3d': ['name'], 'POST /api/novels/:id/worlds3d/:worldId/objects': ['name'], 'POST /api/novels/:id/worlds3d/:worldId/objects/:objectId/connect': ['targetObjectId'], 'POST /api/novels/:id/worlds3d/:worldId/objects/:objectId/disconnect': ['targetObjectId'], 'POST /api/novels/:id/characters/:characterId/design/outfits': ['name', 'params'], 'POST /api/novels/:id/scenes3d/from-template': ['templateId'],
+  'POST /api/rooms': ['novelId', 'name'],
+  'POST /api/rooms/:roomId/members': ['email'],
+  'POST /api/rooms/:roomId/comments': ['text'],
+  'POST /api/rooms/:roomId/suggestions': ['chapterId', 'originalText', 'suggestedText'],
+  'PUT /api/reader/:id/companion/progress': ['chapterId'],
+  'PUT /api/reader/:id/companion/level': ['level'],
+  'POST /api/reader/:id/companion/marks': ['chapterId'],
+  'POST /api/reader/:id/companion/highlights': ['chapterId', 'text'],
+  'POST /api/reader/:id/companion/notes': ['text'],
+  'POST /api/reader/:id/companion/questions': ['text'],
+  'POST /api/collections': ['name'],
+  'POST /api/collections/:collectionId/items': ['novelId'],
 };
 const getBranch = (novel, id) => { const branch = novel.branches.find(b => b.id === id); if (!branch) throw fail(404, 'Branch not found.'); return branch; };
 const entity = (data, id, label = 'Entity', character = false) => { const found = data.entities.find(e => e.id === id); if (!found) throw fail(404, `${label} not found.`); if (character && found.type !== 'Character') throw fail(400, 'This entity is not a character.'); return found; };

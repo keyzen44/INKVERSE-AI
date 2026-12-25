@@ -104,12 +104,12 @@ test('migrations 001-003 apply against real PostgreSQL and are idempotent', { sk
   const pool = await engine();
   t.after(() => pool.end().catch(() => {}));
   const first = await runMigrations(pool);
-  assert.deepEqual(first.ran, ['001_core', '002_indexes', '003_normalize', '004_intelligence', '005_phase2']);
+  assert.deepEqual(first.ran, ['001_core', '002_indexes', '003_normalize', '004_intelligence', '005_phase2', '006_phase3']);
   const second = await runMigrations(pool);
   assert.deepEqual(second.ran, []);
   const { rows } = await pool.query("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename");
   const names = rows.map(r => r.tablename);
-  for (const expected of ['inkverse_store', 'inkverse_migrations', 'users', 'sessions', 'password_resets', 'novels', 'journal_entries', 'reading_progress', 'branches', 'chapters', 'characters', 'comments', 'notifications', 'files', 'ai_memories', 'consistency_issues', 'plot_versions', 'world_scenes', 'character_designs', 'scenes3d']) {
+  for (const expected of ['inkverse_store', 'inkverse_migrations', 'users', 'sessions', 'password_resets', 'novels', 'journal_entries', 'reading_progress', 'branches', 'chapters', 'characters', 'comments', 'notifications', 'files', 'ai_memories', 'consistency_issues', 'plot_versions', 'world_scenes', 'character_designs', 'scenes3d', 'character_locks', 'collaboration_rooms', 'companion_data', 'collections']) {
     assert.ok(names.includes(expected), `missing table ${expected}`);
   }
 });
