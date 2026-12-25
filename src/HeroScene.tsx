@@ -2,6 +2,12 @@ import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { profileBudget, watchContextLoss } from './perf3d';
 
+/* Ambient WebGL layer for the landing hero. The painted book artwork stays
+ * the hero visual; this layer renders drifting golden dust and violet motes
+ * above it (scroll-faded, pointer-parallaxed) so the 3D contributes visible
+ * depth instead of an unseen model hidden behind the painting. Reduced
+ * motion: the canvas still initializes but CSS hides the layer and the
+ * static artwork carries the hero (asserted by the interaction suite). */
 export default function HeroScene() {
   const host = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -12,19 +18,36 @@ export default function HeroScene() {
       let renderer: import('three').WebGLRenderer;
       try { renderer = new THREE.WebGLRenderer({ alpha: true, antialias: !small, powerPreference: 'low-power' }); } catch { return; }
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, small ? 1.2 : 1.5, profileBudget().pixelRatioCap)); renderer.setClearColor(0x080812, 0); renderer.outputColorSpace = THREE.SRGBColorSpace; element.appendChild(renderer.domElement); const unwatchContext = watchContextLoss(renderer.domElement, element); element.dataset.rendered = 'true';
-      const scene = new THREE.Scene(); const camera = new THREE.PerspectiveCamera(38, 1, .1, 100); camera.position.set(0, 0, 8.5);
-      scene.add(new THREE.AmbientLight(0xb9a9ff, 2)); const key = new THREE.DirectionalLight(0xffe3a1, 4); key.position.set(-3, 5, 6); scene.add(key); const violet = new THREE.PointLight(0x8b5cf6, 18, 14); violet.position.set(2, 1, 3); scene.add(violet);
-      const texture = (kind: 'cover' | 'page') => { const canvas = document.createElement('canvas'); canvas.width = 512; canvas.height = 768; const ctx = canvas.getContext('2d')!; if (kind === 'cover') { const gradient = ctx.createRadialGradient(260, 300, 20, 260, 370, 470); gradient.addColorStop(0, '#302033'); gradient.addColorStop(1, '#120d1b'); ctx.fillStyle = gradient; ctx.fillRect(0,0,512,768); ctx.strokeStyle = '#b78b45'; ctx.lineWidth = 5; ctx.strokeRect(22,22,468,724); ctx.strokeRect(36,36,440,696); ctx.lineWidth = 2; ctx.strokeRect(48,48,416,672); for (const [x,y] of [[70,70],[442,70],[70,698],[442,698]]) { ctx.beginPath(); ctx.arc(x,y,38,0,Math.PI*2); ctx.stroke(); ctx.beginPath(); ctx.arc(x,y,22,0,Math.PI*2); ctx.stroke(); } ctx.beginPath(); ctx.arc(256,380,115,0,Math.PI*2); ctx.stroke(); for (let i=0;i<16;i++) { const a=i*Math.PI/8; ctx.beginPath(); ctx.moveTo(256,380); ctx.lineTo(256+Math.cos(a)*108,380+Math.sin(a)*108); ctx.stroke(); } ctx.beginPath(); ctx.arc(256,380,25,0,Math.PI*2); ctx.stroke(); } else { ctx.fillStyle = '#e8d7a9'; ctx.fillRect(0,0,512,768); ctx.strokeStyle = '#ad925e'; ctx.lineWidth = 2; for (let y=70;y<700;y+=18) { ctx.beginPath(); ctx.moveTo(65,y); ctx.lineTo(450-(y%4)*14,y); ctx.stroke(); } } const map = new THREE.CanvasTexture(canvas); map.colorSpace = THREE.SRGBColorSpace; return map; };
-      const coverMap = texture('cover'); const pageMap = texture('page'); const book = new THREE.Group(); scene.add(book); const coverMaterial = new THREE.MeshStandardMaterial({ map: coverMap, roughness: .7, metalness: .22 }); const pageMaterial = new THREE.MeshStandardMaterial({ color: 0xe6d7b2, roughness: .9 }); const edgeMaterial = new THREE.MeshStandardMaterial({ color: 0x9c7443, roughness: .65, metalness: .25 });
-      const base = new THREE.Mesh(new THREE.BoxGeometry(2.5,3.4,.13), coverMaterial); base.position.z = -.23; book.add(base); const pages = new THREE.Mesh(new THREE.BoxGeometry(2.32,3.22,.32), pageMaterial); book.add(pages); for (let i=0;i<12;i++) { const edge = new THREE.Mesh(new THREE.BoxGeometry(2.34,.012,.34), edgeMaterial); edge.position.set(0,-1.52+i*.275,0); book.add(edge); } const spine = new THREE.Mesh(new THREE.BoxGeometry(.15,3.4,.48), coverMaterial); spine.position.x=-1.2; book.add(spine);
-      const front = new THREE.Group(); front.position.x=-1.25; const frontCover = new THREE.Mesh(new THREE.BoxGeometry(2.5,3.4,.13), coverMaterial); frontCover.position.x=1.25; front.add(frontCover); front.position.z=.24; book.add(front); const sheet = new THREE.Mesh(new THREE.PlaneGeometry(2.22,3.12), new THREE.MeshStandardMaterial({ map: pageMap, side: THREE.DoubleSide })); sheet.position.set(0,0,.18); book.add(sheet);
-      const particles = new THREE.BufferGeometry(); const particleCount = profileBudget().heroParticles; const coords = new Float32Array(particleCount*3); for (let i=0;i<particleCount;i++) { coords[i*3]=(Math.random()-.5)*8; coords[i*3+1]=(Math.random()-.5)*6; coords[i*3+2]=(Math.random()-.5)*3; } particles.setAttribute('position',new THREE.BufferAttribute(coords,3)); const dust = new THREE.Points(particles,new THREE.PointsMaterial({ color:0xd4af37,size:.025,transparent:true,opacity:.75 })); scene.add(dust);
-      let visible = true; let frame = 0; let last = 0; let pointerX=0; let pointerY=0; let progress=0; const resize = () => { const width=element.clientWidth || 600; const height=element.clientHeight || 650; renderer.setSize(width,height); camera.aspect=width/height; camera.updateProjectionMatrix(); }; resize();
-      const move = (e: PointerEvent) => { const rect=element.getBoundingClientRect(); pointerX=(e.clientX-rect.left)/rect.width-.5; pointerY=(e.clientY-rect.top)/rect.height-.5; }; const scroll = () => { progress=Math.min(1,Math.max(0,window.scrollY/(window.innerHeight*.9))); element.style.opacity=String(Math.min(.95,Math.max(0,(progress-.08)*1.8))); if (visible && progress>.08 && !frame) frame=requestAnimationFrame(draw); }; const observer = new IntersectionObserver(entries => { visible=entries[0].isIntersecting; if (visible && !frame && progress>.08) frame=requestAnimationFrame(draw); },{ threshold:0 }); observer.observe(element); const ro = new ResizeObserver(resize); ro.observe(element); window.addEventListener('pointermove',move,{passive:true}); window.addEventListener('scroll',scroll,{passive:true}); scroll();
-      function draw(time=0) { frame=0; if (disposed || !visible) return; if (time-last<32 && progress>.08) { frame=requestAnimationFrame(draw); return; } last=time; const t=time*.001; book.position.y=reduced ? 0 : Math.sin(t*.65)*.09; book.rotation.set(-.15+pointerY*.12,-.35+pointerX*.25,-.13); front.rotation.y=-Math.max(0,progress-.1)*2.2; dust.rotation.y=reduced ? 0 : t*.025; renderer.render(scene,camera); if (!reduced && progress>.08) frame=requestAnimationFrame(draw); }
-      frame=requestAnimationFrame(draw); cleanup=() => { cancelAnimationFrame(frame); observer.disconnect(); ro.disconnect(); window.removeEventListener('pointermove',move); window.removeEventListener('scroll',scroll); scene.traverse(object => { const mesh=object as import('three').Mesh; if (mesh.geometry) mesh.geometry.dispose(); if (mesh.material) { const list=Array.isArray(mesh.material)?mesh.material:[mesh.material]; list.forEach(material => material.dispose()); } }); unwatchContext(); coverMap.dispose(); pageMap.dispose(); renderer.dispose(); renderer.domElement.remove(); };
+      const scene = new THREE.Scene(); const camera = new THREE.PerspectiveCamera(38, 1, .1, 100); camera.position.set(0, 0, 9);
+      const makeDust = (count: number, color: number, size: number, opacity: number, spread: number) => {
+        const geo = new THREE.BufferGeometry(); const coords = new Float32Array(count * 3);
+        for (let i = 0; i < count; i++) { coords[i * 3] = (Math.random() - .5) * spread; coords[i * 3 + 1] = (Math.random() - .5) * spread * .62; coords[i * 3 + 2] = (Math.random() - .5) * 5; }
+        geo.setAttribute('position', new THREE.BufferAttribute(coords, 3));
+        return new THREE.Points(geo, new THREE.PointsMaterial({ color, size, transparent: true, opacity, depthWrite: false }));
+      };
+      const budget = profileBudget().heroParticles;
+      const gold = makeDust(Math.max(60, budget), 0xd4af37, .045, .8, 13); scene.add(gold);
+      const violet = makeDust(Math.max(40, Math.round(budget * .6)), 0xa78bfa, .07, .5, 11); violet.position.z = -1.5; scene.add(violet);
+      let visible = true; let frame = 0; let last = 0; let pointerX = 0; let pointerY = 0; let progress = 0;
+      const resize = () => { const width = element.clientWidth || 600; const height = element.clientHeight || 650; renderer.setSize(width, height); camera.aspect = width / height; camera.updateProjectionMatrix(); }; resize();
+      const move = (e: PointerEvent) => { const rect = element.getBoundingClientRect(); pointerX = rect.width ? (e.clientX - rect.left) / rect.width - .5 : 0; pointerY = rect.height ? (e.clientY - rect.top) / rect.height - .5 : 0; };
+      const scroll = () => { progress = Math.min(1, Math.max(0, window.scrollY / (window.innerHeight * .9))); element.style.opacity = String(.5 + .45 * progress); if (visible && !frame) frame = requestAnimationFrame(draw); };
+      const observer = new IntersectionObserver(entries => { visible = entries[0].isIntersecting; if (visible && !frame) frame = requestAnimationFrame(draw); }, { threshold: 0 }); observer.observe(element);
+      const ro = new ResizeObserver(resize); ro.observe(element);
+      window.addEventListener('pointermove', move, { passive: true }); window.addEventListener('scroll', scroll, { passive: true }); scroll();
+      function draw(time = 0) {
+        frame = 0; if (disposed || !visible) return;
+        if (time - last < 32) { frame = requestAnimationFrame(draw); return; }
+        last = time; const t = time * .001;
+        if (!reduced) { gold.rotation.y = t * .03; violet.rotation.y = -t * .02; gold.position.y = Math.sin(t * .4) * .12; }
+        camera.position.x = pointerX * .7; camera.position.y = -pointerY * .45; camera.lookAt(0, 0, 0);
+        renderer.render(scene, camera);
+        if (!reduced) frame = requestAnimationFrame(draw);
+      }
+      frame = requestAnimationFrame(draw);
+      cleanup = () => { cancelAnimationFrame(frame); observer.disconnect(); ro.disconnect(); window.removeEventListener('pointermove', move); window.removeEventListener('scroll', scroll); scene.traverse(object => { const mesh = object as import('three').Mesh; if (mesh.geometry) mesh.geometry.dispose(); const mat = mesh.material as import('three').Material | import('three').Material[] | undefined; (Array.isArray(mat) ? mat : mat ? [mat] : []).forEach(m => m.dispose()); }); unwatchContext(); renderer.dispose(); renderer.domElement.remove(); };
     }).catch(() => {});
-    return () => { disposed=true; cleanup(); };
+    return () => { disposed = true; cleanup(); };
   }, []);
   return <div ref={host} className="hero-webgl" aria-hidden="true"/>;
 }
