@@ -5,6 +5,39 @@ The platform shipped in three phases on top of the original writing studio;
 each phase landed behind the full test suite (server tests, typecheck,
 production build, Playwright UI checks).
 
+## 2026-12-25 — Character Creator v2: expressive procedural figures + professional studio UI
+
+- **Real-time viewport:** 360° orbit/zoom/pan, Front/Profile/Back/Face
+  close-up/¾/Top camera presets with smooth tweens (instant under
+  reduced-motion), reset, fullscreen, turntable, studio platform with
+  soft shadows + rim light, and backdrop swatches (or follow lighting).
+- **Face & body:** jaw/chin/cheeks/eye size, spacing and shape, brow
+  thickness, lip fullness, nose/ears, skin/eye colours; height, build,
+  muscle, breadth, head/arm/leg/hand proportions; material finish,
+  roughness/metalness. All adjustable geometry on the live figure.
+- **Hair & wardrobe as geometry:** 10 hairstyles (layered fringe, long,
+  ponytail, twintails, braid, bun, mohawk…) with length, bangs and
+  highlight colour; 8 tops × 8 bottoms × 5 footwear styles with
+  independent colours, plus headphones/earrings/gloves/belt/bracelet.
+  Garments follow the figure's pose and procedural animation.
+- **Expressions & animation:** 10 expressions blended by an intensity
+  slider; procedural idle/wave/walk/run/sit/talk/think/look/turn/
+  celebrate with blinking; imported-rig clip transport unchanged.
+- **Preset library & history:** 8 editable starter characters (Gothic
+  Streetwear reference look, Fantasy Warrior, Cyberpunk, Modern
+  Student, Royal Fantasy, Sci-Fi Explorer, Anime Protagonist,
+  Mysterious Villain) alongside per-story user presets; undo/redo.
+- **AI generator (honest text-to-parameters):** a description maps to
+  supported design parameters for preview→apply, and drafts a name,
+  personality traits, backstory and appearance that can be written to
+  the character profile. No text-to-3D model generation is claimed.
+- **Persistence & export:** designs stay linked to their character
+  (unique id, saved versions, outfits) and feed every 3D scene;
+  duplicate character, PNG preview / GLB (posed meshes; animation not
+  baked in) / design-JSON export and JSON import.
+- Verified: typecheck clean, production build OK, 114/114 tests,
+  88/88 interaction checks, 120 axe scans clean.
+
 ## 2026-12-25 — 3D experience Phase C: writing workspace, timeline modes, landing resilience
 
 - **Writing studio:** resizable tools-panel split (drag or arrow keys,

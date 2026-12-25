@@ -17,7 +17,7 @@ destructively) and backs up the previous file to `<INKVERSE_DATA_FILE>.bak`:
 - **v2** — creates `accounts`, `sessions`, `passwordResets`, `journals`,
   `reading`, `community`, `notifications`; adds `publication` to novels and
   `revision`/`versions`/`scenes` to chapters.
-- **v3** — platform-upgrade fields (see `PLATFORM_UPGRADE.md`).
+- **v3** — platform-upgrade fields (see `DATABASE_SCHEMA.md`).
 - **v4** — adds `emailVerifications` (hashed, single-use email verification
   tokens) and `files` (upload metadata), plus `aiUsage` totals and
   `jobState` defaults.

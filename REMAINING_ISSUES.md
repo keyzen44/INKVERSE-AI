@@ -8,7 +8,7 @@ Items below are **not implemented** in this cycle. They are listed so nothing is
 2. **FBX import** — server gate accepts GLB/glTF/OBJ. FBX needs binary-format validation (`Kaydara` magic) plus an FBXLoader compatibility pass (embedded textures, units/axis conversion); deferred rather than half-supported.
 3. **Animation retargeting** — no skeleton mapping between rigs yet. Bone-name-compatible clip transfer is feasible for similarly-named rigs; needs a mapping preview UI to be honest.
 4. **Weight painting / normalization + joint constraints** — no skin-weight editor. Would require per-vertex weight UI on imported skinned meshes; high effort, deferred.
-5. **Morph targets / blend-shape facial system + phoneme lip-sync** — facial customisation is parametric geometry (nose/ear/jaw/chin/eye scales); no morph pipeline for imported heads.
+5. **Morph targets / blend-shape facial system + phoneme lip-sync** — procedural figures now use adjustable geometry plus expression blending (brows/eyes/mouth shaped per expression × intensity, talk mouth motion, blinking); there are still no true morph targets, no morph pipeline for imported heads, and talk motion is not phoneme-driven.
 6. **Full physics** — no rigid-body engine (prompt requires evaluating compatibility first; adding cannon-es was judged out of scope for this cycle). No gravity/cloth/destruction simulation exists.
 7. **Visual node scripting** — no node canvas. A rules-based trigger list (enter radius → show/hide/play) would be the pragmatic first step if pursued.
 8. **Per-light colour/temperature, HDR environment maps, volumetrics** — lighting rig controls intensities/exposure/grade only.
@@ -27,7 +27,7 @@ Items below are **not implemented** in this cycle. They are listed so nothing is
 15. **Real-device matrix** — all FPS evidence is SwiftShader-relative. No integrated/discrete GPU or mobile measurements exist; CI intentionally has no FPS assertions.
 16. **WebGPU** — detect-only by design (baseline stays WebGL2); enabling a WebGPU renderer path is a separate evaluation.
 
-## Deliberate non-goals (documented in DEBUG_AUDIT/IMPLEMENTATION_PLAN)
+## Deliberate non-goals
 
 - No fake buttons/placeholder interactions were shipped: every control added this cycle performs its advertised action (verified by the 88-check browser suite), and AI assistants are labelled as parameter suggesters with preview→apply, never silent overwrites.
 - No new npm dependencies were introduced; three r188 addons (TransformControls, PointerLockControls, GLTF/OBJ loaders, DRACO/Meshopt) covered the scope.
