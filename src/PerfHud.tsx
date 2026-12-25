@@ -36,7 +36,7 @@ export default function PerfHud({ getStats, label }: { getStats: () => PerfStats
 
   return (
     <div className="perf-hud" role="status" aria-label={`${label} performance diagnostics`}>
-      <span>{label}</span>
+      <span>{label}:</span>
       <span>{text}</span>
     </div>
   );

@@ -380,9 +380,37 @@ try {
   await page.getByRole('button', { name: 'Desert', exact: true }).click();
   await page.getByText(/Desert biome staged/, { exact: false }).waitFor({ timeout: 10000 });
   check('world biome preset stages paint and settings', true);
+  await page.getByLabel('World generation seed').fill('777');
+  await page.getByLabel('Terrain shape').selectOption('islands');
+  await page.getByRole('button', { name: 'Generate terrain' }).click();
+  await page.getByText(/Generated islands terrain from seed 777/, { exact: false }).waitFor({ timeout: 15000 });
+  check('world seeded terrain generation applies', true);
+  await page.locator('input[aria-label="Vegetation density"]').fill('0.6');
+  await page.waitForFunction(() => parseFloat(document.querySelector('input[aria-label="Vegetation density"]')?.value || '0') > 0.5, null, { timeout: 10000 }).catch(() => undefined);
+  check('world vegetation density slider sets', parseFloat(await page.locator('input[aria-label="Vegetation density"]').inputValue().catch(() => '0')) > 0.5);
+  check('world minimap renders', await page.locator('canvas[aria-label="Terrain minimap. Click to move the camera focus."]').isVisible().catch(() => false));
+  await page.getByLabel('Bookmark name').fill('Home view');
+  await page.getByRole('button', { name: 'Save camera bookmark' }).click();
+  await page.getByText('Home view', { exact: false }).first().waitFor({ timeout: 10000 });
+  check('world camera bookmark saves', true);
+  await page.getByRole('button', { name: 'Fly navigation' }).click();
+  check('world fly navigation toggles', await page.getByRole('button', { name: 'Flying (WASD)' }).getAttribute('aria-pressed') === 'true');
+  await page.getByRole('button', { name: 'Flying (WASD)' }).click();
+  await page.getByRole('button', { name: 'Perf HUD' }).click();
+  await page.waitForFunction(() => /World:\s*np\d+ fps|World:\s*\d+ fps/.test(document.body.innerText), null, { timeout: 10000 }).catch(() => undefined);
+  check('world perf HUD reports fps', /World:\s*\d+ fps/.test(await page.locator('body').innerText()));
+  await page.getByLabel('World assistant description').fill('snowy pine forest mountains at dawn');
+  await page.getByRole('button', { name: 'Suggest world' }).click();
+  await page.getByText(/Suggested:.*mountains terrain · snow/, { exact: false }).waitFor({ timeout: 10000 });
+  check('world assistant suggests from description', true);
+  await page.getByRole('button', { name: 'Apply suggestion' }).click();
+  await page.getByText(/Suggestion staged/, { exact: false }).waitFor({ timeout: 10000 });
+  check('world assistant suggestion applies to draft', true);
   await page.evaluate(() => { window.location.hash = 'characters3d'; });
   await page.waitForFunction(() => /rig · \d/.test(document.body.innerText), null, { timeout: 20000 });
   check('character rig report shows joints', /rig · \d/.test(await page.locator('body').innerText()));
+  const skeletonHonest = await page.waitForFunction(() => document.body.innerText.includes('no skeleton found') || Boolean(document.querySelector('select[aria-label="Skeleton bone"]')), null, { timeout: 15000 }).then(() => true).catch(() => false);
+  check('character skeleton honesty (warning or bone editor)', skeletonHonest);
   // Switch to the procedural figure (the default character carries a saved GLB from
   // the Phase B block), then wait until the motion select stops being remounted —
   // the studio re-renders around design saves, which otherwise detaches controls.
@@ -418,6 +446,16 @@ try {
     motionOk = (await motionValue()) === 'wave';
   }
   check('character procedural wave motion selects', motionOk);
+  await page.getByLabel('Nose size').fill('1.2');
+  await page.waitForFunction(() => Math.abs(parseFloat(document.querySelector('input[aria-label="Nose size"]')?.value || '0') - 1.2) < 0.01, null, { timeout: 10000 }).catch(() => undefined);
+  check('character facial proportions slider applies', Math.abs(parseFloat(await page.getByLabel('Nose size').inputValue().catch(() => '0')) - 1.2) < 0.01);
+  await page.getByLabel('Character assistant description').fill('a tall muscular warrior with long hair, a fierce expression and a metallic finish');
+  await page.getByRole('button', { name: 'Suggest design' }).click();
+  await page.getByText(/Suggested:.*muscular/, { exact: false }).waitFor({ timeout: 10000 });
+  check('character assistant suggests design params', true);
+  await page.getByRole('button', { name: 'Apply suggestion' }).click();
+  await page.getByText(/Applied:.*muscular/, { exact: false }).waitFor({ timeout: 10000 });
+  check('character assistant applies to design', true);
   await page.evaluate(() => { window.location.hash = 'scenes3d'; });
   await page.getByRole('heading', { name: 'Cinematic scene composer', exact: true }).waitFor({ timeout: 20000 });
   await page.getByLabel('Scene name').fill('Evolution shot scene');
@@ -432,12 +470,30 @@ try {
   await page.locator('input[aria-label="Shot timeline scrubber"]').fill('2');
   const scrubbed = await page.waitForFunction(() => document.body.innerText.includes('2.0s /'), null, { timeout: 10000 }).then(() => true).catch(() => false);
   check('scene shot timeline scrubber seeks', scrubbed);
+  await page.getByLabel('Particle effect').selectOption('rain');
+  check('scene particles kind applies', (await page.getByLabel('Particle effect').inputValue()) === 'rain');
+  check('scene world backdrop select present', (await page.getByLabel('Imported world backdrop').count()) > 0);
+  await page.getByLabel('Scene assistant description').fill('a close-up night scene with rain and moonlight');
+  await page.getByRole('button', { name: 'Suggest scene' }).click();
+  await page.getByText(/Suggested:.*close-up/, { exact: false }).waitFor({ timeout: 10000 });
+  check('scene assistant suggests camera and grade', true);
+  const sceneHudBtn = page.getByRole('button', { name: 'Perf HUD' });
+  if ((await sceneHudBtn.getAttribute('aria-pressed')) !== 'true') await sceneHudBtn.click();
+  await page.waitForFunction(() => /Scene:\s*\d+ fps/.test(document.body.innerText), null, { timeout: 10000 }).catch(() => undefined);
+  check('scene perf HUD reports fps', /Scene:\s*\d+ fps/.test(await page.locator('body').innerText()));
   await page.evaluate(() => { window.location.hash = 'assets3d'; });
   await page.getByRole('heading', { name: '3D asset library', exact: true }).waitFor({ timeout: 20000 });
   await page.getByLabel('Material name').fill('Evolution bronze');
   await page.getByRole('button', { name: 'Save material' }).click();
   await page.getByText('Evolution bronze', { exact: false }).first().waitFor({ timeout: 15000 });
   check('asset library saves a material preset', true);
+  await page.getByLabel('Search assets').fill('Evolution bronze');
+  await page.getByText('Evolution bronze', { exact: false }).first().waitFor({ timeout: 10000 });
+  check('asset library search finds by name', true);
+  await page.getByLabel('Search assets').fill('zzz-no-match');
+  await page.getByText(/No assets match/, { exact: false }).waitFor({ timeout: 10000 });
+  check('asset library search empty state is honest', true);
+  await page.getByLabel('Search assets').fill('');
   const evoGlbBytes = (() => {
     const json = Buffer.from(JSON.stringify({ asset: { version: '2.0', generator: 'evolution-interaction' }, scenes: [{ nodes: [] }], scene: 0 }), 'utf8');
     const pad = (4 - (json.length % 4)) % 4;
