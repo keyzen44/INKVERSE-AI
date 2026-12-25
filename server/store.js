@@ -25,11 +25,13 @@ export class Store {
     if (schema < 4) { this.data.schemaVersion = 4; migrated = true; }
     if (schema < 5) { this.data.schemaVersion = 5; migrated = true; }
     if (schema < 6) { this.data.schemaVersion = 6; migrated = true; }
-    for (const key of ['accounts', 'sessions', 'passwordResets', 'emailVerifications', 'files', 'journals', 'reading', 'community', 'notifications']) if (!Array.isArray(this.data[key])) { this.data[key] = []; migrated = true; }
+    if (schema < 7) { this.data.schemaVersion = 7; migrated = true; }
+    for (const key of ['accounts', 'sessions', 'passwordResets', 'emailVerifications', 'files', 'journals', 'reading', 'community', 'notifications', 'collections']) if (!Array.isArray(this.data[key])) { this.data[key] = []; migrated = true; }
     if (!this.data.aiUsage || typeof this.data.aiUsage !== 'object' || Array.isArray(this.data.aiUsage)) { this.data.aiUsage = {}; migrated = true; }
+    if (!this.data.companion || typeof this.data.companion !== 'object' || Array.isArray(this.data.companion)) { this.data.companion = {}; migrated = true; }
     for (const novel of this.data.novels || []) {
       if (!novel.publication) { novel.publication = { visibility: 'private', chapters: {}, warnings: [] }; migrated = true; }
-      for (const key of ['memories', 'consistencyIssues', 'plotVersions', 'worlds3d', 'scenes3d', 'characterDesigns']) if (!Array.isArray(novel[key])) { novel[key] = []; migrated = true; }
+      for (const key of ['memories', 'consistencyIssues', 'plotVersions', 'worlds3d', 'scenes3d', 'characterDesigns', 'characterLocks', 'rooms']) if (!Array.isArray(novel[key])) { novel[key] = []; migrated = true; }
       for (const branch of novel.branches || []) if (branch.data?.entities) {
         migrated = initializePositions(branch.data) || migrated;
         if (!Array.isArray(branch.data.mangaProjects)) { branch.data.mangaProjects = []; migrated = true; }

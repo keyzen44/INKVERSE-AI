@@ -55,6 +55,14 @@ provides genuine benefit; hot entities are additionally indexed relationally.
   gain `worlds3d`, `scenes3d`, `characterDesigns` arrays — additive,
   defaults backfilled on boot).
 
+- **006_phase3** — Phase 3 mirrors: `character_locks` (per-character
+  identity snapshots + verifications in jsonb), `collaboration_rooms`
+  (rooms with members/comments/suggestions in jsonb), `companion_data`
+  (per-reader companion state keyed by user+novel), `collections`
+  (community collections in jsonb). The JSON store schema moved to
+  **v7** (novels gain `characterLocks`, `rooms`; the store gains
+  `companion` and `collections` — additive, backfilled on boot).
+
 ## Backup & restore
 
 ```bash
@@ -81,7 +89,7 @@ Operational notes:
 
 ## Verification
 
-`tests/postgres-engine.test.js` runs migrations 001–005, the mirror sync
+`tests/postgres-engine.test.js` runs migrations 001–006, the mirror sync
 (including FK cascades), transaction rollback on failure, and backup/restore
 against real PostgreSQL semantics — via PGlite (PostgreSQL compiled to WASM)
 by default, or a real server when `INKVERSE_PG_URL` is set:

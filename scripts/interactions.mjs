@@ -95,6 +95,34 @@ try {
   const worldCreated = await page.getByText('Objects in The Pine Coast', { exact: false }).count();
   check('world creation flow reaches the editor', worldCreated > 0);
 
+  // Phase 3 pages render inside the workspace shell.
+  for (const [navLabel, heading] of [['Consistency lock', 'Character consistency lock'], ['Animatic preview', 'Animatic preview'], ['Writing rooms', 'Writing rooms'], ['Community', 'Community & collections']]) {
+    await page.locator('.nav-item').filter({ hasText: navLabel }).click();
+    await page.getByRole('heading', { name: heading, exact: true }).waitFor({ timeout: 15000 });
+    check(`page renders: ${heading}`, true);
+  }
+
+  // Reading companion panel mounts in the reader chapter view (spoiler-safe boundary UI).
+  await page.locator('.nav-item').filter({ hasText: 'Discover stories' }).click();
+  await page.getByRole('heading', { name: 'Discover stories', exact: true }).waitFor({ timeout: 15000 });
+  const companionReady = await page.evaluate(async () => {
+    const list = await (await fetch('/api/reader?page=1&limit=1')).json();
+    const book = list.items?.[0];
+    if (!book) return 'no-catalog';
+    const detail = await (await fetch(`/api/reader/${book.id}`)).json();
+    const firstChapter = detail.chapters?.[0];
+    if (!firstChapter) return 'no-chapters';
+    window.location.hash = `reader?story=${book.id}&chapter=${firstChapter.id}`;
+    return 'routed';
+  });
+  if (companionReady === 'routed') {
+    await page.waitForTimeout(2500);
+    const panel = await page.getByText(/reading companion/i).first().count();
+    check('reading companion panel mounts in chapter view', panel > 0);
+  } else {
+    check('reading companion panel mounts in chapter view', false, companionReady);
+  }
+
   await page.screenshot({ path: 'artifacts/graph-focus.png' });
   check('no page errors', errors.length === 0, errors.join('; ').slice(0, 200));
 } finally {
