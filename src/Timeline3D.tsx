@@ -4,7 +4,7 @@ import { api } from './api';
 import { useApp } from './context';
 import { Badge, Button, PageHeading } from './ui';
 import { makeLabel } from './figure3d';
-import { profileBudget, watchContextLoss } from './perf3d';
+import { detectCapabilities, profileBudget, watchContextLoss } from './perf3d';
 
 interface TimelineEvent {
   id: string; title: string; chapter: number; date?: string; description?: string;
@@ -31,6 +31,11 @@ export default function Timeline3DPage() {
   const [data, setData] = useState<TimelineData>({ events: [], lanes: [], conflicts: [], maxChapter: 0 });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [error, setError] = useState('');
+  // Phase C: 2D list mode (persisted) + automatic fallback when WebGL is unavailable.
+  const [mode, setMode] = useState<'3d' | '2d'>(() => { try { const saved = localStorage.getItem('inkverse.timeline.mode'); if (saved === '2d' || saved === '3d') return saved; } catch {} return '3d'; });
+  const webglOk = useMemo(() => { try { const caps = detectCapabilities(); return caps.webgl2 || caps.webgl1; } catch { return false; } }, []);
+  const effectiveMode = !webglOk ? '2d' : mode;
+  useEffect(() => { try { localStorage.setItem('inkverse.timeline.mode', mode); } catch {} }, [mode]);
 
   const mountRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<any>(null);
@@ -123,6 +128,7 @@ export default function Timeline3DPage() {
   useEffect(() => { syncScene(); }, [data, selectedId, syncScene]);
 
   useEffect(() => {
+    if (effectiveMode !== '3d') return;
     let disposed = false;
     let cleanup: (() => void) | undefined;
     (async () => {
@@ -198,7 +204,7 @@ export default function Timeline3DPage() {
       };
     })();
     return () => { disposed = true; cleanup?.(); };
-  }, [syncScene]);
+  }, [syncScene, effectiveMode]);
 
   const cameraPreset = (name: string) => {
     const refs = sceneRef.current;
@@ -225,15 +231,23 @@ export default function Timeline3DPage() {
       <div className="studio3d-layout">
         <section className="card studio3d-main">
           <div className="studio3d-toolbar">
+            <div className="chip-row" role="group" aria-label="Timeline view mode">
+              <button type="button" className={`chip ${effectiveMode === '2d' ? 'chip-active' : ''}`} onClick={() => setMode('2d')} aria-pressed={effectiveMode === '2d'}>2D list</button>
+              <button type="button" className={`chip ${effectiveMode === '3d' ? 'chip-active' : ''}`} onClick={() => setMode('3d')} aria-pressed={effectiveMode === '3d'} disabled={!webglOk} title={!webglOk ? 'WebGL is unavailable on this device' : undefined}>3D ribbon</button>
+            </div>
             <div className="chip-row" role="group" aria-label="Timeline camera presets">
-              <Button icon={Camera} onClick={() => cameraPreset('front')}>Front</Button>
-              <Button icon={Camera} onClick={() => cameraPreset('side')}>Side</Button>
-              <Button icon={Camera} onClick={() => cameraPreset('top')}>Top</Button>
-              <Button icon={Camera} onClick={() => cameraPreset('overview')}>Overview</Button>
+              {effectiveMode === '3d' && <>
+                <Button icon={Camera} onClick={() => cameraPreset('front')}>Front</Button>
+                <Button icon={Camera} onClick={() => cameraPreset('side')}>Side</Button>
+                <Button icon={Camera} onClick={() => cameraPreset('top')}>Top</Button>
+                <Button icon={Camera} onClick={() => cameraPreset('overview')}>Overview</Button>
+              </>}
             </div>
             <Badge tone="neutral"><Clock3 size={13} /> {data.events.length} events · {data.lanes.length || 1} lanes · chapters 0–{data.maxChapter}</Badge>
           </div>
-          <div ref={mountRef} className="scene-viewport" role="img" aria-label="3D timeline of story events across branches. Drag to orbit; click an event for details." />
+          {effectiveMode === '3d'
+            ? <div ref={mountRef} className="scene-viewport" role="img" aria-label="3D timeline of story events across branches. Drag to orbit; click an event for details." />
+            : <p className="muted small" role="note">2D list mode{!webglOk ? ' — WebGL is unavailable on this device/browser, so events are listed instead of rendered in 3D' : ''}. Every event below is selectable; its details appear on the right.</p>}
           {error && <p className="muted" role="alert">{error}</p>}
           <div className="chip-row" aria-label="Event type legend">
             {typesPresent.map(type => <span key={type} className="chip"><span className="chip-dot" style={{ background: colorForType(type) }} />{type}</span>)}
