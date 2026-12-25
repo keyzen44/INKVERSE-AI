@@ -17,7 +17,8 @@ const rng = mulberry32(20261225);
 const GRID = 28;
 const grid = Array.from({ length: GRID * GRID }, () => rng());
 function noise(x: number, z: number) {
-  const gx = Math.min(GRID - 2, Math.max(0, Math.floor(x))), gz = Math.min(GRID - 2, Math.max(0, Math.floor(z)));
+  x = Math.min(GRID - 1.001, Math.max(0, x)); z = Math.min(GRID - 1.001, Math.max(0, z));
+  const gx = Math.floor(x), gz = Math.floor(z);
   const fx = x - gx, fz = z - gz;
   const sx = fx * fx * (3 - 2 * fx), sz = fz * fz * (3 - 2 * fz);
   const at = (i: number, j: number) => grid[j * GRID + i];
@@ -27,7 +28,7 @@ function islandHeight(x: number, z: number) {
   const r = Math.sqrt(x * x + z * z) / 26;
   const falloff = Math.max(0, 1 - r * r);
   const n = noise(x * 0.08 + 14, z * 0.08 + 14) * 0.65 + noise(x * 0.3 + 40, z * 0.3 + 40) * 0.35;
-  let h = Math.pow(falloff, 1.6) * 11 * (0.45 + n * 0.85);
+  let h = Math.pow(falloff, 1.6) * 7.5 * (0.45 + n * 0.85) + (Math.sin(x * 0.85 + 2) * Math.cos(z * 0.75) * 0.4 + Math.sin(x * 1.7) * Math.cos(z * 1.3 + 1) * 0.22 + Math.sin(x * 0.45 + z * 0.4) * 0.3) * falloff;
   h -= Math.max(0, r - 1) * 6; // seabed skirt
   return h;
 }
@@ -59,7 +60,7 @@ export default function IslandScene({ view }: { view: number }) {
     scene.fog = new THREE.Fog(0x241a45, 55, 130);
     const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 400);
     scene.add(new THREE.HemisphereLight(0xb9a9ff, 0x1a1428, 1.0));
-    const sun = new THREE.DirectionalLight(0xffd9a0, 2.4); sun.position.set(-22, 30, 12); scene.add(sun);
+    const sun = new THREE.DirectionalLight(0xffd9a0, 2.0); sun.position.set(-22, 30, 12); scene.add(sun);
     const fill = new THREE.PointLight(0x8b5cf6, 60, 90); fill.position.set(18, 8, -14); scene.add(fill);
 
     // Terrain (seeded island heightfield, biome vertex colours)
@@ -68,19 +69,20 @@ export default function IslandScene({ view }: { view: number }) {
     terrainGeo.rotateX(-Math.PI / 2);
     const pos = terrainGeo.attributes.position;
     const colors = new Float32Array(pos.count * 3);
-    const sand = new THREE.Color('#b89a6e'), grass = new THREE.Color('#4d7a52'), deepGrass = new THREE.Color('#33523c'),
-      rock = new THREE.Color('#6f7280'), snow = new THREE.Color('#e9edf5'), bed = new THREE.Color('#3d4460');
+    const sand = new THREE.Color('#a98a5f'), grass = new THREE.Color('#4d7a52'), deepGrass = new THREE.Color('#33523c'),
+      rock = new THREE.Color('#5f6270'), snow = new THREE.Color('#e9edf5'), bed = new THREE.Color('#3d4460');
     const tmp = new THREE.Color();
+    const cl = (v: number) => Math.min(1, Math.max(0, v));
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i), z = pos.getZ(i);
       const h = islandHeight(x, z);
       pos.setY(i, h);
       const slopeN = Math.abs(islandHeight(x + 1.2, z) - h) + Math.abs(islandHeight(x, z + 1.2) - h);
-      if (h < 0.55) tmp.copy(bed).lerp(sand, Math.max(0, (h + 2.2) / 2.75));
-      else if (h < 1.5) tmp.copy(sand).lerp(grass, (h - 0.55) / 0.95);
-      else if (h < 5.4) tmp.copy(grass).lerp(deepGrass, Math.min(1, slopeN * 1.6));
-      else tmp.copy(rock).lerp(snow, Math.min(1, (h - 5.4) / 3.4));
-      if (slopeN > 1.1 && h > 1.2) tmp.lerp(rock, Math.min(1, (slopeN - 1.1) * 1.4));
+      if (h < 0.55) tmp.copy(bed).lerp(sand, cl((h + 2.2) / 2.75));
+      else if (h < 1.15) tmp.copy(sand).lerp(grass, cl((h - 0.55) / 0.6));
+      else if (h < 4.4) tmp.copy(grass).lerp(deepGrass, cl(slopeN * 1.6));
+      else tmp.copy(rock).lerp(snow, cl((h - 7.2) / 1.2));
+      if (slopeN > 1.1 && h > 1.2) tmp.lerp(rock, cl((slopeN - 1.1) * 1.4));
       colors[i * 3] = tmp.r; colors[i * 3 + 1] = tmp.g; colors[i * 3 + 2] = tmp.b;
     }
     terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
@@ -102,7 +104,7 @@ export default function IslandScene({ view }: { view: number }) {
     for (let tries = 0; tries < 600 && spots.length < 150; tries++) {
       const a = treeRng() * Math.PI * 2, r = Math.sqrt(treeRng()) * 21;
       const x = Math.cos(a) * r, z = Math.sin(a) * r, h = islandHeight(x, z);
-      if (h > 1.4 && h < 5 && Math.abs(islandHeight(x + 1, z) - h) < 0.7) spots.push({ x, z, h, s: 0.8 + treeRng() * 0.7 });
+      if (h > 1.4 && h < 4.2 && Math.abs(islandHeight(x + 1, z) - h) < 0.7) spots.push({ x, z, h, s: 0.8 + treeRng() * 0.7 });
     }
     const coneGeo = new THREE.ConeGeometry(0.85, 2.6, 7);
     const trunkGeo = new THREE.CylinderGeometry(0.14, 0.2, 0.9, 6);
@@ -137,8 +139,8 @@ export default function IslandScene({ view }: { view: number }) {
       const win = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.66), winMat);
       win.position.set(x, y, z); castle.add(win);
     });
-    const castleH = islandHeight(-2, -3);
-    castle.position.set(-2, castleH - 0.3, -3);
+    const castleH = islandHeight(-1, -1.5);
+    castle.position.set(-1, castleH - 0.6, -1.5);
     scene.add(castle);
 
     // Shore rocks
@@ -172,7 +174,7 @@ export default function IslandScene({ view }: { view: number }) {
     scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xcfd8ff, size: 0.55, transparent: true, opacity: 0.8 })));
 
     // Orbit state + interaction
-    let azimuth = view, targetAzimuth = view, elevation = 0.42, radius = 30;
+    let azimuth = view, targetAzimuth = view, elevation = 0.48, radius = 37;
     let dragging = false, lastX = 0, lastY = 0, idleSince = performance.now();
     const canvas = renderer.domElement;
     canvas.style.touchAction = 'none';
@@ -186,7 +188,7 @@ export default function IslandScene({ view }: { view: number }) {
       lastX = event.clientX; lastY = event.clientY; idleSince = performance.now();
     };
     const up = () => { dragging = false; canvas.style.cursor = 'grab'; idleSince = performance.now(); };
-    const wheel = (event: WheelEvent) => { event.preventDefault(); radius = Math.min(44, Math.max(18, radius + event.deltaY * 0.02)); idleSince = performance.now(); };
+    const wheel = (event: WheelEvent) => { event.preventDefault(); radius = Math.min(54, Math.max(20, radius + event.deltaY * 0.02)); idleSince = performance.now(); };
     canvas.addEventListener('pointerdown', down);
     canvas.addEventListener('pointermove', move);
     canvas.addEventListener('pointerup', up);
@@ -213,7 +215,7 @@ export default function IslandScene({ view }: { view: number }) {
       if (Math.abs(azimuthTarget.current - view) < 0.001 && Math.abs(delta) > 0.02 && !dragging) azimuth += delta * Math.min(1, dt * 2.4);
       else if (!dragging) azimuth += (azimuthTarget.current - azimuth) * Math.min(1, dt * 6);
       if (!dragging && performance.now() - idleSince > 3500) azimuth += dt * 0.07;
-      const target = new THREE.Vector3(0, 2.4, 0);
+      const target = new THREE.Vector3(0, 3.0, 0);
       camera.position.set(
         target.x + radius * Math.cos(elevation) * Math.sin(azimuth),
         target.y + radius * Math.sin(elevation),
@@ -221,7 +223,7 @@ export default function IslandScene({ view }: { view: number }) {
       );
       camera.lookAt(target);
       water.position.y = 0.5 + Math.sin(time * 0.0006) * 0.07;
-      castle.position.y = castleH - 0.3 + Math.sin(time * 0.0004) * 0.015;
+      castle.position.y = castleH - 0.6 + Math.sin(time * 0.0004) * 0.015;
       renderer.render(scene, camera);
       frame = requestAnimationFrame(draw);
     }
