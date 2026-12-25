@@ -42,7 +42,7 @@ function detectModelFormat(buffer) {
   throw fail(400, 'That file is not a .glb, .gltf or .obj model.');
 }
 
-export const WORLD_KINDS = ['location', 'building', 'mountain', 'forest', 'river', 'ocean', 'landmark', 'custom'];
+export const WORLD_KINDS = ['location', 'building', 'mountain', 'forest', 'river', 'ocean', 'landmark', 'custom', 'character'];
 export const WORLD_SETTING_KEYS = ['sky', 'fog', 'grid', 'mountainCount', 'forestCount', 'waterLevel', 'terrain', 'terrainPaint', 'timeOfDay', 'dayCycle', 'weather', 'wind', 'clouds', 'seed', 'vegetation'];
 export const CAMERA_MODES = ['orbit', 'first-person', 'third-person', 'cinematic', 'orthographic'];
 export const MATERIAL_FINISHES = ['matte', 'satin', 'glossy', 'metallic'];

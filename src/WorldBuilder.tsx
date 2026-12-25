@@ -3,7 +3,7 @@ import { Box, Camera, Copy, Download, Lock, Magnet, Map as MapIcon, Mountain, Pl
 import { api } from './api';
 import { useApp } from './context';
 import { Badge, Button, Field, PageHeading } from './ui';
-import { buildKindMesh, makeLabel, shade } from './figure3d';
+import { buildFigure, buildKindMesh, FALLBACK_DESIGN, makeLabel, shade } from './figure3d';
 import { profileBudget, watchContextLoss, watchVisibility } from './perf3d';
 import { createStudioRenderer, disposeObjectTree, tweenCameraTo } from './sceneKit';
 
@@ -16,6 +16,7 @@ interface WorldSettings {
   sky: string; fog: boolean; grid: boolean; mountainCount: number; forestCount: number; waterLevel: number;
   terrain?: string; terrainPaint?: string; timeOfDay?: number; dayCycle?: boolean;
   weather?: string; wind?: number; clouds?: boolean;
+  seed?: number; vegetation?: { density: number };
 }
 interface SavedState { id: string; name: string; savedAt?: string; at?: string; }
 interface World {
@@ -29,7 +30,7 @@ const SKIES: Record<string, { bg: string; ground: string; label: string }> = {
   night: { bg: '#0b1026', ground: '#232b33', label: 'Night' },
   dawn: { bg: '#b98a6d', ground: '#5a5148', label: 'Dawn' },
 };
-const KINDS = ['location', 'building', 'mountain', 'forest', 'river', 'ocean', 'landmark', 'custom'];
+const KINDS = ['location', 'building', 'mountain', 'forest', 'river', 'ocean', 'landmark', 'custom', 'character'];
 const snapshotOfWorld = (w: any) => (w ? JSON.parse(JSON.stringify({ objects: w.objects || [], settings: w.settings || {} })) : null);
 
 // ---- Terrain heightfield (Advanced 3D Evolution Phase 2) ----
@@ -47,7 +48,7 @@ const TERRAIN_PAINTS = [
 ];
 const DEFAULT_SETTINGS: WorldSettings = {
   sky: 'dusk', fog: true, grid: true, mountainCount: 10, forestCount: 24, waterLevel: 30,
-  weather: 'none', wind: 0.5, clouds: false, dayCycle: false,
+  weather: 'none', wind: 0.5, clouds: false, dayCycle: false, seed: 42, vegetation: { density: 0 },
 };
 const normalizeSettings = (s: any): WorldSettings => ({ ...DEFAULT_SETTINGS, ...(s || {}) });
 function decodeTerrain(encoded?: string): number[] {
@@ -123,6 +124,136 @@ function seeded(seedText: string) {
   return () => { h = Math.imul(h ^ (h >>> 15), h | 1); h ^= h + Math.imul(h ^ (h >>> 7), h | 61); return ((h ^ (h >>> 14)) >>> 0) / 4294967296; };
 }
 
+// ---- Seeded procedural generation (Advanced 3D Evolution S3) ----
+// Deterministic value-noise heightfields on the fixed 33x33 grid. Heights
+// are metres (quantised on save by encodeTerrain). Shapes reuse the same
+// seeded() PRNG the scenery scatter already uses, so a seed always
+// reproduces the same world.
+const GEN_SHAPES = ['mountains', 'valleys', 'islands', 'desert', 'plains'] as const;
+type GenShape = typeof GEN_SHAPES[number];
+function makeValueNoise(rand: () => number) {
+  const grid = 64;
+  const values = new Float32Array((grid + 1) * (grid + 1));
+  for (let i = 0; i < values.length; i++) values[i] = rand();
+  const at = (x: number, y: number) => values[y * (grid + 1) + x];
+  const smooth = (t: number) => t * t * (3 - 2 * t);
+  return (x: number, y: number) => {
+    const gx = Math.floor(x); const gy = Math.floor(y);
+    const fx = smooth(x - gx); const fy = smooth(y - gy);
+    const x0 = Math.max(0, Math.min(grid, gx)); const y0 = Math.max(0, Math.min(grid, gy));
+    const x1 = Math.min(grid, x0 + 1); const y1 = Math.min(grid, y0 + 1);
+    const top = at(x0, y0) * (1 - fx) + at(x1, y0) * fx;
+    const bot = at(x0, y1) * (1 - fx) + at(x1, y1) * fx;
+    return top * (1 - fy) + bot * fy;
+  };
+}
+function generateHeightfield(seedNum: number, shape: GenShape): number[] {
+  const rand = seeded(`gen-${seedNum}-${shape}`);
+  const noise = makeValueNoise(rand);
+  const fbm = (x: number, y: number, octaves: number) => {
+    let sum = 0; let amp = 0.5; let freq = 4; let norm = 0;
+    for (let o = 0; o < octaves; o++) { sum += amp * noise((x * freq) / TERRAIN_N * 8, (y * freq) / TERRAIN_N * 8); norm += amp; amp *= 0.5; freq *= 2; }
+    return sum / norm;
+  };
+  const out = new Array(TERRAIN_CELLS).fill(0);
+  const centre = (TERRAIN_N - 1) / 2;
+  for (let gz = 0; gz < TERRAIN_N; gz++) {
+    for (let gx = 0; gx < TERRAIN_N; gx++) {
+      const n = fbm(gx, gz, 5);
+      const dist = Math.hypot(gx - centre, gz - centre) / centre; // 0 centre .. ~1.4 corners
+      let h = 0;
+      if (shape === 'mountains') h = -0.6 + Math.pow(n, 1.6) * 5.4 + (dist > 1 ? -0.8 : 0);
+      else if (shape === 'valleys') h = -0.4 + Math.pow(n, 2.2) * 2.2 + dist * dist * 3.2;
+      else if (shape === 'islands') h = -1.6 + Math.pow(n, 1.5) * 3.4 - Math.pow(Math.max(0, dist - 0.25), 2) * 6.5;
+      else if (shape === 'desert') h = -0.3 + n * 1.1 + Math.sin(gx * 0.35 + n * 6) * 0.35;
+      else h = -0.2 + n * 1.3;
+      out[gz * TERRAIN_N + gx] = Math.max(-2, Math.min(6, h));
+    }
+  }
+  return out;
+}
+function terrainSlopeAt(heights: number[], gx: number, gz: number): number {
+  const at = (x: number, z: number) => heights[Math.max(0, Math.min(TERRAIN_N - 1, z)) * TERRAIN_N + Math.max(0, Math.min(TERRAIN_N - 1, x))] || 0;
+  const dx = at(gx + 1, gz) - at(gx - 1, gz);
+  const dz = at(gx, gz + 1) - at(gx, gz - 1);
+  return Math.hypot(dx, dz) / 2;
+}
+function autoPaintFor(heights: number[], seedNum: number): string[] {
+  const rand = seeded(`paint-${seedNum}`);
+  const mossNoise = makeValueNoise(rand);
+  const out = new Array(TERRAIN_CELLS).fill('0');
+  for (let gz = 0; gz < TERRAIN_N; gz++) {
+    for (let gx = 0; gx < TERRAIN_N; gx++) {
+      const idx = gz * TERRAIN_N + gx;
+      const h = heights[idx] || 0;
+      const slope = terrainSlopeAt(heights, gx, gz);
+      let paint = '0'; // ground cover
+      if (h > 3.1) paint = '3'; // snow caps
+      else if (slope > 0.85 || h > 2.2) paint = '2'; // rock faces/peaks
+      else if (h < 0.05) paint = '1'; // sand at/below shoreline
+      else if (mossNoise(gx / 4, gz / 4) > 0.62 && slope < 0.5) paint = '4'; // moss patches
+      out[idx] = paint;
+    }
+  }
+  return out;
+}
+function erodeHeights(src: number[], passes: number): number[] {
+  const heights = [...src];
+  const at = (arr: number[], x: number, z: number) => arr[z * TERRAIN_N + x];
+  for (let p = 0; p < passes; p++) {
+    const next = [...heights];
+    for (let gz = 0; gz < TERRAIN_N; gz++) {
+      for (let gx = 0; gx < TERRAIN_N; gx++) {
+        const idx = gz * TERRAIN_N + gx;
+        const h = heights[idx];
+        let lowest = h; let lowIdx = idx;
+        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          const nx = gx + dx; const nz = gz + dz;
+          if (nx < 0 || nz < 0 || nx >= TERRAIN_N || nz >= TERRAIN_N) continue;
+          const nh = at(heights, nx, nz);
+          if (nh < lowest) { lowest = nh; lowIdx = nz * TERRAIN_N + nx; }
+        }
+        const diff = h - lowest;
+        if (diff > 0.45 && lowIdx !== idx) {
+          const move = (diff - 0.45) * 0.35;
+          next[idx] = h - move;
+          next[lowIdx] = lowest + move * 0.8;
+        }
+      }
+    }
+    heights.splice(0, heights.length, ...next);
+  }
+  return heights.map(h => Math.max(-2, Math.min(6, h)));
+}
+interface ScatterItem { x: number; y: number; z: number; scale: number; rot: number }
+function scatterVegetation(seedNum: number, heights: number[], paint: string[], density: number): { trees: ScatterItem[]; rocks: ScatterItem[] } {
+  const trees: ScatterItem[] = []; const rocks: ScatterItem[] = [];
+  if (!density || density <= 0) return { trees, rocks };
+  const rand = seeded(`veg-${seedNum}`);
+  const cap = 900;
+  for (let gz = 1; gz < TERRAIN_N - 1; gz++) {
+    for (let gx = 1; gx < TERRAIN_N - 1; gx++) {
+      if (rand() > density) continue;
+      const wx = ((gx + rand() - 0.5) / (TERRAIN_N - 1) - 0.5) * TERRAIN_SIZE;
+      const wz = ((gz + rand() - 0.5) / (TERRAIN_N - 1) - 0.5) * TERRAIN_SIZE;
+      if (Math.hypot(wx, wz) > 35) continue;
+      const h = sampleTerrainHeight(heights, wx, wz);
+      const slope = terrainSlopeAt(heights, gx, gz);
+      const p = paint[gz * TERRAIN_N + gx] || '0';
+      const item: ScatterItem = { x: wx, y: h, z: wz, scale: 0.75 + rand() * 0.7, rot: rand() * Math.PI * 2 };
+      if (p === '2' || slope > 0.8) { if (rocks.length < 320) rocks.push(item); }
+      else if ((p === '0' || p === '4') && h > 0.1 && slope < 0.55 && trees.length < cap) trees.push(item);
+    }
+  }
+  return { trees, rocks };
+}
+function terrainSignature(heights: number[], paint: string[]): string {
+  let hash = 0;
+  for (let i = 0; i < heights.length; i += 7) hash = (hash * 31 + Math.round((heights[i] || 0) * 20) + (paint[i]?.charCodeAt(0) || 48)) | 0;
+  return `${hash}`;
+}
+
+
 export default function WorldBuilderPage() {
   const { story, toast } = useApp();
   const [worlds, setWorlds] = useState<World[]>([]);
@@ -192,6 +323,20 @@ export default function WorldBuilderPage() {
   const worldImportRef = useRef<HTMLInputElement | null>(null);
   const cameraTweenRef = useRef(0);
   const pushHistoryRef = useRef<(snap?: any) => void>(() => undefined);
+  const flyModeRef = useRef(false);
+  const characterDesignsRef = useRef<Map<string, any>>(new Map());
+  const [flyMode, setFlyMode] = useState(false);
+  const [genSeed, setGenSeed] = useState(42);
+  const [genShape, setGenShape] = useState<GenShape>('mountains');
+  const [erodePasses, setErodePasses] = useState(2);
+  const [terrainVersion, setTerrainVersion] = useState(0);
+  const [placeCharacterId, setPlaceCharacterId] = useState('');
+  const [cityDensity, setCityDensity] = useState(0.55);
+  const [prefabs, setPrefabs] = useState<any[]>([]);
+  const [insertPrefabId, setInsertPrefabId] = useState('');
+  const [bookmarks, setBookmarks] = useState<{ name: string; pos: number[]; target: number[] }[]>([]);
+  const [bookmarkName, setBookmarkName] = useState('');
+  const minimapRef = useRef<HTMLCanvasElement | null>(null);
   const loadedWorldIdRef = useRef<string | null>(null);
 
   const branchQuery = `?branchId=${story.branchId}`;
@@ -292,6 +437,51 @@ export default function WorldBuilderPage() {
     water.rotation.x = -Math.PI / 2;
     water.position.y = -0.45 + (Number(settings.waterLevel) || 30) / 100 * 1.1;
     refs.envGroup.add(water);
+    refs.water = water;
+    refs.waterBaseY = water.position.y;
+
+    // Instanced vegetation (Evolution S3): deterministic scatter from the
+    // world seed + terrain, rebuilt only when its inputs change.
+    const vegDensity = Math.max(0, Math.min(1, Number(settings.vegetation?.density) || 0));
+    const vegBudget = profileBudget();
+    const vegSig = `${settings.seed ?? 42}|${vegDensity}|${terrainSignature(heightsRef.current, paintRef.current)}|${vegBudget.heroParticles > 0 ? 1 : 0}`;
+    if (!refs.vegGroup) { refs.vegGroup = new THREE.Group(); scene.add(refs.vegGroup); }
+    if (refs.vegSig !== vegSig) {
+      refs.vegSig = vegSig;
+      disposeObjectTree(refs.vegGroup);
+      if (vegDensity > 0 && vegBudget.heroParticles > 0) {
+        const scatter = scatterVegetation(Number(settings.seed ?? 42), heightsRef.current, paintRef.current, vegDensity);
+        const dummy = new THREE.Object3D();
+        const trunkGeo = new THREE.CylinderGeometry(0.06, 0.1, 0.9, 6); trunkGeo.translate(0, 0.45, 0);
+        const canopyGeo = new THREE.ConeGeometry(0.65, 1.7, 8); canopyGeo.translate(0, 1.55, 0);
+        const trunks = new THREE.InstancedMesh(trunkGeo, new THREE.MeshStandardMaterial({ color: '#6b4632', roughness: 1 }), Math.max(1, scatter.trees.length));
+        const canopies = new THREE.InstancedMesh(canopyGeo, new THREE.MeshStandardMaterial({ color: '#3f6b3a', roughness: 1, flatShading: true }), Math.max(1, scatter.trees.length));
+        scatter.trees.forEach((t, i) => {
+          dummy.position.set(t.x, t.y - 0.05, t.z);
+          dummy.rotation.set(0, t.rot, 0);
+          dummy.scale.setScalar(t.scale);
+          dummy.updateMatrix();
+          trunks.setMatrixAt(i, dummy.matrix);
+          canopies.setMatrixAt(i, dummy.matrix);
+        });
+        trunks.count = scatter.trees.length; canopies.count = scatter.trees.length;
+        trunks.castShadow = vegBudget.shadows; canopies.castShadow = vegBudget.shadows;
+        refs.vegGroup.add(trunks, canopies);
+        if (scatter.rocks.length) {
+          const rockGeo = new THREE.IcosahedronGeometry(0.4, 0);
+          const rocks = new THREE.InstancedMesh(rockGeo, new THREE.MeshStandardMaterial({ color: '#8a8378', roughness: 1, flatShading: true }), scatter.rocks.length);
+          scatter.rocks.forEach((r, i) => {
+            dummy.position.set(r.x, r.y + 0.05, r.z);
+            dummy.rotation.set(r.rot, r.rot * 1.7, 0);
+            dummy.scale.set(r.scale, r.scale * 0.7, r.scale);
+            dummy.updateMatrix();
+            rocks.setMatrixAt(i, dummy.matrix);
+          });
+          rocks.castShadow = vegBudget.shadows;
+          refs.vegGroup.add(rocks);
+        }
+      }
+    }
 
     const rand = seeded(current.id);
     for (let i = 0; i < (settings.mountainCount || 0); i++) {
@@ -355,7 +545,10 @@ export default function WorldBuilderPage() {
     disposeObjectTree(refs.objectGroup);
     const byId = new Map((current.objects || []).map(o => [o.id, o]));
     for (const obj of current.objects || []) {
-      const mesh = buildKindMesh(THREE, obj.kind, obj.color, obj.scale || 1, obj.material);
+      const mesh = obj.kind === 'character'
+        ? buildFigure(THREE, { ...FALLBACK_DESIGN, ...((characterDesignsRef.current.get(obj.entityId || '') as any) || {}) })
+        : buildKindMesh(THREE, obj.kind, obj.color, obj.scale || 1, obj.material);
+      if (obj.kind === 'character') mesh.scale.setScalar(obj.scale || 1);
       mesh.position.set(obj.x, sampleTerrainHeight(heightsRef.current, obj.x, obj.z) - 0.05, obj.z);
       mesh.rotation.y = ((obj.rotY || 0) * Math.PI) / 180;
       mesh.traverse((child: any) => { child.userData.objectId = obj.id; if (child.isMesh) { child.castShadow = profileBudget().shadows; child.receiveShadow = profileBudget().shadows; } });
@@ -522,6 +715,7 @@ export default function WorldBuilderPage() {
       let viewportVisible = true;
       let raf = 0;
       let lastNow = performance.now();
+      const flyKeys = new Set<string>();
       const stepEnvironment = () => {
         const now = performance.now();
         const dt = Math.min(0.05, Math.max(0, (now - lastNow) / 1000));
@@ -545,6 +739,28 @@ export default function WorldBuilderPage() {
         for (const cloud of refs.clouds || []) {
           cloud.position.x += (0.5 + wind * 1.6) * dt;
           if (cloud.position.x > 58) cloud.position.x = -58;
+        }
+        if (refs.water) refs.water.position.y = (refs.waterBaseY ?? refs.water.position.y) + Math.sin(now / 900) * 0.03;
+        if (flyModeRef.current && flyKeys.size && refs.camera && refs.controls) {
+          const THREE_NS = refs.THREE;
+          const forward = new THREE_NS.Vector3();
+          refs.camera.getWorldDirection(forward);
+          forward.y = 0;
+          if (forward.lengthSq() < 0.0001) forward.set(0, 0, -1);
+          forward.normalize();
+          const right = new THREE_NS.Vector3().crossVectors(forward, new THREE_NS.Vector3(0, 1, 0));
+          const move = new THREE_NS.Vector3();
+          if (flyKeys.has('w')) move.add(forward);
+          if (flyKeys.has('s')) move.sub(forward);
+          if (flyKeys.has('a')) move.sub(right);
+          if (flyKeys.has('d')) move.add(right);
+          if (flyKeys.has('e')) move.y += 1;
+          if (flyKeys.has('q')) move.y -= 1;
+          if (move.lengthSq() > 0) {
+            move.normalize().multiplyScalar(14 * dt);
+            refs.camera.position.add(move);
+            refs.controls.target.add(move);
+          }
         }
         if (settings.dayCycle && refs.sun) {
           refs.dayTod = ((refs.dayTod ?? 12) + dt * 0.05) % 24;
@@ -571,7 +787,19 @@ export default function WorldBuilderPage() {
         if (visible && !reducedMotion && !raf) loop();
         else if (reducedMotion && visible) renderOnce();
       });
-      sceneRef.current = { THREE, scene, camera, renderer, controls, envGroup, objectGroup, applySelection, sun, hemi, renderOnce, gizmo, attachGizmo, focusObject };
+      const getCameraState = () => ({ pos: camera.position.toArray(), target: controls.target.toArray() });
+      const applyCameraState = (state: any) => {
+        if (!state?.pos || !state?.target) return;
+        tweenCameraTo(camera, controls, state.pos, state.target, 800, window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+      };
+      const focusPoint = (x: number, z: number) => {
+        const y = sampleTerrainHeight(heightsRef.current, x, z);
+        const dir = camera.position.clone().sub(controls.target);
+        if (dir.lengthSq() < 0.01) dir.set(10, 8, 12);
+        dir.normalize().multiplyScalar(14);
+        tweenCameraTo(camera, controls, [x + dir.x, y + 2 + dir.y, z + dir.z], [x, y + 0.5, z], 700, window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+      };
+      sceneRef.current = { THREE, scene, camera, renderer, controls, envGroup, objectGroup, applySelection, sun, hemi, renderOnce, gizmo, attachGizmo, focusObject, getCameraState, applyCameraState, focusPoint };
 
       const raycaster = new THREE.Raycaster();
       const pointer = new THREE.Vector2();
@@ -730,6 +958,16 @@ export default function WorldBuilderPage() {
           if (!id) selectObjectRef.current(null);
         }
       };
+      const onFlyKeyDown = (event: KeyboardEvent) => {
+        const key = event.key.toLowerCase();
+        if (!['w', 'a', 's', 'd', 'q', 'e'].includes(key)) return;
+        const target = event.target as HTMLElement | null;
+        if (target && ['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName)) return;
+        flyKeys.add(key);
+      };
+      const onFlyKeyUp = (event: KeyboardEvent) => { flyKeys.delete(event.key.toLowerCase()); };
+      window.addEventListener('keydown', onFlyKeyDown);
+      window.addEventListener('keyup', onFlyKeyUp);
       renderer.domElement.addEventListener('pointerdown', onPointerDown);
       renderer.domElement.addEventListener('pointermove', onPointerMove);
       const onPointerCancel = () => {
@@ -776,6 +1014,8 @@ export default function WorldBuilderPage() {
         renderer.domElement.removeEventListener('pointerdown', onPointerDown);
         renderer.domElement.removeEventListener('pointermove', onPointerMove);
         renderer.domElement.removeEventListener('pointerup', onPointerUp);
+        window.removeEventListener('keydown', onFlyKeyDown);
+        window.removeEventListener('keyup', onFlyKeyUp);
         renderer.domElement.removeEventListener('pointercancel', onPointerCancel);
         try { gizmo.detach(); gizmo.dispose?.(); } catch { /* gizmo already gone */ }
         if (sceneRef.current?.scene) disposeObjectTree(sceneRef.current.scene);
@@ -965,6 +1205,7 @@ export default function WorldBuilderPage() {
       const payload = { terrain: encodeTerrain(heightsRef.current), terrainPaint: paintRef.current.join('') };
       const result: any = await api(`/novels/${story.id}/worlds3d/${world.id}`, { method: 'PATCH', body: JSON.stringify({ ...branchBody, ...payload }) });
       if (result.world) { setWorld(result.world); setSettingsDraft(normalizeSettings(result.world.settings)); }
+      setTerrainVersion(v => v + 1);
     } catch { void loadWorld(world.id); }
   });
 
@@ -977,6 +1218,206 @@ export default function WorldBuilderPage() {
     await persistTerrain();
     toast('Terrain flattened.');
   });
+
+  // ---- Evolution S3: generation, erosion, vegetation, world tools ----
+  useEffect(() => {
+    if (world?.settings?.seed !== undefined) setGenSeed(Number(world.settings.seed) || 0);
+  }, [world?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!world) return;
+    let cancelled = false;
+    void (async () => {
+      for (const entity of story.data.entities.filter(e => e.type === 'Character')) {
+        if (characterDesignsRef.current.has(entity.id)) continue;
+        try {
+          const result: any = await api(`/novels/${story.id}/characters/${entity.id}/design`);
+          if (!cancelled && result.design?.current) characterDesignsRef.current.set(entity.id, result.design.current);
+        } catch { /* fallback design renders */ }
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [world?.id, story.id, story.data.entities]);
+
+  useEffect(() => {
+    if (!world) return;
+    try {
+      const raw = localStorage.getItem(`inkverse.world.bookmarks.${world.id}`);
+      setBookmarks(raw ? JSON.parse(raw) : []);
+    } catch { setBookmarks([]); }
+    setBookmarkName('');
+  }, [world?.id]);
+
+  useEffect(() => {
+    if (!world) return;
+    void (async () => {
+      try {
+        const result: any = await api(`/novels/${story.id}/assets3d?branchId=${story.branchId}`);
+        setPrefabs((result.assets || []).filter((a: any) => a.kind === 'prefab'));
+      } catch { setPrefabs([]); }
+    })();
+  }, [world?.id, story.id, story.branchId]);
+
+  useEffect(() => {
+    const canvas = minimapRef.current;
+    if (!canvas || !world) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const img = ctx.createImageData(TERRAIN_N, TERRAIN_N);
+    const wl = Number(world.settings.waterLevel ?? 30) || 30;
+    const waterY = -0.45 + (wl / 100) * 1.1;
+    for (let gz = 0; gz < TERRAIN_N; gz++) {
+      for (let gx = 0; gx < TERRAIN_N; gx++) {
+        const idx = gz * TERRAIN_N + gx;
+        const h = heightsRef.current[idx] || 0;
+        const p = paintRef.current[idx] || '0';
+        let hex = p === '0' ? '#5d8152' : (TERRAIN_PAINTS[Number(p)]?.color || '#5d8152');
+        if (h < waterY) hex = '#2f6fb8';
+        else if (h > 3.4) hex = '#eef2f5';
+        const o = idx * 4;
+        img.data[o] = parseInt(hex.slice(1, 3), 16);
+        img.data[o + 1] = parseInt(hex.slice(3, 5), 16);
+        img.data[o + 2] = parseInt(hex.slice(5, 7), 16);
+        img.data[o + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }, [terrainVersion, world?.id, world?.settings.waterLevel]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const generateTerrain = () => act(async () => {
+    if (!world) return;
+    const seedNum = Math.floor(Math.abs(Number(genSeed) || 0));
+    heightsRef.current = generateHeightfield(seedNum, genShape);
+    paintRef.current = autoPaintFor(heightsRef.current, seedNum);
+    sceneRef.current?.refreshTerrain?.();
+    pushHistory();
+    try {
+      const result: any = await api(`/novels/${story.id}/worlds3d/${world.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ ...branchBody, terrain: encodeTerrain(heightsRef.current), terrainPaint: paintRef.current.join(''), seed: seedNum }),
+      });
+      if (result.world) { setWorld(result.world); setSettingsDraft(normalizeSettings(result.world.settings)); }
+    } catch { void loadWorld(world.id); }
+    setTerrainVersion(v => v + 1);
+    toast(`Generated ${genShape} terrain from seed ${seedNum} — painted by height and slope. Undo restores the previous terrain.`);
+  });
+
+  const erodeTerrain = () => act(async () => {
+    if (!world) return;
+    heightsRef.current = erodeHeights(heightsRef.current, erodePasses);
+    sceneRef.current?.refreshTerrain?.();
+    await persistTerrain();
+    toast(`Thermal erosion applied (${erodePasses} pass${erodePasses === 1 ? '' : 'es'}).`);
+  });
+
+  const setVegetationDensity = (density: number) => {
+    if (!world) return;
+    setSettingsDraft(d => (d ? { ...d, vegetation: { density } } : d));
+    void (async () => {
+      try {
+        const result: any = await api(`/novels/${story.id}/worlds3d/${world.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ ...branchBody, vegetation: { density }, seed: Math.floor(Math.abs(Number(genSeed) || 0)) }),
+        });
+        if (result.world) setWorld(result.world);
+      } catch { /* draft updated; next Save environment persists it too */ }
+    })();
+  };
+
+  const toggleFly = () => {
+    const next = !flyMode;
+    setFlyMode(next);
+    flyModeRef.current = next;
+    toast(next ? 'Fly mode on — click the viewport, then WASD to move and Q/E for down/up.' : 'Fly mode off — orbit navigation resumed.');
+  };
+
+  const persistBookmarks = (list: { name: string; pos: number[]; target: number[] }[]) => {
+    setBookmarks(list);
+    if (world) { try { localStorage.setItem(`inkverse.world.bookmarks.${world.id}`, JSON.stringify(list)); } catch { /* storage unavailable */ } }
+  };
+  const saveBookmark = () => {
+    const state = sceneRef.current?.getCameraState?.();
+    if (!state) { toast('The 3D viewport is not ready yet.', 'error'); return; }
+    const name = bookmarkName.trim() || `View ${bookmarks.length + 1}`;
+    persistBookmarks([...bookmarks, { name, pos: state.pos, target: state.target }]);
+    setBookmarkName('');
+    toast(`Bookmark “${name}” saved for this world.`);
+  };
+  const minimapFocus = (event: React.MouseEvent<HTMLCanvasElement>) => {
+    const canvas = minimapRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const wx = (((event.clientX - rect.left) / rect.width) - 0.5) * TERRAIN_SIZE;
+    const wz = (((event.clientY - rect.top) / rect.height) - 0.5) * TERRAIN_SIZE;
+    sceneRef.current?.focusPoint?.(wx, wz);
+  };
+
+  const createObjectsBatch = (items: any[]) => act(async () => {
+    if (!world || !items.length) return;
+    pushHistory();
+    let placed = 0;
+    for (const item of items) {
+      try {
+        const result: any = await api(`/novels/${story.id}/worlds3d/${world.id}/objects`, { method: 'POST', body: JSON.stringify({ ...branchBody, ...item }) });
+        if (result.world) setWorld(result.world);
+        placed++;
+      } catch { /* keep placing the rest */ }
+    }
+    toast(`Placed ${placed} object${placed === 1 ? '' : 's'}.`);
+  });
+
+  const placeCharacter = () => {
+    const entity = story.data.entities.find(e => e.id === placeCharacterId && e.type === 'Character')
+      || story.data.entities.find(e => e.type === 'Character');
+    if (!entity) { toast('This story has no characters to place.', 'error'); return; }
+    void createObjectsBatch([{ kind: 'character', name: entity.name, entityId: entity.id, x: 0, z: 4, rotY: 0, scale: 1 }]);
+  };
+
+  const generateCity = () => {
+    if (!world) return;
+    const rand = seeded(`${world.id}-city-${genSeed}`);
+    const items: any[] = [];
+    let row = 0;
+    for (let bx = -30; bx <= 30; bx += 7.5) {
+      let col = 0;
+      for (let bz = -30; bz <= 30; bz += 7.5) {
+        col++;
+        if (rand() > cityDensity) continue;
+        items.push({
+          kind: 'building', name: `Block ${col}-${row + 1}`,
+          x: Math.round((bx + (rand() - 0.5) * 1.5) * 10) / 10,
+          z: Math.round((bz + (rand() - 0.5) * 1.5) * 10) / 10,
+          rotY: rand() > 0.5 ? 0 : 90,
+          scale: Math.round((0.9 + rand() * 1.5) * 10) / 10,
+        });
+      }
+      row++;
+    }
+    if (!items.length) { toast('City generation placed nothing — raise the density.', 'error'); return; }
+    void createObjectsBatch(items);
+  };
+
+  const savePrefab = () => act(async () => {
+    if (!world || !world.objects?.length) { toast('Place some objects first, then save them as a prefab.', 'error'); return; }
+    const name = `Prefab from ${world.name}`;
+    const result: any = await api(`/novels/${story.id}/assets3d`, {
+      method: 'POST',
+      body: JSON.stringify({
+        ...branchBody, name, category: 'world', kind: 'prefab',
+        prefab: { objects: world.objects.map(o => ({ kind: o.kind === 'character' ? 'custom' : o.kind, name: o.name, x: o.x, z: o.z, rotY: o.rotY || 0, scale: o.scale || 1 })) },
+        tags: ['world-prefab'],
+      }),
+    });
+    setPrefabs((result.assets || []).filter((a: any) => a.kind === 'prefab'));
+    toast(`Saved “${name}” to the asset library.`);
+  });
+
+  const insertPrefab = () => {
+    const prefab = prefabs.find(p => p.id === insertPrefabId) || prefabs[0];
+    if (!prefab) { toast('No prefabs saved yet — build something and choose “Save objects as prefab”.', 'error'); return; }
+    const items = (prefab.prefab?.objects || []).map((o: any) => ({ kind: o.kind, name: o.name, x: o.x, z: o.z, rotY: o.rotY, scale: o.scale }));
+    void createObjectsBatch(items);
+  };
 
   const applyBiome = (key: string) => {
     if (!world || !settingsDraft) return;
@@ -1208,6 +1649,7 @@ export default function WorldBuilderPage() {
                 onClick={() => setDragEnabled(v => !v)}
                 aria-pressed={dragEnabled}
               >{dragEnabled ? 'Movement unlocked' : 'Movement locked'}</Button>
+              <Button onClick={toggleFly} aria-pressed={flyMode}>{flyMode ? 'Flying (WASD)' : 'Fly navigation'}</Button>
               <Button icon={Magnet} onClick={() => setSnapEnabled(v => !v)} aria-pressed={snapEnabled}>Snap 0.5m</Button>
               <Button icon={Box} onClick={() => setGizmoEnabled(v => !v)} aria-pressed={gizmoEnabled}>Transform gizmo</Button>
               {gizmoEnabled && <>
@@ -1317,6 +1759,16 @@ export default function WorldBuilderPage() {
                 )}
               </>}
               <Button icon={RotateCcw} onClick={resetTerrain} disabled={Boolean(busy)}>Reset terrain</Button>
+              <div className="field-grid-2">
+                <Field label="World seed"><input type="number" min={0} step={1} value={genSeed} aria-label="World generation seed" onChange={e => setGenSeed(Number(e.target.value))} /></Field>
+                <Field label="Terrain shape"><select value={genShape} aria-label="Terrain shape" onChange={e => setGenShape(e.target.value as GenShape)}>{GEN_SHAPES.map(s => <option key={s} value={s}>{s}</option>)}</select></Field>
+              </div>
+              <div className="button-row">
+                <Button onClick={generateTerrain} disabled={Boolean(busy)}>Generate terrain</Button>
+                <Field label={`Erosion passes · ${erodePasses}`}><input type="range" min={1} max={6} step={1} value={erodePasses} aria-label="Erosion passes" onChange={e => setErodePasses(Number(e.target.value))} /></Field>
+                <Button onClick={erodeTerrain} disabled={Boolean(busy)}>Erode terrain</Button>
+              </div>
+              <p className="muted small">Generation replaces the heightfield from the seed (mountains, valleys, islands, desert or plains) and repaints by height and slope. It joins undo history.</p>
             </section>
           )}
 
@@ -1330,6 +1782,8 @@ export default function WorldBuilderPage() {
               <Field label={`Surrounding mountains · ${settingsDraft.mountainCount}`}><input type="range" min={0} max={60} value={settingsDraft.mountainCount} onChange={e => setSettingsDraft({ ...settingsDraft, mountainCount: Number(e.target.value) })} /></Field>
               <Field label={`Forest scatter · ${settingsDraft.forestCount}`}><input type="range" min={0} max={80} value={settingsDraft.forestCount} onChange={e => setSettingsDraft({ ...settingsDraft, forestCount: Number(e.target.value) })} /></Field>
               <Field label={`Water level · ${settingsDraft.waterLevel}%`}><input type="range" min={0} max={100} value={settingsDraft.waterLevel} onChange={e => setSettingsDraft({ ...settingsDraft, waterLevel: Number(e.target.value) })} /></Field>
+              <Field label={`Vegetation density · ${Math.round(Number(settingsDraft.vegetation?.density || 0) * 100)}%`}><input type="range" min={0} max={1} step={0.05} value={settingsDraft.vegetation?.density || 0} aria-label="Vegetation density" onChange={e => setVegetationDensity(Number(e.target.value))} /></Field>
+              <p className="muted small">Instanced trees and rocks scatter by biome rules from the world seed and apply immediately (0% = off). Save environment persists the seed with the world.</p>
               <Field label={`Time of day · ${Number(settingsDraft.timeOfDay ?? SKY_TOD[settingsDraft.sky] ?? 18.4).toFixed(1)}h`}><input type="range" min={0} max={24} step={0.1} value={settingsDraft.timeOfDay ?? SKY_TOD[settingsDraft.sky] ?? 18.4} onChange={e => setSettingsDraft({ ...settingsDraft, timeOfDay: Number(e.target.value) })} /></Field>
               <label className="check-row"><input type="checkbox" checked={Boolean(settingsDraft.dayCycle)} onChange={e => setSettingsDraft({ ...settingsDraft, dayCycle: e.target.checked })} /> Day/night cycle (sun animates)</label>
               <Field label="Weather"><select value={settingsDraft.weather || 'none'} onChange={e => setSettingsDraft({ ...settingsDraft, weather: e.target.value })}><option value="none">Clear</option><option value="rain">Rain</option><option value="snow">Snow</option></select></Field>
@@ -1341,6 +1795,50 @@ export default function WorldBuilderPage() {
                 ))}</span>
               </Field>
               <Button icon={Save} onClick={saveSettings} disabled={Boolean(busy)}>Save environment</Button>
+            </section>
+          )}
+
+          {world && (
+            <section className="card">
+              <h3>World tools</h3>
+              <Field label="Minimap — click to focus the camera">
+                <canvas ref={minimapRef} width={33} height={33} style={{ width: 165, height: 165, imageRendering: 'pixelated', borderRadius: 8, cursor: 'crosshair' }} aria-label="Terrain minimap. Click to move the camera focus." onClick={minimapFocus} />
+              </Field>
+              <div className="inline-form">
+                <Field label="Bookmark name"><input value={bookmarkName} onChange={e => setBookmarkName(e.target.value)} placeholder="Home view" /></Field>
+                <Button onClick={saveBookmark}>Save camera bookmark</Button>
+              </div>
+              {bookmarks.map((bookmark, i) => (
+                <div key={`${bookmark.name}-${i}`} className="list-row">
+                  <span><strong>{bookmark.name}</strong></span>
+                  <span className="button-row tight">
+                    <Button onClick={() => sceneRef.current?.applyCameraState?.(bookmark)}>Go to</Button>
+                    <Button icon={Trash2} variant="danger" onClick={() => persistBookmarks(bookmarks.filter((_, j) => j !== i))} aria-label={`Delete bookmark ${bookmark.name}`}>Delete</Button>
+                  </span>
+                </div>
+              ))}
+              <Field label="Place character">
+                <select value={placeCharacterId || story.data.entities.find(e => e.type === 'Character')?.id || ''} aria-label="Character to place" onChange={e => setPlaceCharacterId(e.target.value)}>
+                  {story.data.entities.filter(e => e.type === 'Character').map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              </Field>
+              <div className="button-row tight">
+                <Button onClick={placeCharacter} disabled={Boolean(busy)}>Place character in world</Button>
+                <Button onClick={savePrefab} disabled={Boolean(busy)}>Save objects as prefab</Button>
+              </div>
+              <Field label={`City density · ${Math.round(cityDensity * 100)}%`}><input type="range" min={0.1} max={0.95} step={0.05} value={cityDensity} aria-label="City density" onChange={e => setCityDensity(Number(e.target.value))} /></Field>
+              <div className="button-row tight">
+                <Button onClick={generateCity} disabled={Boolean(busy)}>Generate city grid</Button>
+              </div>
+              <Field label="Insert prefab">
+                <select value={insertPrefabId || prefabs[0]?.id || ''} aria-label="Prefab to insert" onChange={e => setInsertPrefabId(e.target.value)}>
+                  {prefabs.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+              </Field>
+              <div className="button-row tight">
+                <Button onClick={insertPrefab} disabled={Boolean(busy) || !prefabs.length}>Insert prefab</Button>
+              </div>
+              <p className="muted small">City blocks are building objects on a street grid — a blockout generator you can edit or delete afterwards. Prefabs save this world’s objects to the asset library for reuse in any world.</p>
             </section>
           )}
 
