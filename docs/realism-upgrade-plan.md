@@ -78,3 +78,18 @@ Baseline captures (current build, Gothic Streetwear preset):
 - Browser probes: before/after screenshot sets; blocky toggle restores
   legacy look; quality switch applies without breaking the viewport;
   customization (colours/outfit/hair) still drives the realistic figure.
+
+## Status (2026-12-25)
+
+Implemented: `figureStyle` schema field + defaults (existing saves load
+unchanged), procedural PBR materials, the realistic builder (proportions,
+neck/trapezius, two-segment limbs with knees, hands+fingers, layered eyes
+with pivoting lids, sculpted nose/lips, spiky hair, PBR clothing and
+padded headphones), the scene pass (RoomEnvironment IBL, gradient
+backdrop/floor, vignette, 34° lens with compensated presets, magenta rim,
+High-profile-only composer + bloom with direct-render captures), quality
+wiring through perf3d, Figure style + Render quality UI, breathing idle
+and knee motion. Verified: tsc clean, production build, 118/118 unit
+tests, 104/104 interaction checks, axe scans clean; before/after
+screenshots in `docs/realism/`. Deferred as planned: depth of field,
+strand hair cards, cloth simulation, skinned mesh, texture painting.

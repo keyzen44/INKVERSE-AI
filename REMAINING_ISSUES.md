@@ -4,7 +4,7 @@ Items below are **not implemented** in this cycle. They are listed so nothing is
 
 ## 3D correctness / depth
 
-1. **Depth of field, bloom, motion blur** — preview renders directly (no EffectComposer). BokehPass in three addons is the likely path; needs care with orthographic/first-person camera switching and the reduced-motion demand-render path. Screenshot/record export captures the direct render.
+1. **Depth of field + motion blur** — subtle bloom now ships on High/Ultra profiles in the live Character Creator viewport (multisampled EffectComposer; captures always render direct). BokehPass DOF is the likely next step; it needs care with orthographic/first-person camera switching and the reduced-motion demand-render path.
 2. **FBX import** — server gate accepts GLB/glTF/OBJ. FBX needs binary-format validation (`Kaydara` magic) plus an FBXLoader compatibility pass (embedded textures, units/axis conversion); deferred rather than half-supported.
 3. **Animation retargeting** — no skeleton mapping between rigs yet. Bone-name-compatible clip transfer is feasible for similarly-named rigs; needs a mapping preview UI to be honest.
 4. **Weight painting / normalization + joint constraints** — no skin-weight editor. Would require per-vertex weight UI on imported skinned meshes; high effort, deferred.
@@ -14,6 +14,25 @@ Items below are **not implemented** in this cycle. They are listed so nothing is
 8. **Per-light colour/temperature, HDR environment maps, volumetrics** — lighting rig controls intensities/exposure/grade only.
 9. **Grouping, alignment/distribution tools, collections** — props support lock/hide/duplicate/snap; no parent-child grouping or align/distribute.
 10. **Terrain resolution configurability + chunk streaming/LOD** — schema fixes the grid at 33×33 (1089 values, server-validated); chunking is unnecessary at this scale and would be a breaking schema change.
+
+## Realism-upgrade limits (2026-12-25)
+
+- **Pivot rig, not a skinned mesh** — the realistic figure keeps the app's
+  joint-pivot architecture; joint volumes (deltoids, elbows, knees, calf
+  bulges) mask articulation, but extreme FK poses can still stretch
+  intersections. True skinning would be a new engine tier.
+- **Procedural bump textures only** — weave/pore/grain maps are generated
+  canvases (repo asset policy: no binaries); there is no texture painting,
+  UV editor, or per-garment albedo maps yet.
+- **Hair is spike clumps + a vertex-lifted cap** — no strand cards, guides,
+  or hair physics; the headphone band only shortens spikes in its corridor.
+- **Face animation is expression presets + lid blink + talk scale** — no
+  facial rig, blendshape targets, or phoneme lip-sync (see item 5).
+- **No cloth simulation** — drape is baked into lathe profiles, wrinkle
+  rings and hems; loose cloth does not move.
+- **Procedural environment** — RoomEnvironment PMREM stands in for an
+  HDRI; a licensed HDRI could slot into the same `scene.environment`
+  assignment later.
 
 ## Platform / persistence
 
