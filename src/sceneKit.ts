@@ -27,9 +27,9 @@ export function disposeObjectTree(root: any) {
  * ACES filmic tone mapping, quality-scaled shadows and pixel-ratio cap.
  * The caller still owns sizing, DOM attributes and appending.
  */
-export function createStudioRenderer(THREE: any, exposure = 1.05) {
+export function createStudioRenderer(THREE: any, exposure = 1.05, options?: { alpha?: boolean; preserveDrawingBuffer?: boolean }) {
   const budget = profileBudget();
-  const renderer = new THREE.WebGLRenderer({ antialias: budget.pixelRatioCap > 1 });
+  const renderer = new THREE.WebGLRenderer({ antialias: budget.pixelRatioCap > 1, alpha: options?.alpha ?? false, preserveDrawingBuffer: options?.preserveDrawingBuffer ?? false });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, budget.pixelRatioCap));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
