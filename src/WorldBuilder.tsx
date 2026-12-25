@@ -244,8 +244,19 @@ export default function WorldBuilderPage() {
       };
       const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       let viewportVisible = true;
-      const unwatchVisibility = watchVisibility(mount, v => { viewportVisible = v; });
+      let raf = 0;
       const renderOnce = () => { controls.update(); renderer.render(scene, camera); };
+      const loop = () => {
+        if (!viewportVisible) { raf = 0; return; }
+        raf = requestAnimationFrame(loop);
+        controls.update();
+        renderer.render(scene, camera);
+      };
+      const unwatchVisibility = watchVisibility(mount, visible => {
+        viewportVisible = visible;
+        if (visible && !reducedMotion && !raf) loop();
+        else if (reducedMotion && visible) renderOnce();
+      });
       sceneRef.current = { THREE, scene, camera, renderer, controls, envGroup, objectGroup, applySelection, sun, renderOnce };
 
       const raycaster = new THREE.Raycaster();
@@ -335,16 +346,12 @@ export default function WorldBuilderPage() {
       const observer = new ResizeObserver(resize);
       observer.observe(mount);
 
-      let raf = 0;
       if (reducedMotion) {
         // prefers-reduced-motion: no continuous loop — redraw on interaction, resize or layout sync.
         controls.enableDamping = false;
         renderOnce();
         controls.addEventListener('change', renderOnce);
-      } else {
-        const loop = () => { raf = requestAnimationFrame(loop); if (!viewportVisible) return; controls.update(); renderer.render(scene, camera); };
-        loop();
-      }
+      } else loop();
       if (worldRef.current) syncScene(THREE, scene, worldRef.current);
       cleanup = () => {
         unwatchVisibility();
