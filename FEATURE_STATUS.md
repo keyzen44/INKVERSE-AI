@@ -28,20 +28,25 @@ Status key: ✅ shipped · 🟡 partial (labelled in UI) · ❌ not implemented 
 | Feature | Status |
 |---|---|
 | Height/head/breadth proportions, colours, hair styles, outfits, accessories | ✅ |
-| Facial proportions (nose/ears/jaw/chin/eyes sliders) | ✅ parametric geometry |
+| Facial proportions (nose/ears/jaw/chin/eyes, eye spacing+shape, brow thickness, lip+cheek fullness, skin/eye colours) | ✅ adjustable geometry |
 | Limb lengths / muscle bulk | ✅ |
 | Material finishes + roughness/metalness tuning | ✅ |
-| Expressions/poses presets | ✅ |
+| Expressions (10 presets × intensity slider, brows/eyes/mouth geometry) + pose presets | ✅ |
 | Joint editor (FK sliders) + two-bone IK target | ✅ |
 | Skeleton hierarchy editor (bone select + FK rotate, saved `skeletonPose`, reapplied on load) | ✅ imported rigs |
 | Weight painting/normalization, joint constraints | ❌ |
-| Clip transport (play/pause/speed/loop/scrub/crossfade), procedural motions | ✅ |
+| Clip transport (play/pause/speed/loop/scrub/crossfade), procedural motions (idle/wave/walk/run/sit/talk/think/look/turn/celebrate, blinking) | ✅ |
 | Animation retargeting between rigs | ❌ |
 | GLB/glTF import (Draco/Meshopt, persisted) | ✅ |
 | OBJ import (studio + asset library preview) | ✅ |
 | FBX import | ❌ deferred (see REMAINING_ISSUES) |
-| Shared character presets | ✅ |
-| Character Assistant (description → design params, preview→apply) | ✅ |
+| Shared character presets (per-story saved designs) | ✅ |
+| Editable starter library (8 presets: Gothic Streetwear reference look, Fantasy Warrior, Cyberpunk, Modern Student, Royal Fantasy, Sci-Fi Explorer, Anime Protagonist, Mysterious Villain) | ✅ |
+| Character Assistant (description → design params, preview→apply; drafts name/personality/backstory/appearance writable to the character profile) | ✅ text-to-parameters only — no text-to-3D generation |
+| Hair styles (10, real geometry) + length/bangs/highlight colour | ✅ |
+| Wardrobe: 8 tops × 8 bottoms × 5 footwear, separate bottom/shoe/glove colours, outfit presets | ✅ |
+| Undo/redo design history, viewport fullscreen, camera presets + tweens, backdrop swatches | ✅ |
+| Export PNG preview / GLB (posed meshes, animation not baked) / design JSON; import design JSON; duplicate character | ✅ |
 
 ## Scene Composer (`#/scenes3d`)
 | Feature | Status |

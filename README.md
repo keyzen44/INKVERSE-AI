@@ -124,6 +124,6 @@ The root URL shows the cinematic landing page. The existing workspace remains at
 - [Contributing](CONTRIBUTING.md)
 - [Code of conduct](CODE_OF_CONDUCT.md)
 - [Security policy](SECURITY.md)
-- [UI/UX redesign audit](UI_UX_AUDIT.md)
+- [Human-perspective UI/UX audit](HUMAN_UX_AUDIT.md)
 
-By default data persists to the atomic JSON store (`data/store.json`, schema v3, with `.bak` backups). Set `DATABASE_URL` to use PostgreSQL instead: numbered SQL migrations in `server/db/migrations/` run idempotently on startup (`npm run db:migrate` runs them manually), the store document is kept in `inkverse_store` (jsonb) with relational identity tables (`users`, `sessions`, `password_resets`, `novels`, `journal_entries`, `reading_progress`), and saves are written through with debounced upserts while the JSON file remains a local mirror. `compose.yaml` includes a health-checked PostgreSQL service wired to the app via `DATABASE_URL`. See `PLATFORM_UPGRADE.md` for schema details and remaining limitations.
+By default data persists to the atomic JSON store (`data/store.json`, schema v3, with `.bak` backups). Set `DATABASE_URL` to use PostgreSQL instead: numbered SQL migrations in `server/db/migrations/` run idempotently on startup (`npm run db:migrate` runs them manually), the store document is kept in `inkverse_store` (jsonb) with relational identity tables (`users`, `sessions`, `password_resets`, `novels`, `journal_entries`, `reading_progress`), and saves are written through with debounced upserts while the JSON file remains a local mirror. `compose.yaml` includes a health-checked PostgreSQL service wired to the app via `DATABASE_URL`. See `DATABASE_SCHEMA.md` and `docs/MIGRATIONS.md` for schema details and remaining limitations.
