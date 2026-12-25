@@ -86,6 +86,81 @@ test('session listing, revocation, and logout-all', async () => {
   assert.equal((await request(server, '/account/sessions', { cookie: alice.cookie })).data.user, undefined);
 });
 
+
+/* ---------------- Phase 3: file storage ---------------- */
+
+import { createStorage, signS3Request, detectImageMime } from '../server/storage.js';
+
+const PNG_1PX = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=';
+
+test('local storage round-trips bytes and rejects traversal keys', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'inkverse-storage-'));
+  try {
+    const storage = createStorage({ INKVERSE_STORAGE_PROVIDER: 'local', INKVERSE_UPLOAD_DIR: dir });
+    assert.equal(storage.provider, 'local');
+    await storage.put('user-1/a.png', Buffer.from(PNG_1PX, 'base64'));
+    assert.equal(await storage.exists('user-1/a.png'), true);
+    assert.equal(detectImageMime(await storage.get('user-1/a.png')), 'image/png');
+    await assert.rejects(storage.put('../escape.png', Buffer.from('x')));
+    await storage.delete('user-1/a.png');
+    assert.equal(await storage.exists('user-1/a.png'), false);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('S3 signing is deterministic and the client uses signed PUT/GET/DELETE', async () => {
+  const now = new Date('2026-12-24T10:00:00Z');
+  const url = 'https://bucket.s3.us-east-1.amazonaws.com/user-1/a.png';
+  const signed = signS3Request({ method: 'PUT', url, body: Buffer.from('abc'), accessKeyId: 'AKID', secretAccessKey: 'secret', region: 'us-east-1', now });
+  assert.match(signed.Authorization, /^AWS4-HMAC-SHA256 Credential=AKID\/20261224\/us-east-1\/s3\/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=[a-f0-9]{64}$/);
+  const calls = [];
+  const fetchImpl = async (target, options) => {
+    calls.push({ target: String(target), method: options.method, auth: options.headers.Authorization });
+    if (options.method === 'GET') return new Response(Buffer.from(PNG_1PX, 'base64'), { status: 200 });
+    return new Response('', { status: 200 });
+  };
+  const storage = createStorage({
+    INKVERSE_STORAGE_PROVIDER: 's3', INKVERSE_S3_BUCKET: 'inkverse-test', INKVERSE_S3_ACCESS_KEY_ID: 'AKID', INKVERSE_S3_SECRET_ACCESS_KEY: 'secret', INKVERSE_S3_REGION: 'us-east-1',
+  }, { fetchImpl });
+  assert.equal(storage.provider, 's3');
+  await storage.put('user-1/a.png', Buffer.from('abc'));
+  assert.equal(detectImageMime(await storage.get('user-1/a.png')), 'image/png');
+  await storage.delete('user-1/a.png');
+  assert.deepEqual(calls.map(c => c.method), ['PUT', 'GET', 'DELETE']);
+  assert.ok(calls.every(c => c.auth.startsWith('AWS4-HMAC-SHA256')));
+  assert.ok(calls[0].target.startsWith('https://inkverse-test.s3.us-east-1.amazonaws.com/user-1/a.png'));
+});
+
+test('HTTP: files are owner-private by default, public only when chosen, validated', async () => {
+  const uploadDir = fs.mkdtempSync(path.join(os.tmpdir(), 'inkverse-uploads-'));
+  const server = await start({ INKVERSE_UPLOAD_DIR: uploadDir });
+  try {
+    const alice = await register(server, 'Alice', 'alice-files@example.com');
+    const bob = await register(server, 'Bob', 'bob-files@example.com');
+    const svg = await request(server, '/files', { method: 'POST', cookie: alice.cookie, body: { name: 'x.svg', dataUrl: `data:image/svg+xml;base64,${Buffer.from('<svg/>').toString('base64')}` } });
+    assert.equal(svg.status, 400);
+    const bad = await request(server, '/files', { method: 'POST', cookie: alice.cookie, body: { name: 'x.png', dataUrl: 'data:image/png;base64,not*valid*base64' } });
+    assert.equal(bad.status, 400);
+    const created = await request(server, '/files', { method: 'POST', cookie: alice.cookie, body: { name: 'cover.png', dataUrl: `data:image/png;base64,${PNG_1PX}` } });
+    assert.equal(created.status, 201, JSON.stringify(created.data));
+    const fileId = created.data.file.id;
+    const own = await fetch(`${server.base}/files/${fileId}`, { headers: { Cookie: alice.cookie } });
+    assert.equal(own.status, 200);
+    assert.equal(detectImageMime(Buffer.from(await own.arrayBuffer())), 'image/png');
+    assert.equal((await request(server, `/files/${fileId}`, { cookie: bob.cookie })).status, 404);
+    // path traversal probe cannot escape the store
+    assert.equal((await request(server, '/files/..%2F..%2Fstore.json', { cookie: alice.cookie })).status, 404);
+    const list = await request(server, '/files', { cookie: alice.cookie });
+    assert.equal(list.data.files.length, 1);
+    assert.equal((await request(server, `/files/${fileId}`, { method: 'DELETE', cookie: bob.cookie })).status, 404);
+    assert.equal((await request(server, `/files/${fileId}`, { method: 'DELETE', cookie: alice.cookie })).status, 200);
+    assert.equal((await request(server, `/files/${fileId}`, { cookie: alice.cookie })).status, 404);
+    // public files are readable by other signed-in users
+    const pub = await request(server, '/files', { method: 'POST', cookie: alice.cookie, body: { name: 'pub.png', public: true, dataUrl: `data:image/png;base64,${PNG_1PX}` } });
+    assert.equal(pub.status, 201);
+    assert.equal((await request(server, `/files/${pub.data.file.id}`, { cookie: bob.cookie })).status, 200);
+  } finally { fs.rmSync(uploadDir, { recursive: true, force: true }); }
+});
+
 test.after(async () => {
   for (const server of servers) {
     if (server.child.exitCode === null && server.child.signalCode === null) { server.child.kill(); await new Promise(resolve => server.child.once('exit', resolve)); }

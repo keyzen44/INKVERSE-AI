@@ -124,6 +124,7 @@ export default function VisualStudio({ kind }: { kind: 'manga' | 'cover' }) {
       let url = image;
       if (image.length > 2700000) { const canvas = document.createElement('canvas'); canvas.width = 1024; canvas.height = 1536; const ctx = canvas.getContext('2d')!; drawCover(ctx, await loadImage(image), 1024, 1536); url = canvas.toDataURL('image/jpeg', .85); }
       await mutate('/assets', 'POST', { name: title || 'Generated cover', type: 'Cover', url });
+      try { await api('/files', { method: 'POST', body: JSON.stringify({ name: `${title || 'cover'}.png`, dataUrl: url }) }); } catch { /* asset copy already saved; file storage is the durable mirror when configured */ }
       toast('Cover saved to Assets.');
     } catch (e: any) { toast(e.message, 'error'); }
   };
