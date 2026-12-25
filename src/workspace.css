@@ -1039,3 +1039,10 @@ div.list-row { cursor: default; }
   .studio3d-toolbar .chip-row::-webkit-scrollbar { display: none; }
   .studio3d-toolbar .chip-row .button, .studio3d-toolbar .chip-row .chip { flex-shrink: 0; }
 }
+
+/* Character Creator v2: bottom control bar, sticky section tabs, fullscreen viewport */
+.studio3d-bottombar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+.studio3d-bottombar .field { margin-bottom: 0; }
+.studio3d-tabs { position: sticky; top: 76px; z-index: 6; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 0; margin-bottom: 12px; background: var(--bg); }
+.char-sec-scroll { scroll-margin-top: 132px; }
+.scene-viewport:fullscreen { height: 100%; width: 100%; border-radius: 0; }
