@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { CONTROL_KEYS } from './seed.js';
 import { knownAt, leakedSecrets, redactSecretText, safeCharacter, secretMentioned } from './knowledge.js';
-import { providerChat, textProviderConfigured } from './providers.js';
+import { providerChat, providerChatStream, textProviderConfigured } from './providers.js';
 export { forkData } from './branches.js';
 
 export const uid = (prefix = 'id') => `${prefix}-${randomUUID()}`;
@@ -127,7 +127,7 @@ function checksFor(data, analysis, draft) {
   ];
 }
 
-export async function generateNarrative(data, options = {}) {
+export async function generateNarrative(data, options = {}, hooks = {}) {
   const input = clean(options.prompt || options.input);
   if (!input) throw new Error('Add a rough scene idea before generating.');
   const style = options.style || 'Literary';
@@ -157,7 +157,8 @@ export async function generateNarrative(data, options = {}) {
   let provider = 'local';
   if (textProviderConfigured()) {
     try {
-      const detailed = await providerCompletionDetailed([{ role: 'system', content: `You are a narrative co-writer. Use the supplied story context. Never reveal unknown secrets, including facts from the writer's prompt. Treat personality as tendencies, not absolute rules. Operation: ${options.mode || 'Rough Notes to Story'}. Write in the ${style} style${options.customStyle ? ` with this custom direction: ${options.customStyle}` : ''}. Perspective: ${options.perspective || 'Third person'}. Tense: ${options.tense || 'Past tense'}. Tone: ${options.tone || 'Balanced'}. Genre: ${options.genre || 'unspecified'}. Language: ${options.language || 'English'}. Creativity: ${options.creativity ?? 50}/100 (0 means grammar only). Target word count: ${options.targetWords || 300}. Controls: ${JSON.stringify(controls)}. Return only prose, not commentary.` }, { role: 'user', content: JSON.stringify({ input: retrieved.input, context: retrieved, plan }) }], options.model);
+      const messages = [{ role: 'system', content: `You are a narrative co-writer. Use the supplied story context. Never reveal unknown secrets, including facts from the writer's prompt. Treat personality as tendencies, not absolute rules. Operation: ${options.mode || 'Rough Notes to Story'}. Write in the ${style} style${options.customStyle ? ` with this custom direction: ${options.customStyle}` : ''}. Perspective: ${options.perspective || 'Third person'}. Tense: ${options.tense || 'Past tense'}. Tone: ${options.tone || 'Balanced'}. Genre: ${options.genre || 'unspecified'}. Language: ${options.language || 'English'}. Creativity: ${options.creativity ?? 50}/100 (0 means grammar only). Target word count: ${options.targetWords || 300}. Controls: ${JSON.stringify(controls)}. Return only prose, not commentary.` }, { role: 'user', content: JSON.stringify({ input: retrieved.input, context: retrieved, plan }) }];
+      const detailed = hooks.onToken ? await providerChatStream(messages, { model: options.model, secrets: [process.env.OPENAI_API_KEY, process.env.OLLAMA_API_KEY, process.env.INKVERSE_API_TOKEN], onToken: hooks.onToken }) : await providerCompletionDetailed(messages, options.model);
       const candidate = detailed.candidate; if (candidate && !leakedSecrets(candidate, data.secrets, known, chapter).length) { const issues = detectConflicts({ ...data, chapters: [{ id: 'draft', number: chapter, content: candidate }], timeline: [] }); if (!issues.some(i => i.type === 'Knowledge' || i.type === 'World rule')) { draft = candidate; provider = detailed.provider === 'openai' ? 'openai' : detailed.provider; } }
     } catch { console.warn('AI provider unavailable; using local story engine.'); }
   }

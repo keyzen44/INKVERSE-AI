@@ -12,9 +12,12 @@
     "seed:originals": "node scripts/seed-originals.mjs",
     "validate:originals": "node scripts/seed-originals.mjs --validate",
     "test:originals:ui": "node scripts/originals-qa.mjs",
-    "test:ui": "node scripts/smoke.mjs && node scripts/design-qa.mjs after --axe",
+    "test:ui": "node scripts/smoke.mjs && node scripts/design-qa.mjs after --axe && node scripts/interactions.mjs",
     "test:design": "node scripts/design-qa.mjs after --axe",
-    "db:migrate": "node server/db/migrate.js"
+    "db:migrate": "node server/db/migrate.js",
+    "db:backup": "node server/db/backup.js backup",
+    "db:restore": "node server/db/backup.js restore",
+    "test:interactions": "node scripts/interactions.mjs"
   },
   "dependencies": {
     "@fontsource/inter": "^5.2.6",
@@ -33,6 +36,7 @@
     "three": "^0.188.0"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
     "@playwright/test": "^1.66.1",
     "@sparticuz/chromium": "^158.0.1",
     "@types/express": "^4.17.21",

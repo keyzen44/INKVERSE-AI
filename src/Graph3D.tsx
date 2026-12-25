@@ -230,6 +230,12 @@ class GraphEngine {
   private particleMeta: ParticleMeta[] = [];
   private particleEdges: EdgeRecord[] = [];
   private particleSignature = '';
+  private basePixelRatio = 1;
+  private qualityLevel = 0;
+  private frameEmaMs = 16;
+  private prevTickTime = 0;
+  private lastQualityCheck = 0;
+  private goodChecks = 0;
 
   private shared = {
     sphere: new THREE.SphereGeometry(1, 22, 16),
@@ -441,14 +447,44 @@ class GraphEngine {
     const height = this.host.clientHeight;
     if (!width || !height) return;
     const ratio = Math.min(window.devicePixelRatio || 1, this.mobile ? 1.25 : this.software ? 1 : 1.5);
+    this.basePixelRatio = ratio;
     this.width = width;
     this.height = height;
-    this.renderer.setPixelRatio(ratio);
+    this.renderer.setPixelRatio(this.qualityPixelRatio());
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.overlayDirty = true;
     this.requestFrame();
+  }
+
+  private qualityPixelRatio() {
+    const multiplier = this.qualityLevel === 0 ? 1 : this.qualityLevel === 1 ? 0.75 : 0.55;
+    return Math.max(1, this.basePixelRatio * multiplier);
+  }
+
+  private applyQuality(level: number) {
+    this.qualityLevel = Math.max(0, Math.min(2, level));
+    this.renderer.setPixelRatio(this.qualityPixelRatio());
+    if (this.dust) this.dust.visible = this.qualityLevel < 1;
+    if (this.particles) this.particles.visible = this.qualityLevel < 2;
+    this.overlayDirty = true;
+    this.wake();
+  }
+
+  /** Instantly re-centre the camera on a node (double-click), preserving angle and zoom. */
+  focusNode(id: string) {
+    const rec = this.nodes.get(id);
+    if (!rec || this.disposed) return;
+    const dx = rec.world.x - this.controls.target.x;
+    const dy = rec.world.y - this.controls.target.y;
+    const dz = rec.world.z - this.controls.target.z;
+    this.controls.target.copy(rec.world);
+    this.camera.position.x += dx; this.camera.position.y += dy; this.camera.position.z += dz;
+    this.camera.lookAt(rec.world);
+    this.controls.update();
+    this.overlayDirty = true;
+    this.wake();
   }
 
   // ---------------------------------------------------------------- sync
@@ -897,6 +933,17 @@ class GraphEngine {
   private tick = (time: number) => {
     this.frame = 0;
     if (this.disposed || !this.visible) return;
+    if (this.prevTickTime) {
+      const dt = time - this.prevTickTime;
+      if (dt > 0 && dt < 250) this.frameEmaMs = this.frameEmaMs * 0.95 + dt * 0.05;
+    }
+    this.prevTickTime = time;
+    if (!this.reduced && time - this.lastQualityCheck > 2000 && this.prevTickTime) {
+      this.lastQualityCheck = time;
+      if (this.frameEmaMs > 26 && this.qualityLevel < 2) { this.applyQuality(this.qualityLevel + 1); this.goodChecks = 0; }
+      else if (this.frameEmaMs < 12 && this.qualityLevel > 0) { this.goodChecks += 1; if (this.goodChecks >= 2) { this.applyQuality(this.qualityLevel - 1); this.goodChecks = 0; } }
+      else this.goodChecks = 0;
+    }
     if ((this.mobile || this.software) && time - this.lastFrameTime < 32) { this.wake(); return; }
     this.lastFrameTime = time;
 
@@ -1223,6 +1270,7 @@ export default function GraphScene3D(props: Graph3DProps) {
                   onPointerEnter={() => engineRef.current?.setHover(node.id)}
                   onPointerLeave={() => engineRef.current?.setHover(null)}
                   onClick={() => engineRef.current?.handleNodeClick(node.id)}
+                  onDoubleClick={event => { event.preventDefault(); engineRef.current?.focusNode(node.id); }}
                   onKeyDown={event => engineRef.current?.handleNodeKeyDown(event, node.id)}
                 >
                   <circle className="graph-3d-hit" r={20} fill="transparent" />

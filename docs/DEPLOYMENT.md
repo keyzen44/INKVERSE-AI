@@ -49,10 +49,13 @@ starts PostgreSQL, applies migrations on boot, and persists data in the
 `inkverse-postgres` volume. Override `POSTGRES_PASSWORD` in production.
 
 Note: the story document is stored as one `jsonb` row (`inkverse_store`)
-for compatibility with the branch-scoped model, while identity tables
-(`users`, `sessions`, `password_resets`, `novels`, `journal_entries`,
-`reading_progress`) are relational with foreign keys. See
-`PLATFORM_UPGRADE.md` for the schema rationale and remaining limitations.
+for compatibility with the branch-scoped model. Identity tables (`users`,
+`sessions`, `password_resets`, `novels`, `journal_entries`,
+`reading_progress`) are relational with foreign keys, and migration `003`
+adds a transactional relational mirror (`branches`, `chapters`,
+`characters`, `comments`, `notifications`, `files`) rebuilt on every save.
+See `docs/MIGRATIONS.md` for the schema, backup/restore procedures, and
+the real-engine test suite (`tests/postgres-engine.test.js`).
 
 ## AI providers
 
@@ -68,3 +71,65 @@ Text generation uses a modular adapter (`server/providers.js`):
   the app, never by the image model.
 - `GET /api/providers/status` (signed-in) shows provider/model and usage
   counters without exposing credentials.
+
+
+## File storage (uploads)
+
+User uploads (covers, character references, attachments) go through
+`server/storage.js`, never the ephemeral app directory:
+
+- `INKVERSE_STORAGE_PROVIDER=auto|local|s3` (default `auto`: S3 when bucket
+  and credentials are configured, otherwise local disk).
+- Local: files under `INKVERSE_UPLOAD_DIR` (default `./data/uploads`),
+  written atomically (temp file + rename), traversal-safe.
+- S3-compatible: `INKVERSE_S3_BUCKET`, `INKVERSE_S3_ENDPOINT`,
+  `INKVERSE_S3_REGION`, `INKVERSE_S3_ACCESS_KEY_ID`,
+  `INKVERSE_S3_SECRET_ACCESS_KEY`, `INKVERSE_S3_FORCE_PATH_STYLE`.
+- API: `POST/GET /api/files`, `GET/DELETE /api/files/:id` (base64
+  `contentBase64`/`dataUrl`, max 4 MB). Files are **private by default**,
+  owner/admin-only, MIME type verified against magic bytes, and served with
+  `Content-Security-Policy: default-src 'none'; sandbox`. Public access
+  requires an explicit opt-in at upload time.
+
+With Docker Compose, uploads live in the `inkverse-data` volume
+(`/app/data/uploads`).
+
+## Background jobs
+
+An in-process runner (`server/jobs.js`) prunes expired sessions and
+verification/reset tokens, and sweeps scheduled chapters: when a chapter's
+`publishAt` passes on a public novel, followers are notified exactly once
+(deduped in `jobState`). Disable with `INKVERSE_JOBS=off`; tune with
+`INKVERSE_JOBS_INTERVAL_MS` (default 30000). Chapter visibility itself is
+evaluated at read time, so publishing never depends on the sweep.
+`GET /api/jobs/status` (signed-in) reports runner state.
+
+## Health, logging & observability
+
+- `GET /api/health` — liveness + provider/storage/DB summary.
+- `GET /api/health/ready` — readiness: pings the database (2 s timeout),
+  returns 503 when unavailable. Use it for load-balancer readiness probes.
+- Logging is one line per event. `INKVERSE_LOG_FORMAT=json` switches to
+  JSON lines (`ts`, `level`, `message`, metadata) for aggregators;
+  `INKVERSE_LOG_REQUESTS=true` adds method/path/status/duration per request
+  (query strings and bodies are never logged). Default mode stays
+  human-readable.
+
+## AI streaming, retries, usage accounting
+
+- `POST /api/novels/:id/generate/stream` (SSE) streams generation tokens to
+  the Writing Studio live preview; the final draft is still gated by the
+  same approval flow, and the client falls back to the non-streaming
+  endpoint on any stream failure.
+- Transient provider failures retry `INKVERSE_AI_RETRIES` times (default 1,
+  max 3).
+- Token usage is captured from provider responses and cost-estimated via
+  `INKVERSE_AI_INPUT_COST_PER_1K` / `INKVERSE_AI_OUTPUT_COST_PER_1K` (USD per
+  1K tokens). Totals persist in the store (`aiUsage`) and surface in
+  `GET /api/providers/status`.
+- `POST /api/providers/test` (signed-in) probes the configured text/image
+  endpoints and reports model availability — without exposing credentials.
+
+Image generation still requires an operator-configured provider (ComfyUI or
+OpenAI-compatible). When none is configured, visual endpoints return an
+honest 503; nothing in the UI claims otherwise.
