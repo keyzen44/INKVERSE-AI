@@ -5,6 +5,45 @@ The platform shipped in three phases on top of the original writing studio;
 each phase landed behind the full test suite (server tests, typecheck,
 production build, Playwright UI checks).
 
+## 2026-12-25 — Topology pipeline + reference sheets for the Character Creator
+
+- **Parametric base mesh:** head construction selector (sphere lat/long
+  cranium vs spherified box-subdivision cranium — identical face layout,
+  different quad flow, visible in wireframe), mouth/nose topology
+  presets a–d (soft / defined / stylized-minimal / anime-simple) composed
+  with the expression system, build types (neutral/lean/athletic/curvy/
+  heavy), hip width, and an age field. New A-pose/T-pose presets.
+- **Topology inspector:** Shaded / Wireframe / Shaded + wire / Edge-flow
+  view modes, feature-loop highlighting (eye patch, mouth, brow, jaw,
+  nose, ears + joint pivots), subdivision preview levels 0–3
+  (tessellation, labelled as such), shader styles (Flat / Toon + outline
+  / Soft realistic), and live mesh statistics computed from the actual
+  geometry (welded verts, triangles, detected quads, quad ratio,
+  ungrouped triangles, warnings).
+- **Turnaround renderer:** orthographic Front/Side/Back/¾ captures with
+  an A/T-pose shoot that restores your pose, light or transparent
+  backgrounds, optional ground shadow, per-view PNGs and a strip.
+- **Reference Sheet generator:** one click composes Portrait-tall or
+  Landscape sheets (templates are layout data) from live captures — hero
+  pose, face studies (front/¾/looking-up/alternate expression), eye
+  detail crop, outfit callouts, turnaround strip, specification panel
+  (name, age, height cm + ft/in, build, notes) and a palette extracted
+  from the outfit slots. Exports PNG (1×/2×/4×), A4 PDF (pdf-lib) and
+  the versioned spec JSON.
+- **Data model v2:** additive design fields (construction, topologies,
+  buildType, hipScale, age, styleShader/outline, subdivisionLevel) with
+  a migration path — `cleanDesignParams` accepts the nested v2 spec
+  ({version, meta, head, body, outfit[], hair, eyes, style, palette})
+  and flattens it onto the existing flat keys; older saves gain defaults.
+- **AI:** suggester understands age, build types, topology, swept-back/
+  bob hair and raglan/joggers; a reference image contributes locally
+  extracted dominant colours (labelled colour matching — no vision model
+  is connected). GLB export excludes outline/inspector layers.
+- Plan: `docs/topology-feature-plan.md`. Verified: typecheck clean,
+  production build OK, unit tests incl. new topology schema/migration
+  tests, interaction checks incl. inspector/turnaround/sheet contracts,
+  axe scans clean.
+
 ## 2026-12-25 — Character Creator v2: expressive procedural figures + professional studio UI
 
 - **Real-time viewport:** 360° orbit/zoom/pan, Front/Profile/Back/Face
