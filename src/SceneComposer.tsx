@@ -5,6 +5,7 @@ import { useApp } from './context';
 import { Badge, Button, Field, PageHeading } from './ui';
 import { FALLBACK_DESIGN, buildFigure, buildKindMesh, makeLabel, type DesignParams } from './figure3d';
 import { profileBudget, watchContextLoss, watchVisibility } from './perf3d';
+import { createStudioRenderer, disposeObjectTree } from './sceneKit';
 
 interface SceneCharacter { entityId: string; x: number; z: number; rotY: number; pose: string; expression: string;  hidden?: boolean;}
 interface SceneObject { kind: string; label: string; x: number; z: number; rotY: number; scale: number;  hidden?: boolean;}
@@ -20,17 +21,6 @@ interface Scene {
 interface TemplateInfo { id: string; name: string; description: string; lighting: string; camera: SceneCamera; }
 
 /** Release Three.js allocations when scene previews rebuild or unmount. */
-function disposeObjectTree(root: any) {
-  root.traverse((node: any) => {
-    node.geometry?.dispose?.();
-    const materials = Array.isArray(node.material) ? node.material : node.material ? [node.material] : [];
-    for (const material of materials) {
-      for (const value of Object.values(material)) if ((value as any)?.isTexture) (value as any).dispose?.();
-      material.dispose?.();
-    }
-  });
-  root.clear();
-}
 
 const CAMERA_PRESETS = ['wide', 'medium', 'close-up', 'extreme-close-up', 'over-the-shoulder', 'high-angle', 'low-angle', 'custom'];
 const PRESET_DEFAULTS: Record<string, Partial<SceneCamera>> = {
@@ -204,13 +194,7 @@ export default function SceneComposerPage() {
       if (disposed || !mountRef.current) return;
       const mount = mountRef.current;
       const budget = profileBudget();
-      const renderer = new THREE.WebGLRenderer({ antialias: budget.pixelRatioCap > 1 });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, budget.pixelRatioCap));
-      renderer.outputColorSpace = THREE.SRGBColorSpace;
-      renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.05;
-      renderer.shadowMap.enabled = budget.shadows;
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      const renderer = createStudioRenderer(THREE);
       renderer.domElement.setAttribute('aria-label', 'Interactive 3D cinematic scene preview. Drag to orbit and scroll to zoom.');
       renderer.domElement.style.touchAction = 'pan-y';
       renderer.setSize(mount.clientWidth, mount.clientHeight);

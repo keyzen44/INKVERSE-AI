@@ -17,6 +17,10 @@ export interface DesignParams {
   hairStyle: string; hairColor: string; outfitTop: string; outfitBottom: string;
   outfitColor: string; accentColor: string; pose: string; expression: string;
   accessories: string[]; lighting: string;
+  /** Advanced 3D Evolution (additive, all optional for older saved designs). */
+  headScale?: number; breadth?: number; materialFinish?: string;
+  poseJoints?: Record<string, number>;
+  ikTarget?: { x: number; y: number } | null;
 }
 
 export const FALLBACK_DESIGN: DesignParams = {
@@ -24,13 +28,46 @@ export const FALLBACK_DESIGN: DesignParams = {
   hairStyle: 'short', hairColor: '#3a2a1c', outfitTop: 'tunic', outfitBottom: 'trousers',
   outfitColor: '#3f6d8e', accentColor: '#c9a45c', pose: 'stand', expression: 'neutral',
   accessories: [], lighting: 'studio',
+  headScale: 1, breadth: 1, materialFinish: 'matte', poseJoints: {}, ikTarget: null,
 };
 
-const mat = (THREE: any, color: string, flat = true) =>
-  new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0.05, flatShading: flat });
+/** Material finishes (mirrors sceneKit.MATERIAL_FINISHES values). */
+export const FIGURE_FINISHES: Record<string, { roughness: number; metalness: number }> = {
+  matte: { roughness: 0.9, metalness: 0.0 },
+  satin: { roughness: 0.55, metalness: 0.1 },
+  glossy: { roughness: 0.25, metalness: 0.25 },
+  metallic: { roughness: 0.35, metalness: 0.9 },
+};
 
-function limb(THREE: any, length: number, radius: number, color: string) {
-  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.82, radius, length, 10), mat(THREE, color));
+/**
+ * Two-bone IK in the arm's frontal (XY) plane. The arm rests pointing down
+ * (-Y); rotations are about Z. Target is clamped to reach, so the result is
+ * always finite. Returns shoulder/elbow rotation.z angles in radians.
+ */
+export function solveTwoBoneIK(l1: number, l2: number, tx: number, ty: number) {
+  const a = Math.max(0.01, Math.abs(l1));
+  const b = Math.max(0.01, Math.abs(l2));
+  const maxReach = a + b - 0.001;
+  let dist = Math.hypot(tx, ty);
+  let cx = tx;
+  let cy = ty;
+  if (dist > maxReach) { const k = maxReach / (dist || 1); cx *= k; cy *= k; dist = maxReach; }
+  if (dist < Math.abs(a - b) + 0.001) dist = Math.abs(a - b) + 0.001;
+  const targetAngle = Math.atan2(cx, -cy);
+  const cosAlpha = Math.max(-1, Math.min(1, (a * a + dist * dist - b * b) / (2 * a * dist)));
+  const alpha = Math.acos(cosAlpha);
+  const cosInterior = Math.max(-1, Math.min(1, (a * a + b * b - dist * dist) / (2 * a * b)));
+  const interior = Math.acos(cosInterior);
+  return { shoulder: targetAngle - alpha, elbow: Math.PI - interior, reachable: Math.hypot(tx, ty) <= a + b };
+}
+
+const mat = (THREE: any, color: string, flat = true, finish?: string) => {
+  const f = FIGURE_FINISHES[finish || ''] || FIGURE_FINISHES.matte;
+  return new THREE.MeshStandardMaterial({ color, roughness: f.roughness, metalness: f.metalness, flatShading: flat });
+};
+
+function limb(THREE: any, length: number, radius: number, color: string, finish?: string) {
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.82, radius, length, 10), mat(THREE, color, true, finish));
   mesh.position.y = -length / 2;
   const pivot = new THREE.Group();
   pivot.add(mesh);
@@ -43,22 +80,28 @@ export function buildFigure(THREE: any, design: DesignParams): any {
   const H = Math.max(1.1, Math.min(2.4, Number(d.height) || 1.75));
   const bulk = 0.8 + (Math.max(1, Math.min(5, Number(d.build) || 3)) - 1) * 0.16;
   const figure = new THREE.Group();
-  const skin = mat(THREE, d.skinTone);
-  const top = mat(THREE, d.outfitColor);
-  const bottom = mat(THREE, shade(d.outfitColor, -28));
-  const hair = mat(THREE, d.hairColor);
-  const accent = mat(THREE, d.accentColor);
+  const finish = d.materialFinish || 'matte';
+  const skin = mat(THREE, d.skinTone, true, finish);
+  const top = mat(THREE, d.outfitColor, true, finish);
+  const bottom = mat(THREE, shade(d.outfitColor, -28), true, finish);
+  const hair = mat(THREE, d.hairColor, true, finish);
+  const accent = mat(THREE, d.accentColor, true, finish);
+  const headScale = Math.max(0.8, Math.min(1.3, Number(d.headScale) || 1));
+  const breadth = Math.max(0.8, Math.min(1.3, Number(d.breadth) || 1));
+  const bulkX = bulk * breadth;
 
   const legLen = H * 0.46;
   const torsoLen = H * 0.3;
-  const headR = H * 0.075;
+  const headR = H * 0.075 * headScale;
 
   // Legs (pivot at hip height)
   const hipY = legLen;
+  const legPivots: any[] = [];
   for (const side of [-1, 1]) {
-    const leg = limb(THREE, legLen, 0.045 * H * bulk, d.outfitBottom === 'skirt' ? d.skinTone : shade(d.outfitColor, -28));
-    leg.position.set(side * 0.055 * H * bulk, hipY, 0);
+    const leg = limb(THREE, legLen, 0.045 * H * bulk, d.outfitBottom === 'skirt' ? d.skinTone : shade(d.outfitColor, -28), finish);
+    leg.position.set(side * 0.055 * H * bulkX, hipY, 0);
     figure.add(leg);
+    legPivots.push(leg);
   }
   if (d.outfitBottom === 'skirt') {
     const skirt = new THREE.Mesh(new THREE.ConeGeometry(0.16 * H * bulk, legLen * 0.55, 14, 1, true), bottom);
@@ -69,6 +112,7 @@ export function buildFigure(THREE: any, design: DesignParams): any {
   // Torso
   const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.085 * H * bulk, 0.07 * H * bulk, torsoLen, 14), top);
   torso.position.y = hipY + torsoLen / 2;
+  torso.scale.x = breadth;
   figure.add(torso);
   const shouldersY = hipY + torsoLen;
   // Belt / accent band
@@ -76,19 +120,32 @@ export function buildFigure(THREE: any, design: DesignParams): any {
   belt.position.y = hipY + H * 0.02;
   figure.add(belt);
 
-  // Arms (pivot at shoulder)
+  // Arms (two-bone: shoulder pivot -> elbow pivot -> forearm + hand)
   const armLen = H * 0.34;
-  const armL = limb(THREE, armLen, 0.034 * H * bulk, d.outfitColor);
-  armL.position.set(-0.105 * H * bulk, shouldersY - H * 0.02, 0);
-  const armR = limb(THREE, armLen, 0.034 * H * bulk, d.outfitColor);
-  armR.position.set(0.105 * H * bulk, shouldersY - H * 0.02, 0);
-  figure.add(armL, armR);
-  // Hands
-  for (const arm of [armL, armR]) {
+  const upperLen = armLen * 0.55;
+  const foreLen = armLen - upperLen;
+  const buildArm = (side: number) => {
+    const shoulder = new THREE.Group();
+    shoulder.position.set(side * 0.105 * H * bulkX, shouldersY - H * 0.02, 0);
+    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.03 * H * bulk, 0.034 * H * bulk, upperLen, 10), top);
+    upper.position.y = -upperLen / 2;
+    shoulder.add(upper);
+    const elbow = new THREE.Group();
+    elbow.position.y = -upperLen;
+    shoulder.add(elbow);
+    const fore = new THREE.Mesh(new THREE.CylinderGeometry(0.025 * H * bulk, 0.03 * H * bulk, foreLen, 10), top);
+    fore.position.y = -foreLen / 2;
+    elbow.add(fore);
     const hand = new THREE.Mesh(new THREE.SphereGeometry(0.032 * H, 10, 8), skin);
-    hand.position.y = -armLen;
-    arm.add(hand);
-  }
+    hand.position.y = -foreLen;
+    elbow.add(hand);
+    figure.add(shoulder);
+    return { shoulder, elbow };
+  };
+  const armLa = buildArm(-1);
+  const armRa = buildArm(1);
+  const armL = armLa.shoulder;
+  const armR = armRa.shoulder;
 
   // Head
   const neckY = shouldersY + H * 0.015;
@@ -120,8 +177,15 @@ export function buildFigure(THREE: any, design: DesignParams): any {
   addAccessories(THREE, head, figure, armR, d, headR, accent, H, shouldersY);
   figure.add(head);
 
+  // Named joint pivots (rig) — consumed by pose editing, IK and procedural animation.
+  figure.userData.joints = {
+    shoulderL: armL, elbowL: armLa.elbow, shoulderR: armR, elbowR: armRa.elbow,
+    legL: legPivots[0], legR: legPivots[1], head,
+  };
+  figure.userData.armSegments = { upperLen, foreLen, armLen };
+
   // Pose adjustments
-  applyPose(figure, armL, armR, d.pose, H);
+  applyPose(figure, armL, armR, d.pose, H, figure.userData.joints, d);
   return figure;
 }
 
@@ -198,7 +262,7 @@ function addAccessories(THREE: any, head: any, figure: any, armR: any, d: Design
   }
 }
 
-function applyPose(figure: any, armL: any, armR: any, pose: string, H: number) {
+function applyPose(figure: any, armL: any, armR: any, pose: string, H: number, joints: any = {}, d: any = {}) {
   if (pose === 'heroic') {
     armL.rotation.z = 0.85; armR.rotation.z = -0.5; armR.rotation.x = -1.25; // hand near hip, other raised out
   } else if (pose === 'action') {
@@ -211,6 +275,30 @@ function applyPose(figure: any, armL: any, armR: any, pose: string, H: number) {
     armL.rotation.x = -0.5; armR.rotation.x = -0.5;
   } else {
     armL.rotation.z = 0.08; armR.rotation.z = -0.08;
+  }
+  // Natural slight elbow bend (forward, -X rotation), deeper for action poses.
+  if (joints.elbowL) joints.elbowL.rotation.x = pose === 'action' ? -0.5 : -0.12;
+  if (joints.elbowR) joints.elbowR.rotation.x = pose === 'action' ? -0.9 : -0.12;
+  // Saved joint-map overrides (degrees) supersede the preset.
+  const pj = d.poseJoints || {};
+  const deg = (v: any) => (Number(v) || 0) * Math.PI / 180;
+  if (pj.armLz !== undefined) armL.rotation.z = deg(pj.armLz);
+  if (pj.armLx !== undefined) armL.rotation.x = deg(pj.armLx);
+  if (pj.armRz !== undefined) armR.rotation.z = deg(pj.armRz);
+  if (pj.armRx !== undefined) armR.rotation.x = deg(pj.armRx);
+  if (pj.elbowL !== undefined && joints.elbowL) joints.elbowL.rotation.x = -deg(pj.elbowL);
+  if (pj.elbowR !== undefined && joints.elbowR) joints.elbowR.rotation.x = -deg(pj.elbowR);
+  if (pj.headYaw !== undefined && joints.head) joints.head.rotation.y = deg(pj.headYaw);
+  if (pj.headPitch !== undefined && joints.head) joints.head.rotation.x = deg(pj.headPitch);
+  if (pj.legLx !== undefined && joints.legL) joints.legL.rotation.x = deg(pj.legLx);
+  if (pj.legRx !== undefined && joints.legR) joints.legR.rotation.x = deg(pj.legR);
+  // Two-bone IK for the right arm (frontal plane), applied last.
+  const seg = figure.userData?.armSegments;
+  if (seg && joints.elbowR && d.ikTarget && typeof d.ikTarget === 'object') {
+    const sol = solveTwoBoneIK(seg.upperLen, seg.foreLen, Number(d.ikTarget.x) || 0, Number(d.ikTarget.y) || -0.3);
+    armR.rotation.z = sol.shoulder;
+    joints.elbowR.rotation.z = sol.elbow;
+    joints.elbowR.rotation.x = 0;
   }
 }
 
@@ -231,11 +319,11 @@ export const KIND_COLORS: Record<string, string> = {
 };
 
 /** Low-poly mesh for a world-builder / scene object kind. */
-export function buildKindMesh(THREE: any, kind: string, color?: string | null, scale = 1): any {
+export function buildKindMesh(THREE: any, kind: string, color?: string | null, scale = 1, finish?: string): any {
   const group = new THREE.Group();
   const c = color || KIND_COLORS[kind] || '#60dfbd';
-  const m = mat(THREE, c);
-  const dark = mat(THREE, shade(c, -25));
+  const m = mat(THREE, c, true, finish);
+  const dark = mat(THREE, shade(c, -25), true, finish);
   switch (kind) {
     case 'mountain': {
       const cone = new THREE.Mesh(new THREE.ConeGeometry(1.15, 2.3, 7), m);

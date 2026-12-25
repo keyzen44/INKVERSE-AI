@@ -62,7 +62,7 @@ function state(value, label) {
 const worldObjectKinds = ['location', 'building', 'mountain', 'forest', 'river', 'ocean', 'landmark', 'custom'];
 const worldObject = (value, label) => {
   const result = object(value, label);
-  const allowed = ['id', 'kind', 'name', 'description', 'entityId', 'chapterId', 'x', 'z', 'rotY', 'scale', 'color', 'connections'];
+  const allowed = ['id', 'kind', 'name', 'description', 'entityId', 'chapterId', 'x', 'z', 'rotY', 'scale', 'color', 'connections', 'material'];
   for (const key of Object.keys(result)) if (!allowed.includes(key)) throw bad('world object field');
   const clean = {};
   if (result.id !== undefined) clean.id = identifier(result.id, 'world object ID');
@@ -75,8 +75,20 @@ const worldObject = (value, label) => {
   if (result.rotY !== undefined) clean.rotY = finite(-360, 360)(result.rotY, 'world object rotation');
   if (result.scale !== undefined) clean.scale = finite(0.3, 4)(result.scale, 'world object scale');
   if (result.color !== undefined) clean.color = result.color === null ? null : text(30)(result.color, 'world object colour');
+  if (result.material !== undefined) clean.material = choice(['matte', 'satin', 'glossy', 'metallic'])(result.material, 'world object material');
   if (result.connections !== undefined) clean.connections = list(identifier, 120)(result.connections, 'world object connections');
   return clean;
+};
+const terrainField = (value, label) => {
+  const s = text(8000)(value, label);
+  if (s === '') return s;
+  if (!/^-?\d{1,3}(,-?\d{1,3})*$/.test(s) || s.split(',').length !== 1089) throw bad(label);
+  return s;
+};
+const paintField = (value, label) => {
+  const s = text(1089)(value, label);
+  if (s !== '' && !/^[0-4]{1089}$/.test(s)) throw bad(label);
+  return s;
 };
 const worldLayout = (value, label) => {
   const items = list(worldObject, 120, false)(value, label);
@@ -128,20 +140,27 @@ const schemas = {
   'POST /api/novels/:id/plot/:versionId/derive': {},
   'POST /api/novels/:id/plot/generate': { name: text(160), premise: text(3000), model: text(100) },
   'POST /api/novels/:id/worlds3d': { name: text(160, 1), description: text(3000) },
-  'PATCH /api/novels/:id/worlds3d/:worldId': { name: text(160, 1), description: text(3000), sky: choice(['dusk', 'day', 'night', 'dawn']), fog: boolValue, grid: boolValue, mountainCount: integer(0, 60), forestCount: integer(0, 80), waterLevel: integer(0, 100) },
-  'POST /api/novels/:id/worlds3d/:worldId/objects': { kind: choice(['location', 'building', 'mountain', 'forest', 'river', 'ocean', 'landmark', 'custom']), name: text(160, 1), description: text(3000), entityId: nullable(identifier), chapterId: nullable(identifier), x: finite(-40, 40), z: finite(-40, 40), rotY: finite(-360, 360), scale: finite(0.3, 4), color: text(30) },
-  'PATCH /api/novels/:id/worlds3d/:worldId/objects/:objectId': { kind: choice(['location', 'building', 'mountain', 'forest', 'river', 'ocean', 'landmark', 'custom']), name: text(160, 1), description: text(3000), entityId: nullable(identifier), chapterId: nullable(identifier), x: finite(-40, 40), z: finite(-40, 40), rotY: finite(-360, 360), scale: finite(0.3, 4), color: text(30) },
+  'PATCH /api/novels/:id/worlds3d/:worldId': { name: text(160, 1), description: text(3000), sky: choice(['dusk', 'day', 'night', 'dawn']), fog: boolValue, grid: boolValue, mountainCount: integer(0, 60), forestCount: integer(0, 80), waterLevel: integer(0, 100), terrain: terrainField, terrainPaint: paintField, timeOfDay: finite(0, 24), dayCycle: boolValue, weather: choice(['none', 'rain', 'snow']), wind: finite(0, 2), clouds: boolValue },
+  'POST /api/novels/:id/worlds3d/:worldId/objects': { kind: choice(['location', 'building', 'mountain', 'forest', 'river', 'ocean', 'landmark', 'custom']), name: text(160, 1), description: text(3000), entityId: nullable(identifier), chapterId: nullable(identifier), x: finite(-40, 40), z: finite(-40, 40), rotY: finite(-360, 360), scale: finite(0.3, 4), color: text(30), material: choice(['matte', 'satin', 'glossy', 'metallic']) },
+  'PATCH /api/novels/:id/worlds3d/:worldId/objects/:objectId': { kind: choice(['location', 'building', 'mountain', 'forest', 'river', 'ocean', 'landmark', 'custom']), name: text(160, 1), description: text(3000), entityId: nullable(identifier), chapterId: nullable(identifier), x: finite(-40, 40), z: finite(-40, 40), rotY: finite(-360, 360), scale: finite(0.3, 4), color: text(30), material: choice(['matte', 'satin', 'glossy', 'metallic']) },
   'POST /api/novels/:id/worlds3d/:worldId/objects/:objectId/connect': { targetObjectId: identifier },
-  'PUT /api/novels/:id/worlds3d/:worldId/layout': { objects: worldLayout, sky: choice(['dusk', 'day', 'night', 'dawn']), fog: boolValue, grid: boolValue, mountainCount: integer(0, 60), forestCount: integer(0, 80), waterLevel: integer(0, 100) },
+  'PUT /api/novels/:id/worlds3d/:worldId/layout': { objects: worldLayout, sky: choice(['dusk', 'day', 'night', 'dawn']), fog: boolValue, grid: boolValue, mountainCount: integer(0, 60), forestCount: integer(0, 80), waterLevel: integer(0, 100), terrain: terrainField, terrainPaint: paintField, timeOfDay: finite(0, 24), dayCycle: boolValue, weather: choice(['none', 'rain', 'snow']), wind: finite(0, 2), clouds: boolValue },
   'POST /api/novels/:id/worlds3d/:worldId/objects/:objectId/disconnect': { targetObjectId: identifier },
   'POST /api/novels/:id/worlds3d/:worldId/states': { name: text(160) },
   'POST /api/novels/:id/worlds3d/:worldId/states/:stateId/restore': {},
-  'PUT /api/novels/:id/characters/:characterId/design': { label: text(120), height: finite(1.1, 2.4), build: integer(1, 5), skinTone: text(30), eyeColor: text(30), hairStyle: choice(['bald', 'buzz', 'short', 'long', 'ponytail', 'bun', 'mohawk']), hairColor: text(30), outfitTop: text(40), outfitBottom: text(40), outfitColor: text(30), accentColor: text(30), pose: choice(['stand', 'heroic', 'relaxed', 'action', 'seated']), expression: choice(['neutral', 'smile', 'serious', 'fierce', 'sad', 'surprised']), accessories: list(choice(['glasses', 'hat', 'earring', 'necklace', 'cloak', 'sword']), 10), lighting: choice(['studio', 'warm', 'noir', 'daylight', 'moonlit']) },
+  'PUT /api/novels/:id/characters/:characterId/design': { label: text(120), height: finite(1.1, 2.4), build: integer(1, 5), skinTone: text(30), eyeColor: text(30), hairStyle: choice(['bald', 'buzz', 'short', 'long', 'ponytail', 'bun', 'mohawk']), hairColor: text(30), outfitTop: text(40), outfitBottom: text(40), outfitColor: text(30), accentColor: text(30), pose: choice(['stand', 'heroic', 'relaxed', 'action', 'seated']), expression: choice(['neutral', 'smile', 'serious', 'fierce', 'sad', 'surprised']), accessories: list(choice(['glasses', 'hat', 'earring', 'necklace', 'cloak', 'sword']), 10), lighting: choice(['studio', 'warm', 'noir', 'daylight', 'moonlit']), headScale: finite(0.8, 1.3), breadth: finite(0.8, 1.3), materialFinish: choice(['matte', 'satin', 'glossy', 'metallic']), poseJoints: object, ikTarget: nullable(object) },
   'POST /api/novels/:id/characters/:characterId/design/outfits': { name: text(120, 1), params: object },
   'POST /api/novels/:id/characters/:characterId/design/outfits/:outfitId/apply': {},
-  'POST /api/novels/:id/scenes3d': { name: text(160, 1), chapterId: nullable(identifier), mangaProjectId: nullable(identifier), panelId: nullable(identifier), templateId: text(60), lighting: choice(['stage', 'warm', 'noir', 'daylight', 'moonlit', 'dusk']), camera: object, characters: list(object, 12), objects: list(object, 30), dialogue: list(object, 40), transition: text(40) },
-  'PATCH /api/novels/:id/scenes3d/:sceneId': { name: text(160, 1), chapterId: nullable(identifier), mangaProjectId: nullable(identifier), panelId: nullable(identifier), lighting: choice(['stage', 'warm', 'noir', 'daylight', 'moonlit', 'dusk']), camera: object, characters: list(object, 12), objects: list(object, 30), dialogue: list(object, 40), transition: text(40) },
+  'POST /api/novels/:id/scenes3d': { name: text(160, 1), chapterId: nullable(identifier), mangaProjectId: nullable(identifier), panelId: nullable(identifier), templateId: text(60), lighting: choice(['stage', 'warm', 'noir', 'daylight', 'moonlit', 'dusk']), camera: object, characters: list(object, 12), objects: list(object, 30), dialogue: list(object, 40), transition: text(40), shots: list(object, 12), lightingRig: object },
+  'PATCH /api/novels/:id/scenes3d/:sceneId': { name: text(160, 1), chapterId: nullable(identifier), mangaProjectId: nullable(identifier), panelId: nullable(identifier), lighting: choice(['stage', 'warm', 'noir', 'daylight', 'moonlit', 'dusk']), camera: object, characters: list(object, 12), objects: list(object, 30), dialogue: list(object, 40), transition: text(40), shots: list(object, 12), lightingRig: object },
   'POST /api/novels/:id/scenes3d/from-template': { templateId: text(60, 1), name: text(160), characterIds: list(identifier, 12), chapterId: nullable(identifier) },
+  'POST /api/novels/:id/character-presets': { name: text(120, 1), params: object },
+  'DELETE /api/novels/:id/character-presets/:presetId': {},
+  'POST /api/novels/:id/assets3d': { name: text(160, 1), category: choice(['character', 'world', 'prop', 'effect', 'material']), material: object },
+  'POST /api/novels/:id/assets3d/model': {},
+  'POST /api/novels/:id/assets3d/:assetId/thumbnail': { thumbnail: text(300000, 1) },
+  'POST /api/novels/:id/assets3d/:assetId/apply-character': { characterId: identifier },
+  'DELETE /api/novels/:id/assets3d/:assetId': {},
 
   // Phase 3 — character consistency lock
   'PUT /api/novels/:id/character-locks/:entityId': { notes: text(2000), outfitLocked: boolValue },
@@ -202,7 +221,7 @@ const entity = (data, id, label = 'Entity', character = false) => { const found 
 export function validateRequest(req, store) {
   const key = `${req.method} ${req.route.path}`;
   const body = req.body ?? {};
-  const modelUpload = key === 'POST /api/novels/:id/characters/:characterId/design/model';
+  const modelUpload = key === 'POST /api/novels/:id/characters/:characterId/design/model' || key === 'POST /api/novels/:id/assets3d/model';
   if (!modelUpload && req.body !== undefined && !plain(req.body)) throw fail(400, 'The request body must be a JSON object.');
   for (const [name, value] of Object.entries(req.params)) identifier(value, name === 'id' ? 'story ID' : name.replace(/Id$/, ' ID'));
   if (body.branchId !== undefined) identifier(body.branchId, 'branch ID');

@@ -5,6 +5,7 @@ import { useApp } from './context';
 import { Badge, Button, Field, PageHeading } from './ui';
 import { FALLBACK_DESIGN, buildFigure, type DesignParams } from './figure3d';
 import { profileBudget, watchContextLoss, watchVisibility } from './perf3d';
+import { createStudioRenderer, disposeObjectTree } from './sceneKit';
 
 interface Version extends DesignParams { label?: string; at?: string; }
 interface Outfit { id: string; name: string; params: Partial<DesignParams>; createdAt?: string; }
@@ -21,17 +22,6 @@ const SKIN_TONES = ['#f3d5b8', '#ecc39f', '#ddab7e', '#c98d64', '#a9713f', '#7d4
 const EYE_COLORS = ['#4a3521', '#2e4a3a', '#33506b', '#6b4a2f', '#555b66', '#7a4a8c'];
 
 /** Release Three.js GPU allocations before replacing generated or imported models. */
-function disposeObjectTree(root: any) {
-  root.traverse((node: any) => {
-    node.geometry?.dispose?.();
-    const materials = Array.isArray(node.material) ? node.material : node.material ? [node.material] : [];
-    for (const material of materials) {
-      for (const value of Object.values(material)) if ((value as any)?.isTexture) (value as any).dispose?.();
-      material.dispose?.();
-    }
-  });
-  root.clear();
-}
 
 const LIGHT_SETUPS: Record<string, { bg: string; key: number; fill: number; rim: number }> = {
   studio: { bg: '#232733', key: 1.7, fill: 0.7, rim: 0.9 },
@@ -99,13 +89,7 @@ export default function CharacterStudioPage() {
       if (disposed || !mountRef.current) return;
       const mount = mountRef.current;
       const budget = profileBudget();
-      const renderer = new THREE.WebGLRenderer({ antialias: budget.pixelRatioCap > 1 });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, budget.pixelRatioCap));
-      renderer.outputColorSpace = THREE.SRGBColorSpace;
-      renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.05;
-      renderer.shadowMap.enabled = budget.shadows;
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      const renderer = createStudioRenderer(THREE);
       renderer.domElement.setAttribute('aria-label', 'Interactive 3D character preview. Drag to orbit and scroll to zoom.');
       renderer.domElement.style.touchAction = 'pan-y';
       renderer.setSize(mount.clientWidth, mount.clientHeight);
