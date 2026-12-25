@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CONTROL_KEYS, ENTITY_TYPES, KNOWLEDGE, MODES, STYLES } from './seed.js';
 import { detectConflicts } from './engine.js';
+import { MEMORY_KINDS, PLOT_BEATS } from './memory.js';
 import { fail, safeId } from './security.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -15,10 +16,11 @@ const choice = values => (value, label) => { if (!values.includes(value)) throw 
 const identifier = (value, label) => { if (!safeId(value)) throw bad(label); return value; };
 const nullable = validator => (value, label) => value === null ? null : validator(value, label);
 const list = (validator, max = 100, unique = true) => (value, label) => { if (!Array.isArray(value) || value.length > max) throw bad(label); const items = value.map((v, i) => validator(v, `${label} item ${i + 1}`)); if (unique && new Set(items).size !== items.length) throw fail(400, `Duplicate ${label} are not allowed.`); return items; };
+const boolValue = (value, label) => { if (typeof value !== 'boolean') throw bad(label); return value; };
 const object = (value, label) => { if (!plain(value) || Object.keys(value).length > 100) throw bad(label); return value; };
 const stringMap = (max = 2000) => (value, label) => { const result = object(value, label); for (const [key, item] of Object.entries(result)) { identifier(key, label); result[key] = text(max)(item, `${label} ${key}`); } return result; };
 const assetTypes = ['Cover', 'Character portrait', 'Reference'];
-const eventTypes = ['Story event', 'Historical', 'Planned'];
+const eventTypes = ['Story event', 'Historical', 'Planned', 'Flashback', 'Future'];
 const chapterStatuses = ['Draft', 'In progress', 'Complete'];
 const scoreKeys = ['trust', 'emotionalStability', 'loyalty', 'confidence', 'motivation', 'physicalCondition'];
 const profileKeys = ['nickname','age','birthday','gender','pronouns','species','occupation','background','height','build','hair','eyes','facialFeatures','clothing','voice','bodyLanguage','distinguishingMarks','strengths','weaknesses','habits','fears','motivations','values','beliefs','emotionalTriggers','communicationStyle','childhood','internalConflicts','insecurities','defenseMechanisms','contradictions','vulnerabilities','desires','regrets','family','education','relationships','events','achievements','failures','secrets','secretIdentities','hiddenRelationships','secretMotivations','unrevealedBackstories','plannedBetrayals','futureRevelations','arcs','personalityChanges','relationshipChanges','emotionalProgression','turningPoints'];
@@ -48,6 +50,8 @@ function state(value, label) {
     if (scoreKeys.includes(key)) result[key] = finite(0, 100)(item, `state ${key}`);
     else if (key === 'chapter') result[key] = integer(1)(item, 'state chapter');
     else if (key === 'relationshipStatus') result[key] = text(200)(item, 'relationship status');
+    else if (key === 'age') result[key] = finite(0, 10000)(item, 'state age');
+    else if (key === 'abilities') result[key] = list(text(100), 50)(item, 'state abilities');
     else if (key === 'knowledge') result[key] = list(text(200), 100, false)(item, 'state knowledge');
     else if (key === 'relationshipTrust') { result[key] = object(item, 'relationship trust'); for (const [id, score] of Object.entries(item)) { identifier(id, 'relationship trust character'); result[key][id] = finite(0, 100)(score, 'relationship trust score'); } }
     else throw bad('state field');
@@ -60,8 +64,8 @@ const schemas = {
   'PATCH /api/novels/:id': { title: text(160, 1), genre: text(80), description: text(3000) },
   'POST /api/novels/:id/entities': { name: text(160, 1), type: choice(ENTITY_TYPES), description: text(5000), role: text(160) },
   'PATCH /api/novels/:id/entities/:entityId': { name: text(160, 1), type: choice(ENTITY_TYPES), description: text(5000), role: text(160), quote: text(1000), profile: (value, label) => { const result = stringMap(3000)(value, label); for (const key of Object.keys(result)) if (!profileKeys.includes(key)) throw bad('profile field'); return result; }, avatar: nullable(value => value === '' ? null : image(value, 'avatar')), psychology: (value, label) => { const result = stringMap(3000)(value, label); for (const key of Object.keys(result)) if (!psychologyKeys.includes(key)) throw bad('psychology field'); return result; }, state, x: finite(0, 2000), y: finite(0, 2000) },
-  'POST /api/novels/:id/relationships': { from: identifier, to: identifier, label: text(100, 1), description: text(3000) },
-  'PATCH /api/novels/:id/relationships/:relationshipId': { label: text(100, 1), description: text(3000), status: choice(['approved', 'suggested', 'rejected']) },
+  'POST /api/novels/:id/relationships': { from: identifier, to: identifier, label: text(100, 1), description: text(3000), strength: integer(0, 100), fromChapter: integer(0), toChapter: integer(0) },
+  'PATCH /api/novels/:id/relationships/:relationshipId': { label: text(100, 1), description: text(3000), status: choice(['approved', 'suggested', 'rejected']), strength: integer(0, 100), fromChapter: integer(0), toChapter: integer(0) },
   'POST /api/novels/:id/characters/:characterId/state': { chapter: integer(1), state },
   'POST /api/novels/:id/secrets': { title: text(160, 1), description: text(5000), plannedChapter: integer(1), consequences: text(3000), entityId: nullable(identifier) },
   'PATCH /api/novels/:id/secrets/:secretId': { title: text(160, 1), description: text(5000), plannedChapter: integer(1), actualChapter: nullable(integer(1)), consequences: text(3000), notes: text(5000), characterId: identifier, knowledge: choice(KNOWLEDGE), knowledgeMap: (value, label) => { const result = object(value, label); for (const [id, status] of Object.entries(result)) { identifier(id, 'knowledge character'); choice(KNOWLEDGE)(status, 'knowledge state'); } return result; }, chapter: integer(1) },
@@ -82,10 +86,39 @@ const schemas = {
   'POST /api/novels/:id/conflicts/:conflictId/resolve': { note: text(5000) },
   'POST /api/novels/:id/assets': { name: text(160, 1), type: choice(assetTypes), url: image, entityId: nullable(identifier) },
   'PATCH /api/novels/:id/assets/:assetId': { name: text(160, 1), type: choice(assetTypes), entityId: nullable(value => value === '' ? null : identifier(value, 'entity ID')) },
+  'POST /api/novels/:id/memories': { kind: choice(MEMORY_KINDS), title: text(200, 1), body: text(8000, 1), importance: integer(1, 5), pinned: boolValue, chapterId: nullable(identifier), branchId: identifier },
+  'PATCH /api/novels/:id/memories/:memoryId': { title: text(200, 1), body: text(8000, 1), kind: choice(MEMORY_KINDS), importance: integer(1, 5), pinned: boolValue, chapterId: nullable(identifier), status: choice(['active', 'suggested', 'dismissed']) },
+  'POST /api/novels/:id/memories/suggest': {},
+  'POST /api/novels/:id/consistency/analyze': {},
+  'PATCH /api/novels/:id/consistency/:issueId': { status: choice(['open', 'ignored', 'resolved']), suggestion: text(3000), note: text(3000) },
+  'POST /api/novels/:id/consistency/:issueId/accept-fix': {},
+  'POST /api/novels/:id/coauthor': { action: choice(['continue', 'rewrite', 'improve-dialogue', 'fix-grammar', 'adjust-tone', 'expand', 'summarise', 'alternative-description', 'plot-suggestion', 'character-dialogue', 'deepen-emotion', 'custom']), text: text(50000), instruction: text(2000), tone: text(80), characterId: identifier, chapterId: identifier, model: text(100) },
+  'POST /api/novels/:id/plot': { name: text(160, 1), branchId: identifier },
+  'PATCH /api/novels/:id/plot/:versionId': { name: text(160, 1) },
+  'POST /api/novels/:id/plot/:versionId/nodes': { beat: choice(PLOT_BEATS), title: text(160, 1), summary: text(3000), chapterId: nullable(identifier), connectsTo: list(identifier, 50), x: finite(0, 4000), y: finite(0, 4000) },
+  'PATCH /api/novels/:id/plot/:versionId/nodes/:nodeId': { beat: choice(PLOT_BEATS), title: text(160, 1), summary: text(3000), chapterId: nullable(identifier), connectsTo: list(identifier, 50), order: integer(0, 1000), x: finite(0, 4000), y: finite(0, 4000) },
+  'POST /api/novels/:id/plot/:versionId/nodes/:nodeId/connect': { targetNodeId: identifier },
+  'POST /api/novels/:id/plot/:versionId/nodes/:nodeId/disconnect': { targetNodeId: identifier },
+  'POST /api/novels/:id/plot/:versionId/derive': {},
+  'POST /api/novels/:id/plot/generate': { name: text(160), premise: text(3000), model: text(100) },
+  'POST /api/novels/:id/worlds3d': { name: text(160, 1), description: text(3000) },
+  'PATCH /api/novels/:id/worlds3d/:worldId': { name: text(160, 1), description: text(3000), sky: choice(['dusk', 'day', 'night', 'dawn']), fog: boolValue, grid: boolValue, mountainCount: integer(0, 60), forestCount: integer(0, 80), waterLevel: integer(0, 100) },
+  'POST /api/novels/:id/worlds3d/:worldId/objects': { kind: choice(['location', 'building', 'mountain', 'forest', 'river', 'ocean', 'landmark', 'custom']), name: text(160, 1), description: text(3000), entityId: nullable(identifier), chapterId: nullable(identifier), x: finite(-40, 40), z: finite(-40, 40), rotY: finite(-360, 360), scale: finite(0.3, 4), color: text(30) },
+  'PATCH /api/novels/:id/worlds3d/:worldId/objects/:objectId': { kind: choice(['location', 'building', 'mountain', 'forest', 'river', 'ocean', 'landmark', 'custom']), name: text(160, 1), description: text(3000), entityId: nullable(identifier), chapterId: nullable(identifier), x: finite(-40, 40), z: finite(-40, 40), rotY: finite(-360, 360), scale: finite(0.3, 4), color: text(30) },
+  'POST /api/novels/:id/worlds3d/:worldId/objects/:objectId/connect': { targetObjectId: identifier },
+  'POST /api/novels/:id/worlds3d/:worldId/objects/:objectId/disconnect': { targetObjectId: identifier },
+  'POST /api/novels/:id/worlds3d/:worldId/states': { name: text(160) },
+  'POST /api/novels/:id/worlds3d/:worldId/states/:stateId/restore': {},
+  'PUT /api/novels/:id/characters/:characterId/design': { label: text(120), height: finite(1.1, 2.4), build: integer(1, 5), skinTone: text(30), eyeColor: text(30), hairStyle: choice(['bald', 'buzz', 'short', 'long', 'ponytail', 'bun', 'mohawk']), hairColor: text(30), outfitTop: text(40), outfitBottom: text(40), outfitColor: text(30), accentColor: text(30), pose: choice(['stand', 'heroic', 'relaxed', 'action', 'seated']), expression: choice(['neutral', 'smile', 'serious', 'fierce', 'sad', 'surprised']), accessories: list(choice(['glasses', 'hat', 'earring', 'necklace', 'cloak', 'sword']), 10), lighting: choice(['studio', 'warm', 'noir', 'daylight', 'moonlit']) },
+  'POST /api/novels/:id/characters/:characterId/design/outfits': { name: text(120, 1), params: object },
+  'POST /api/novels/:id/characters/:characterId/design/outfits/:outfitId/apply': {},
+  'POST /api/novels/:id/scenes3d': { name: text(160, 1), chapterId: nullable(identifier), mangaProjectId: nullable(identifier), panelId: nullable(identifier), templateId: text(60), lighting: choice(['stage', 'warm', 'noir', 'daylight', 'moonlit', 'dusk']), camera: object, characters: list(object, 12), objects: list(object, 30), dialogue: list(object, 40), transition: text(40) },
+  'PATCH /api/novels/:id/scenes3d/:sceneId': { name: text(160, 1), chapterId: nullable(identifier), mangaProjectId: nullable(identifier), panelId: nullable(identifier), lighting: choice(['stage', 'warm', 'noir', 'daylight', 'moonlit', 'dusk']), camera: object, characters: list(object, 12), objects: list(object, 30), dialogue: list(object, 40), transition: text(40) },
+  'POST /api/novels/:id/scenes3d/from-template': { templateId: text(60, 1), name: text(160), characterIds: list(identifier, 12), chapterId: nullable(identifier) },
   'POST /api/novels/:id/graph/reset': {},
 };
 const required = {
-  'POST /api/novels': ['title'], 'POST /api/novels/:id/entities': ['name', 'type'], 'POST /api/novels/:id/relationships': ['from', 'to', 'label'], 'POST /api/novels/:id/secrets': ['title'], 'POST /api/novels/:id/chapters': ['title'], 'POST /api/novels/:id/chat': ['characterId', 'message'], 'POST /api/novels/:id/chat/:messageId/notes': ['characterId'], 'POST /api/novels/:id/chat/:messageId/canon': ['characterId'], 'POST /api/novels/:id/branches': ['name'], 'POST /api/novels/:id/branches/:branchId/merge': ['ideas'], 'POST /api/novels/:id/events': ['title'], 'POST /api/novels/:id/memory': ['text'], 'POST /api/novels/:id/assets': ['name', 'url'],
+  'POST /api/novels': ['title'], 'POST /api/novels/:id/entities': ['name', 'type'], 'POST /api/novels/:id/relationships': ['from', 'to', 'label'], 'POST /api/novels/:id/secrets': ['title'], 'POST /api/novels/:id/chapters': ['title'], 'POST /api/novels/:id/chat': ['characterId', 'message'], 'POST /api/novels/:id/chat/:messageId/notes': ['characterId'], 'POST /api/novels/:id/chat/:messageId/canon': ['characterId'], 'POST /api/novels/:id/branches': ['name'], 'POST /api/novels/:id/branches/:branchId/merge': ['ideas'], 'POST /api/novels/:id/events': ['title'], 'POST /api/novels/:id/memory': ['text'], 'POST /api/novels/:id/assets': ['name', 'url'], 'POST /api/novels/:id/memories': ['title', 'body'], 'POST /api/novels/:id/plot': ['name'], 'POST /api/novels/:id/plot/:versionId/nodes': ['title'], 'POST /api/novels/:id/plot/:versionId/nodes/:nodeId/connect': ['targetNodeId'], 'POST /api/novels/:id/plot/:versionId/nodes/:nodeId/disconnect': ['targetNodeId'], 'POST /api/novels/:id/coauthor': ['action'], 'POST /api/novels/:id/worlds3d': ['name'], 'POST /api/novels/:id/worlds3d/:worldId/objects': ['name'], 'POST /api/novels/:id/worlds3d/:worldId/objects/:objectId/connect': ['targetObjectId'], 'POST /api/novels/:id/worlds3d/:worldId/objects/:objectId/disconnect': ['targetObjectId'], 'POST /api/novels/:id/characters/:characterId/design/outfits': ['name', 'params'], 'POST /api/novels/:id/scenes3d/from-template': ['templateId'],
 };
 const getBranch = (novel, id) => { const branch = novel.branches.find(b => b.id === id); if (!branch) throw fail(404, 'Branch not found.'); return branch; };
 const entity = (data, id, label = 'Entity', character = false) => { const found = data.entities.find(e => e.id === id); if (!found) throw fail(404, `${label} not found.`); if (character && found.type !== 'Character') throw fail(400, 'This entity is not a character.'); return found; };

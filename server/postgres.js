@@ -160,6 +160,94 @@ export async function syncRelationalMirror(pool, data) {
         [file.id, file.ownerId, file.name || '', file.mime || '', Number(file.size || 0), file.storageKey || '', file.public === true, file.created || null],
       );
     }
+    const memoryIds = [];
+    for (const novel of novels) {
+      for (const memory of novel.memories || []) {
+        memoryIds.push(memory.id);
+        await query(
+          `INSERT INTO ai_memories (novel_id, id, kind, title, body, importance, pinned, status, chapter_id, branch_id, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, COALESCE($11::timestamptz, now()))
+           ON CONFLICT (novel_id, id) DO UPDATE SET kind = EXCLUDED.kind, title = EXCLUDED.title, body = EXCLUDED.body,
+             importance = EXCLUDED.importance, pinned = EXCLUDED.pinned, status = EXCLUDED.status, chapter_id = EXCLUDED.chapter_id,
+             branch_id = EXCLUDED.branch_id, updated_at = EXCLUDED.updated_at`,
+          [novel.id, memory.id, memory.kind || 'fact', memory.title || '', memory.body || '', Number(memory.importance || 3), memory.pinned === true, memory.status || 'active', memory.chapterId || null, memory.branchId || null, memory.updatedAt || null],
+        );
+      }
+    }
+    if (memoryIds.length) await query('DELETE FROM ai_memories WHERE id <> ALL($1::text[])', [memoryIds]);
+    else await query('DELETE FROM ai_memories');
+    const issueIds = [];
+    for (const novel of novels) {
+      for (const issue of novel.consistencyIssues || []) {
+        issueIds.push(issue.id);
+        await query(
+          `INSERT INTO consistency_issues (novel_id, id, kind, severity, status, branch_id, chapter_id, chapter, title, data, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, COALESCE($11::timestamptz, now()))
+           ON CONFLICT (novel_id, id) DO UPDATE SET kind = EXCLUDED.kind, severity = EXCLUDED.severity, status = EXCLUDED.status,
+             branch_id = EXCLUDED.branch_id, chapter_id = EXCLUDED.chapter_id, chapter = EXCLUDED.chapter, title = EXCLUDED.title,
+             data = EXCLUDED.data, updated_at = EXCLUDED.updated_at`,
+          [novel.id, issue.id, issue.kind || '', issue.severity || '', issue.status || 'open', issue.branchId || null, issue.chapterId || null, issue.chapter ?? null, issue.title || '', JSON.stringify(issue), issue.updatedAt || null],
+        );
+      }
+    }
+    if (issueIds.length) await query('DELETE FROM consistency_issues WHERE id <> ALL($1::text[])', [issueIds]);
+    else await query('DELETE FROM consistency_issues');
+    const plotIds = [];
+    for (const novel of novels) {
+      for (const version of novel.plotVersions || []) {
+        plotIds.push(version.id);
+        await query(
+          `INSERT INTO plot_versions (novel_id, id, name, branch_id, nodes, updated_at)
+           VALUES ($1, $2, $3, $4, $5::jsonb, COALESCE($6::timestamptz, now()))
+           ON CONFLICT (novel_id, id) DO UPDATE SET name = EXCLUDED.name, branch_id = EXCLUDED.branch_id, nodes = EXCLUDED.nodes, updated_at = EXCLUDED.updated_at`,
+          [novel.id, version.id, version.name || '', version.branchId || null, JSON.stringify(version.nodes || []), version.updatedAt || null],
+        );
+      }
+    }
+    if (plotIds.length) await query('DELETE FROM plot_versions WHERE id <> ALL($1::text[])', [plotIds]);
+    else await query('DELETE FROM plot_versions');
+    const worldIds = [];
+    for (const novel of novels) {
+      for (const world of novel.worlds3d || []) {
+        worldIds.push(world.id);
+        await query(
+          `INSERT INTO world_scenes (novel_id, id, name, data, updated_at)
+           VALUES ($1, $2, $3, $4::jsonb, COALESCE($5::timestamptz, now()))
+           ON CONFLICT (novel_id, id) DO UPDATE SET name = EXCLUDED.name, data = EXCLUDED.data, updated_at = EXCLUDED.updated_at`,
+          [novel.id, world.id, world.name || '', JSON.stringify(world), world.updatedAt || null],
+        );
+      }
+    }
+    if (worldIds.length) await query('DELETE FROM world_scenes WHERE id <> ALL($1::text[])', [worldIds]);
+    else await query('DELETE FROM world_scenes');
+    const designKeys = [];
+    for (const novel of novels) {
+      for (const design of novel.characterDesigns || []) {
+        designKeys.push(`${novel.id}:${design.entityId}`);
+        await query(
+          `INSERT INTO character_designs (novel_id, entity_id, data, updated_at)
+           VALUES ($1, $2, $3::jsonb, COALESCE($4::timestamptz, now()))
+           ON CONFLICT (novel_id, entity_id) DO UPDATE SET data = EXCLUDED.data, updated_at = EXCLUDED.updated_at`,
+          [novel.id, design.entityId, JSON.stringify(design), design.updatedAt || null],
+        );
+      }
+    }
+    if (designKeys.length) await query('DELETE FROM character_designs WHERE (novel_id || chr(58) || entity_id) <> ALL($1::text[])', [designKeys]);
+    else await query('DELETE FROM character_designs');
+    const sceneIds = [];
+    for (const novel of novels) {
+      for (const scene of novel.scenes3d || []) {
+        sceneIds.push(scene.id);
+        await query(
+          `INSERT INTO scenes3d (novel_id, id, name, chapter_id, data, updated_at)
+           VALUES ($1, $2, $3, $4, $5::jsonb, COALESCE($6::timestamptz, now()))
+           ON CONFLICT (novel_id, id) DO UPDATE SET name = EXCLUDED.name, chapter_id = EXCLUDED.chapter_id, data = EXCLUDED.data, updated_at = EXCLUDED.updated_at`,
+          [novel.id, scene.id, scene.name || '', scene.chapterId || null, JSON.stringify(scene), scene.updatedAt || null],
+        );
+      }
+    }
+    if (sceneIds.length) await query('DELETE FROM scenes3d WHERE id <> ALL($1::text[])', [sceneIds]);
+    else await query('DELETE FROM scenes3d');
     return { novels: novels.length };
   });
 }

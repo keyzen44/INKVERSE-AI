@@ -403,7 +403,7 @@ function mirrorFixture() {
 
 test('migration 003 normalizes branches/chapters/characters/comments/notifications/files with FKs', () => {
   const migrations = listMigrations();
-  assert.deepEqual(migrations.map(m => m.version), ['001_core', '002_indexes', '003_normalize']);
+  assert.deepEqual(migrations.map(m => m.version), ['001_core', '002_indexes', '003_normalize', '004_intelligence', '005_phase2']);
   const sql = migrations[2].sql;
   for (const table of ['branches', 'chapters', 'characters', 'comments', 'notifications', 'files']) assert.match(sql, new RegExp(`CREATE TABLE IF NOT EXISTS ${table}`));
   assert.match(sql, /REFERENCES novels\(id\) ON DELETE CASCADE/);

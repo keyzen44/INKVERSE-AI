@@ -1,0 +1,284 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Camera, Check, History, Plus, RotateCcw, Save, Shirt, Trash2 } from 'lucide-react';
+import { api } from './api';
+import { useApp } from './context';
+import { Badge, Button, Field, PageHeading } from './ui';
+import { FALLBACK_DESIGN, buildFigure, type DesignParams } from './figure3d';
+
+interface Version extends DesignParams { label?: string; at?: string; }
+interface Outfit { id: string; name: string; params: Partial<DesignParams>; createdAt?: string; }
+interface DesignEntry { entityId: string; current: DesignParams; versions: Version[]; outfits: Outfit[]; updatedAt?: string; }
+
+const HAIR_STYLES = ['bald', 'buzz', 'short', 'long', 'ponytail', 'bun', 'mohawk'];
+const POSES = ['stand', 'heroic', 'relaxed', 'action', 'seated'];
+const EXPRESSIONS = ['neutral', 'smile', 'serious', 'fierce', 'sad', 'surprised'];
+const LIGHTINGS = ['studio', 'warm', 'noir', 'daylight', 'moonlit'];
+const ACCESSORIES = ['glasses', 'hat', 'earring', 'necklace', 'cloak', 'sword'];
+const TOPS = ['tunic', 'shirt', 'jacket', 'dress', 'armor', 'robe', 'hoodie'];
+const BOTTOMS = ['trousers', 'skirt', 'shorts', 'leggings', 'jeans'];
+const SKIN_TONES = ['#f3d5b8', '#ecc39f', '#ddab7e', '#c98d64', '#a9713f', '#7d4f2a', '#53331b'];
+const EYE_COLORS = ['#4a3521', '#2e4a3a', '#33506b', '#6b4a2f', '#555b66', '#7a4a8c'];
+
+const LIGHT_SETUPS: Record<string, { bg: string; key: number; fill: number; rim: number }> = {
+  studio: { bg: '#232733', key: 1.7, fill: 0.7, rim: 0.9 },
+  warm: { bg: '#33241d', key: 1.5, fill: 0.55, rim: 0.7 },
+  noir: { bg: '#0c0e14', key: 2.1, fill: 0.12, rim: 1.1 },
+  daylight: { bg: '#7fa8c9', key: 1.9, fill: 1.0, rim: 0.5 },
+  moonlit: { bg: '#101a33', key: 1.1, fill: 0.3, rim: 1.2 },
+};
+
+export default function CharacterStudioPage() {
+  const { story, toast } = useApp();
+  const characters = story.data.entities.filter(e => e.type === 'Character');
+  const [characterId, setCharacterId] = useState(characters[0]?.id || '');
+  const [design, setDesign] = useState<DesignEntry | null>(null);
+  const [params, setParams] = useState<DesignParams>({ ...FALLBACK_DESIGN });
+  const [label, setLabel] = useState('');
+  const [busy, setBusy] = useState('');
+  const [outfitName, setOutfitName] = useState('');
+  const [turntable, setTurntable] = useState(true);
+
+  const mountRef = useRef<HTMLDivElement>(null);
+  const figureRef = useRef<any>(null);
+  const sceneRef = useRef<any>(null);
+  const paramsRef = useRef<DesignParams>(params);
+  paramsRef.current = params;
+  const turntableRef = useRef(true);
+  turntableRef.current = turntable;
+
+  const character = characters.find(c => c.id === characterId) || characters[0];
+
+  const rebuildFigure = useCallback(() => {
+    const refs = sceneRef.current;
+    if (!refs) return;
+    refs.figureGroup.clear();
+    const figure = buildFigure(refs.THREE, paramsRef.current);
+    refs.figureGroup.add(figure);
+    figureRef.current = figure;
+    const setup = LIGHT_SETUPS[paramsRef.current.lighting] || LIGHT_SETUPS.studio;
+    refs.scene.background = new refs.THREE.Color(setup.bg);
+    refs.key.intensity = setup.key;
+    refs.fill.intensity = setup.fill;
+    refs.rim.intensity = setup.rim;
+  }, []);
+
+  useEffect(() => { rebuildFigure(); }, [params, rebuildFigure]);
+
+  useEffect(() => {
+    let disposed = false;
+    let cleanup: (() => void) | undefined;
+    (async () => {
+      const THREE = await import('three');
+      const { OrbitControls } = await import('three/addons/controls/OrbitControls.js');
+      if (disposed || !mountRef.current) return;
+      const mount = mountRef.current;
+      const renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(mount.clientWidth, mount.clientHeight);
+      mount.appendChild(renderer.domElement);
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color('#232733');
+      const camera = new THREE.PerspectiveCamera(42, mount.clientWidth / mount.clientHeight, 0.1, 100);
+      camera.position.set(2.4, 1.5, 3.4);
+      const controls = new OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.target.set(0, 0.95, 0);
+      controls.minDistance = 1.2; controls.maxDistance = 9;
+      const key = new THREE.DirectionalLight(0xffffff, 1.7);
+      key.position.set(3, 5, 4);
+      const fill = new THREE.DirectionalLight(0xcfe0ff, 0.7);
+      fill.position.set(-4, 2, 3);
+      const rim = new THREE.DirectionalLight(0xffe2b8, 0.9);
+      rim.position.set(-2, 3, -4);
+      scene.add(key, fill, rim, new THREE.HemisphereLight(0xdfe8ff, 0x2c2620, 0.55));
+      const ground = new THREE.Mesh(new THREE.CircleGeometry(2.4, 40), new THREE.MeshStandardMaterial({ color: '#2e3442', roughness: 1 }));
+      ground.rotation.x = -Math.PI / 2;
+      ground.position.y = -0.01;
+      scene.add(ground);
+      const figureGroup = new THREE.Group();
+      scene.add(figureGroup);
+      sceneRef.current = { THREE, scene, camera, renderer, controls, key, fill, rim, figureGroup };
+      rebuildFigure();
+      let raf = 0;
+      const loop = () => {
+        raf = requestAnimationFrame(loop);
+        if (turntableRef.current && figureRef.current) figureRef.current.rotation.y += 0.008;
+        controls.update();
+        renderer.render(scene, camera);
+      };
+      loop();
+      const resize = () => {
+        renderer.setSize(mount.clientWidth, mount.clientHeight);
+        camera.aspect = mount.clientWidth / mount.clientHeight;
+        camera.updateProjectionMatrix();
+      };
+      const observer = new ResizeObserver(resize);
+      observer.observe(mount);
+      cleanup = () => {
+        cancelAnimationFrame(raf);
+        observer.disconnect();
+        controls.dispose();
+        renderer.dispose();
+        mount.removeChild(renderer.domElement);
+        sceneRef.current = null;
+      };
+    })();
+    return () => { disposed = true; cleanup?.(); };
+  }, [rebuildFigure]);
+
+  const resetCamera = () => {
+    const refs = sceneRef.current;
+    if (!refs) return;
+    refs.camera.position.set(2.4, 1.5, 3.4);
+    refs.controls.target.set(0, 0.95, 0);
+    refs.controls.update();
+  };
+
+  const loadDesign = useCallback(async (id: string) => {
+    if (!id) return;
+    try {
+      const result: any = await api(`/novels/${story.id}/characters/${id}/design?branchId=${story.branchId}`);
+      setDesign(result.design || null);
+      setParams({ ...FALLBACK_DESIGN, ...(result.design?.current || result.defaults || {}) });
+    } catch { setDesign(null); }
+  }, [story.id, story.branchId]);
+
+  useEffect(() => { void loadDesign(character?.id || ''); }, [character?.id, loadDesign]);
+
+  const act = async (fn: () => Promise<void>) => {
+    setBusy('…');
+    try { await fn(); } catch (error: any) { toast(error?.message || 'Something went wrong.', 'error'); }
+    setBusy('');
+  };
+
+  const set = (patch: Partial<DesignParams>) => setParams(current => ({ ...current, ...patch }));
+
+  const saveDesign = (extra?: Partial<DesignParams>, saveLabel?: string) => act(async () => {
+    if (!character) return;
+    const payload = { ...paramsRef.current, ...(extra || {}), accessories: paramsRef.current.accessories };
+    const result: any = await api(`/novels/${story.id}/characters/${character.id}/design`, {
+      method: 'PUT',
+      body: JSON.stringify({ branchId: story.branchId, ...payload, label: saveLabel || label || undefined }),
+    });
+    setDesign(result.design);
+    setParams(result.design.current);
+    toast('Design saved — the previous version is kept in history.');
+  });
+
+  const restoreVersion = (version: Version) => act(async () => {
+    const { label: _label, at: _at, ...fields } = version as any;
+    void _label; void _at;
+    await saveDesign(fields, `Restored version from ${version.at ? new Date(version.at).toLocaleDateString() : 'history'}`);
+  });
+
+  const createOutfit = () => act(async () => {
+    if (!character || !outfitName.trim()) return;
+    const result: any = await api(`/novels/${story.id}/characters/${character.id}/design/outfits`, {
+      method: 'POST',
+      body: JSON.stringify({ branchId: story.branchId, name: outfitName.trim(), params: { outfitTop: params.outfitTop, outfitBottom: params.outfitBottom, outfitColor: params.outfitColor, accentColor: params.accentColor, accessories: params.accessories } }),
+    });
+    setDesign(result.design);
+    setOutfitName('');
+    toast('Outfit saved.');
+  });
+
+  const applyOutfit = (outfit: Outfit) => act(async () => {
+    if (!character) return;
+    const result: any = await api(`/novels/${story.id}/characters/${character.id}/design/outfits/${outfit.id}/apply`, { method: 'POST', body: JSON.stringify({ branchId: story.branchId }) });
+    setDesign(result.design);
+    setParams(result.design.current);
+    toast(`“${outfit.name}” applied.`);
+  });
+
+  const deleteOutfit = (outfit: Outfit) => act(async () => {
+    if (!character) return;
+    if (!confirm(`Delete outfit “${outfit.name}”?`)) return;
+    const result: any = await api(`/novels/${story.id}/characters/${character.id}/design/outfits/${outfit.id}`, { method: 'DELETE', body: JSON.stringify({ branchId: story.branchId }) });
+    setDesign(result.design);
+    toast('Outfit deleted.');
+  });
+
+  if (!character) {
+    return <><PageHeading eyebrow="PHASE 2 · 3D CHARACTER CREATOR" title="3D character creator" description="Design each character's appearance once, then reuse it across scenes." /><p className="muted">Add a character to your story first — designs attach to characters.</p></>;
+  }
+
+  return (
+    <>
+      <PageHeading eyebrow="PHASE 2 · 3D CHARACTER CREATOR" title="3D character creator" description="A persistent visual identity for every character: height, build, hair, outfit, pose and accessories — versioned, with reusable outfits. The preview is a stylised mannequin built from your parameters, not a final render." />
+      <div className="studio3d-layout">
+        <section className="card studio3d-main">
+          <div className="studio3d-toolbar">
+            <Field label="Character"><select value={character.id} onChange={e => setCharacterId(e.target.value)}>{characters.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
+            <label className="check-row"><input type="checkbox" checked={turntable} onChange={e => setTurntable(e.target.checked)} /> Turntable</label>
+            <Button icon={Camera} onClick={resetCamera}>Reset camera</Button>
+          </div>
+          <div ref={mountRef} className="scene-viewport" role="img" aria-label={`3D preview of ${character.name}. Drag to orbit around the figure.`} />
+          <p className="muted small">Design defaults are seeded from {character.name}'s profile (for example a stated height like “182 cm” or 5'9”). {design ? 'A saved design exists — edits are versioned on save.' : 'No saved design yet — saving creates the first version.'}</p>
+
+          <h3 className="studio3d-subtitle"><History size={16} /> Version history</h3>
+          <div className="stack-list">
+            {(design?.versions || []).slice().reverse().map((version, index) => (
+              <div key={index} className="list-row">
+                <span><strong>{version.label || 'Earlier design'}</strong><span className="muted small"> · {version.at ? new Date(version.at).toLocaleString() : ''} · {Number(version.height).toFixed(2)} m, {version.hairStyle}</span></span>
+                <Button icon={RotateCcw} onClick={() => void restoreVersion(version)}>Restore</Button>
+              </div>
+            ))}
+            {(design?.versions || []).length === 0 && <p className="muted small">No earlier versions — each save after the first keeps a snapshot here.</p>}
+          </div>
+
+          <h3 className="studio3d-subtitle"><Shirt size={16} /> Outfits</h3>
+          <div className="inline-form">
+            <Field label="Outfit name"><input value={outfitName} onChange={e => setOutfitName(e.target.value)} placeholder="Storm gear" /></Field>
+            <Button icon={Plus} onClick={createOutfit} disabled={!outfitName.trim() || Boolean(busy)}>Save current outfit</Button>
+          </div>
+          <div className="stack-list">
+            {(design?.outfits || []).map(outfit => (
+              <div key={outfit.id} className="list-row">
+                <span><strong>{outfit.name}</strong><span className="muted small"> · {outfit.params.outfitTop || ''} in {outfit.params.outfitColor || ''}</span></span>
+                <span className="button-row tight">
+                  <Button icon={Check} onClick={() => void applyOutfit(outfit)}>Apply</Button>
+                  <Button icon={Trash2} variant="danger" onClick={() => void deleteOutfit(outfit)}>Delete</Button>
+                </span>
+              </div>
+            ))}
+            {(design?.outfits || []).length === 0 && <p className="muted small">No saved outfits yet. Set the outfit fields, name it, and save.</p>}
+          </div>
+        </section>
+
+        <aside className="studio3d-side">
+          <section className="card">
+            <h3>Body &amp; face</h3>
+            <Field label={`Height · ${Number(params.height).toFixed(2)} m`}><input type="range" min={1.1} max={2.4} step={0.01} value={params.height} onChange={e => set({ height: Number(e.target.value) })} /></Field>
+            <Field label={`Build · ${params.build} of 5`}><input type="range" min={1} max={5} step={1} value={params.build} onChange={e => set({ build: Number(e.target.value) })} /></Field>
+            <Field label="Skin tone"><span className="swatch-row">{SKIN_TONES.map(tone => <button key={tone} type="button" className={`swatch ${params.skinTone === tone ? 'swatch-active' : ''}`} style={{ background: tone }} aria-label={`Skin tone ${tone}`} aria-pressed={params.skinTone === tone} onClick={() => set({ skinTone: tone })} />)}<input type="color" value={params.skinTone} onChange={e => set({ skinTone: e.target.value })} aria-label="Custom skin tone" /></span></Field>
+            <Field label="Eye colour"><span className="swatch-row">{EYE_COLORS.map(c => <button key={c} type="button" className={`swatch ${params.eyeColor === c ? 'swatch-active' : ''}`} style={{ background: c }} aria-label={`Eye colour ${c}`} aria-pressed={params.eyeColor === c} onClick={() => set({ eyeColor: c })} />)}<input type="color" value={params.eyeColor} onChange={e => set({ eyeColor: e.target.value })} aria-label="Custom eye colour" /></span></Field>
+            <Field label="Hair style"><select value={params.hairStyle} onChange={e => set({ hairStyle: e.target.value })}>{HAIR_STYLES.map(s => <option key={s} value={s}>{s}</option>)}</select></Field>
+            <Field label="Hair colour"><input type="color" value={params.hairColor} onChange={e => set({ hairColor: e.target.value })} /></Field>
+            <Field label="Expression"><select value={params.expression} onChange={e => set({ expression: e.target.value })}>{EXPRESSIONS.map(s => <option key={s} value={s}>{s}</option>)}</select></Field>
+          </section>
+
+          <section className="card">
+            <h3>Outfit &amp; pose</h3>
+            <Field label="Top"><select value={params.outfitTop} onChange={e => set({ outfitTop: e.target.value })}>{TOPS.map(s => <option key={s} value={s}>{s}</option>)}</select></Field>
+            <Field label="Bottom"><select value={params.outfitBottom} onChange={e => set({ outfitBottom: e.target.value })}>{BOTTOMS.map(s => <option key={s} value={s}>{s}</option>)}</select></Field>
+            <div className="field-grid-2">
+              <Field label="Outfit colour"><input type="color" value={params.outfitColor} onChange={e => set({ outfitColor: e.target.value })} /></Field>
+              <Field label="Accent colour"><input type="color" value={params.accentColor} onChange={e => set({ accentColor: e.target.value })} /></Field>
+            </div>
+            <Field label="Pose"><select value={params.pose} onChange={e => set({ pose: e.target.value })}>{POSES.map(s => <option key={s} value={s}>{s}</option>)}</select></Field>
+            <Field label="Accessories">
+              <span className="check-grid">{ACCESSORIES.map(a => (
+                <label key={a} className="check-row"><input type="checkbox" checked={params.accessories.includes(a)} onChange={e => set({ accessories: e.target.checked ? [...params.accessories, a] : params.accessories.filter(x => x !== a) })} />{a}</label>
+              ))}</span>
+            </Field>
+            <Field label="Preview lighting"><select value={params.lighting} onChange={e => set({ lighting: e.target.value })}>{LIGHTINGS.map(s => <option key={s} value={s}>{s}</option>)}</select></Field>
+            <Field label="Version label (optional)"><input value={label} onChange={e => setLabel(e.target.value)} placeholder="e.g. Winter arc" /></Field>
+            <Button icon={Save} variant="primary" onClick={() => void saveDesign()} disabled={Boolean(busy)}>Save design</Button>
+            <p className="muted small">Saving snapshots the previous design into version history (last 20 kept).</p>
+            <Badge tone="neutral">Designs feed the Cinematic Scene Composer automatically.</Badge>
+          </section>
+        </aside>
+      </div>
+    </>
+  );
+}
