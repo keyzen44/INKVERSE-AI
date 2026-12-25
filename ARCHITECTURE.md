@@ -111,11 +111,36 @@ composer, relationship network, 3D timeline) share `src/perf3d.ts`:
   `webglcontextlost` (allowing browser restore), shows a `.webgl-lost-overlay`
   explaining the pause, and Three re-initialises on restore. Graph3D keeps
   its own handler that falls back to the 2D graph.
-- **Asset pipeline** — GLTF/GLB loading (Character Studio "Import GLB model")
-  uses Three's bundled `GLTFLoader` as a lazy chunk with the Meshopt decoder;
-  uncompressed models work, Draco is not yet supported. Imported models
-  preview in-session only (25 MB cap); persisting model files to the
-  character library is Phase B.
+- **Asset pipeline** — GLTF/GLB loading (Character Studio) uses Three's
+  bundled `GLTFLoader` as a lazy chunk with Meshopt and Draco decoders.
+  Phase B persists models to the character library (see below).
 - **Idle cost** — scenes render on demand or via requestAnimationFrame
   (browsers pause RAF in hidden tabs); Graph3D/HeroScene also pause via
   IntersectionObserver. Writing and the 2D graph never depend on WebGL.
+
+## 3D experience Phase B: persistent models and studio upgrades
+
+- **Character model library** (`server/studio3d.js`): `POST/GET/DELETE
+  /api/novels/:id/characters/:characterId/design/model`. Uploads are raw
+  bytes (the one route exempt from the JSON-only guard and the 3 MB JSON
+  limit; `express.raw` capped at 26 MB), validated by magic bytes and glTF
+  2.0 header integrity, capped at 25 MB, and rejected if a `.gltf`
+  references external (non-`data:`) resources. Bytes go to the existing
+  object-storage abstraction (`server/storage.js`, local dir or S3) under a
+  novel-scoped key; the design record keeps only public metadata
+  (name/format/size/uploadedAt) — storage keys never leave the server.
+  Downloads stream back through the same authenticated, novel-scoped route
+  with `private` caching and a sandbox CSP. Design PUTs preserve the saved
+  model; replacement deletes the old object. Character Studio auto-loads
+  the saved model, offers camera view presets (front/profile/¾/top) and an
+  animation-clip picker; Draco decoder files are served from `/draco/`.
+- **World Builder:** object duplication (inspector), 0.5 m snap toggle for
+  3D dragging, layout export/import as JSON through the existing validated
+  `PUT .../layout` (settings included). Fixed a latent bug where saving an
+  object with no colour sent `color: null` to a non-nullable validator.
+- **Relationship Network:** name search (dims non-matches in 3D, filters
+  chips), relationship-status filter chips (also filters the bond editor),
+  and a name-label toggle. Chapter scrubber (history) already existed.
+- **Scene Composer:** per-element visibility (cast + props, persisted via
+  the scene cleaners as `hidden`), prop rotation control, and scene
+  duplication (POST copy keeping chapter/manga-project links).

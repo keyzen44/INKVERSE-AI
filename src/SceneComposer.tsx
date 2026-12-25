@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, Clapperboard, MessageSquarePlus, Plus, Save, Trash2 } from 'lucide-react';
+import { Camera, Clapperboard, MessageSquarePlus, Plus, Save, Trash2 , Copy } from 'lucide-react';
 import { api } from './api';
 import { useApp } from './context';
 import { Badge, Button, Field, PageHeading } from './ui';
 import { FALLBACK_DESIGN, buildFigure, buildKindMesh, makeLabel, type DesignParams } from './figure3d';
 import { profileBudget, watchContextLoss } from './perf3d';
 
-interface SceneCharacter { entityId: string; x: number; z: number; rotY: number; pose: string; expression: string; }
-interface SceneObject { kind: string; label: string; x: number; z: number; rotY: number; scale: number; }
+interface SceneCharacter { entityId: string; x: number; z: number; rotY: number; pose: string; expression: string;  hidden?: boolean;}
+interface SceneObject { kind: string; label: string; x: number; z: number; rotY: number; scale: number;  hidden?: boolean;}
 interface DialogueLine { characterId: string | null; text: string; seconds: number; }
 interface SceneCamera { preset: string; azimuth: number; elevation: number; distance: number; focusIndex: number; }
 interface Scene {
@@ -133,6 +133,7 @@ export default function SceneComposerPage() {
       }
       holder.position.set(entry.x, 0, entry.z);
       holder.rotation.y = ((entry.rotY || 0) * Math.PI) / 180;
+      holder.visible = !entry.hidden;
     }
     for (const [entityId, holder] of refs.figures) {
       if (!seen.has(entityId)) { group.remove(holder); refs.figures.delete(entityId); figureSigs.current.delete(entityId); }
@@ -144,6 +145,7 @@ export default function SceneComposerPage() {
       refs.objSig = objSig;
       refs.propGroup.clear();
       (current.objects || []).forEach((obj, index) => {
+        if (obj.hidden) return;
         const mesh = buildKindMesh(THREE, obj.kind, null, obj.scale || 1);
         mesh.position.set(obj.x, 0, obj.z);
         mesh.rotation.y = ((obj.rotY || 0) * Math.PI) / 180;
@@ -297,6 +299,28 @@ export default function SceneComposerPage() {
     toast('Scene saved.');
   });
 
+  const duplicateScene = () => act(async () => {
+    if (!draft) return;
+    const result: any = await api(`/novels/${story.id}/scenes3d`, {
+      method: 'POST',
+      body: JSON.stringify({
+        branchId: story.branchId,
+        name: `${draft.name} copy`,
+        chapterId: draft.chapterId || null,
+        mangaProjectId: draft.mangaProjectId || null,
+        lighting: draft.lighting,
+        transition: draft.transition || 'cut',
+        camera: draft.camera,
+        characters: draft.characters,
+        objects: draft.objects,
+        dialogue: draft.dialogue,
+      }),
+    });
+    if (result.scene) { setScene(result.scene); setDraft(structuredClone(result.scene)); }
+    else { const list = await loadScenes(); if (list[0]) { setScene(list[0]); setDraft(structuredClone(list[0])); } }
+    toast('Scene duplicated.');
+  });
+
   const deleteScene = () => act(async () => {
     if (!draft) return;
     if (!confirm(`Delete scene “${draft.name}”?`)) return;
@@ -387,6 +411,7 @@ export default function SceneComposerPage() {
                 </div>
                 <div className="button-row">
                   <Button icon={Save} variant="primary" onClick={saveScene} disabled={Boolean(busy)}>Save scene</Button>
+                  <Button icon={Copy} onClick={duplicateScene} disabled={Boolean(busy)}>Duplicate</Button>
                   <Button icon={Trash2} variant="danger" onClick={deleteScene}>Delete</Button>
                 </div>
                 {draft.mangaProjectId && <p className="muted small">Linked to a manga project — saving keeps that link; panel links are managed in Visual Studio.</p>}
@@ -397,6 +422,7 @@ export default function SceneComposerPage() {
                 {draft.characters.map((entry, i) => (
                   <div key={entry.entityId} className="scene-cast-row">
                     <strong>{nameOf(entry.entityId)}</strong>
+                    <label className="check-row"><input type="checkbox" checked={Boolean(entry.hidden)} onChange={e => updateCharacter(i, { hidden: e.target.checked })} aria-label={`Hide ${nameOf(entry.entityId)} in scene`} /> Hidden</label>
                     <div className="field-grid-2">
                       <Field label="X"><input type="number" step={0.5} value={entry.x} onChange={e => updateCharacter(i, { x: Number(e.target.value) })} /></Field>
                       <Field label="Z"><input type="number" step={0.5} value={entry.z} onChange={e => updateCharacter(i, { z: Number(e.target.value) })} /></Field>
@@ -410,9 +436,11 @@ export default function SceneComposerPage() {
                 {draft.objects.map((obj, i) => (
                   <div key={i} className="scene-cast-row">
                     <strong>{obj.label}</strong> <span className="muted small">({obj.kind})</span>
+                    <label className="check-row"><input type="checkbox" checked={Boolean(obj.hidden)} onChange={e => updateObject(i, { hidden: e.target.checked })} aria-label={`Hide ${obj.label} in scene`} /> Hidden</label>
                     <div className="field-grid-2">
                       <Field label="X"><input type="number" step={0.5} value={obj.x} onChange={e => updateObject(i, { x: Number(e.target.value) })} /></Field>
                       <Field label="Z"><input type="number" step={0.5} value={obj.z} onChange={e => updateObject(i, { z: Number(e.target.value) })} /></Field>
+                      <Field label={`Rotation · ${obj.rotY || 0}°`}><input type="range" min={-180} max={180} value={obj.rotY || 0} onChange={e => updateObject(i, { rotY: Number(e.target.value) })} /></Field>
                     </div>
                   </div>
                 ))}

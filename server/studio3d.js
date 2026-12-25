@@ -1,8 +1,11 @@
 import crypto from 'node:crypto';
+import path from 'node:path';
+import express from 'express';
 import { fail } from './security.js';
 import { validateRequest } from './validation.js';
 import { knownAt } from './knowledge.js';
 import { retrieveMemories } from './memory.js';
+import { createStorage } from './storage.js';
 
 const uid = prefix => `${prefix}-${crypto.randomUUID()}`;
 const nowIso = () => new Date().toISOString();
@@ -14,6 +17,28 @@ const findObject = (world, id) => { const object = world.objects.find(o => o.id 
 const findScene = (novel, id) => { ensure(novel); const scene = novel.scenes3d.find(s => s.id === id); if (!scene) throw fail(404, 'Scene not found.'); return scene; };
 const findCharacter = (data, id) => { const character = (data.entities || []).find(e => e.id === id && e.type === 'Character'); if (!character) throw fail(404, 'Character not found.'); return character; };
 const findDesign = (novel, entityId) => { ensure(novel); return novel.characterDesigns.find(d => d.entityId === entityId) || null; };
+// Saved 3D model (Phase B): bytes live in object storage; the design record
+// keeps only public metadata — the internal storage key never leaves the server.
+const publicModel = model => model ? { name: model.name, format: model.format, size: model.size, uploadedAt: model.uploadedAt } : null;
+const publicEntry = entry => ({ ...entry, model: publicModel(entry.model) });
+const MODEL_MAX_BYTES = 25 * 1024 * 1024;
+function detectModelFormat(buffer) {
+  if (buffer.length >= 12 && buffer.toString('latin1', 0, 4) === 'glTF') {
+    if (buffer.readUInt32LE(4) !== 2) throw fail(400, 'Only glTF 2.0 binary (.glb) models are supported.');
+    if (buffer.readUInt32LE(8) !== buffer.length) throw fail(400, 'The .glb header length does not match the file — it may be truncated or corrupt.');
+    return 'glb';
+  }
+  if (buffer.subarray(0, 512).toString('utf8').trimStart().startsWith('{')) {
+    let json;
+    try { json = JSON.parse(buffer.toString('utf8')); } catch { throw fail(400, 'The .gltf file is not valid JSON.'); }
+    if (!json || typeof json !== 'object' || !String(json.asset?.version || '').startsWith('2')) throw fail(400, 'Only glTF 2.0 (.gltf) models are supported.');
+    for (const ref of [...(json.images || []), ...(json.buffers || [])]) {
+      if (typeof ref?.uri === 'string' && !ref.uri.startsWith('data:')) throw fail(400, 'External asset references are not allowed — export a self-contained .glb, or embed resources as data URIs.');
+    }
+    return 'gltf';
+  }
+  throw fail(400, 'That file is not a .glb or .gltf model.');
+}
 
 export const WORLD_KINDS = ['location', 'building', 'mountain', 'forest', 'river', 'ocean', 'landmark', 'custom'];
 export const CAMERA_PRESETS = ['wide', 'medium', 'close-up', 'extreme-close-up', 'over-the-shoulder', 'high-angle', 'low-angle', 'custom'];
@@ -92,6 +117,7 @@ function cleanSceneCharacters(list, data) {
       entityId: entry.entityId, x: num(entry.x, 0), z: num(entry.z, 0), rotY: num(entry.rotY, 0),
       pose: POSES.includes(entry.pose) ? entry.pose : 'stand',
       expression: EXPRESSIONS.includes(entry.expression) ? entry.expression : 'neutral',
+      hidden: entry.hidden === true,
     };
   });
 }
@@ -100,7 +126,7 @@ function cleanSceneObjects(list) {
   if (!Array.isArray(list) || list.length > 30) throw fail(400, 'A scene can hold at most 30 background objects.');
   return list.map((entry, i) => {
     if (!entry || typeof entry !== 'object' || typeof entry.label !== 'string' || !entry.label.trim()) throw fail(400, `Scene object ${i + 1} needs a label.`);
-    return { kind: String(entry.kind || 'custom').slice(0, 30), label: entry.label.trim().slice(0, 80), x: num(entry.x, 0), z: num(entry.z, 0), rotY: num(entry.rotY, 0), scale: num(entry.scale, 1) };
+    return { kind: String(entry.kind || 'custom').slice(0, 30), label: entry.label.trim().slice(0, 80), x: num(entry.x, 0), z: num(entry.z, 0), rotY: num(entry.rotY, 0), scale: num(entry.scale, 1), hidden: entry.hidden === true };
   });
 }
 function cleanSceneDialogue(list, data) {
@@ -122,7 +148,7 @@ function cleanCamera(input) {
   };
 }
 
-export function attachStudio3d(app, store) {
+export function attachStudio3d(app, store, storage = createStorage()) {
   const route = fn => (req, res, next) => Promise.resolve().then(() => { validateRequest(req, store); return fn(req, res); }).catch(next);
 
   // ------------------------------------------------------------ worlds
@@ -297,7 +323,7 @@ export function attachStudio3d(app, store) {
     res.json({
       character: { id: character.id, name: character.name, role: character.role || '', avatar: character.avatar || null },
       defaults: defaultDesignFor(character),
-      design: design ? { current: design.current, versions: design.versions || [], outfits: design.outfits || [] } : null,
+      design: design ? { current: design.current, versions: design.versions || [], outfits: design.outfits || [], model: publicModel(design.model) } : null,
     });
   }));
 
@@ -317,7 +343,7 @@ export function attachStudio3d(app, store) {
     for (const key of DESIGN_KEYS) if (req.body[key] !== undefined) entry.current[key] = req.body[key];
     entry.updatedAt = nowIso();
     touch(store, novel);
-    res.json({ design: entry });
+    res.json({ design: publicEntry(entry) });
   }));
 
   const OUTFIT_KEYS = ['outfitTop', 'outfitBottom', 'outfitColor', 'accentColor', 'accessories'];
@@ -333,7 +359,7 @@ export function attachStudio3d(app, store) {
     const outfit = { id: uid('outfit'), name: req.body.name, params, createdAt: nowIso() };
     entry.outfits.push(outfit);
     touch(store, novel);
-    res.status(201).json({ design: entry, outfit });
+    res.status(201).json({ design: publicEntry(entry), outfit });
   }));
 
   app.post('/api/novels/:id/characters/:characterId/design/outfits/:outfitId/apply', route((req, res) => {
@@ -349,7 +375,7 @@ export function attachStudio3d(app, store) {
     Object.assign(entry.current, outfit.params);
     entry.updatedAt = nowIso();
     touch(store, novel);
-    res.json({ design: entry, outfit });
+    res.json({ design: publicEntry(entry), outfit });
   }));
 
   app.delete('/api/novels/:id/characters/:characterId/design/outfits/:outfitId', route((req, res) => {
@@ -362,7 +388,64 @@ export function attachStudio3d(app, store) {
     if (entry.outfits.length === before) throw fail(404, 'Outfit not found.');
     entry.updatedAt = nowIso();
     touch(store, novel);
-    res.json({ design: entry });
+    res.json({ design: publicEntry(entry) });
+  }));
+
+  // ------------------------------------------------------------ saved 3D models (Phase B)
+  // Raw-byte upload (the global JSON parser/guard exempt this one route);
+  // validated by magic bytes + header integrity, capped at 25 MB, stored in
+  // object storage under a project-scoped key, and served back only through
+  // this authenticated, novel-scoped route. No external reference URLs.
+  app.post('/api/novels/:id/characters/:characterId/design/model', express.raw({ type: () => true, limit: '26mb' }), route(async (req, res) => {
+    const { novel, branch } = branchOf(store, req);
+    const character = findCharacter(branch.data, req.params.characterId);
+    const buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    if (!buffer.length) throw fail(400, 'Send the model file as the request body.');
+    if (buffer.length > MODEL_MAX_BYTES) throw fail(413, 'Models are limited to 25 MB — export a lighter GLB (Meshopt compression reduces size dramatically).');
+    const format = detectModelFormat(buffer);
+    ensure(novel);
+    let entry = findDesign(novel, character.id);
+    if (!entry) { entry = { entityId: character.id, current: defaultDesignFor(character), versions: [], outfits: [] }; novel.characterDesigns.push(entry); }
+    let name = '';
+    try { name = path.basename(decodeURIComponent(String(req.headers['x-model-name'] || ''))).replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 160); } catch { name = ''; }
+    if (!name) name = `model.${format}`;
+    const key = `novels/${novel.id}/characters/${character.id}/model-${uid('m')}.${format}`;
+    await storage.put(key, buffer);
+    const previous = entry.model;
+    entry.model = { key, name, format, size: buffer.length, uploadedAt: nowIso() };
+    entry.updatedAt = nowIso();
+    touch(store, novel);
+    if (previous?.key && previous.key !== key) { try { await storage.delete(previous.key); } catch { /* orphaned object: harmless, best-effort cleanup */ } }
+    res.status(201).json({ model: publicModel(entry.model), design: publicEntry(entry) });
+  }));
+
+  app.get('/api/novels/:id/characters/:characterId/design/model', route(async (req, res) => {
+    const { novel, branch } = branchOf(store, req);
+    const character = findCharacter(branch.data, req.params.characterId);
+    const entry = findDesign(novel, character.id);
+    if (!entry?.model) throw fail(404, 'This character has no saved 3D model.');
+    let buffer;
+    try { buffer = await storage.get(entry.model.key); }
+    catch (error) { if (error.status === 404 || error.code === 'ENOENT') throw fail(404, 'The saved model file is missing from storage.'); throw error; }
+    res.setHeader('Content-Type', entry.model.format === 'glb' ? 'model/gltf-binary' : 'model/gltf+json');
+    res.setHeader('Content-Length', buffer.length);
+    res.setHeader('Content-Disposition', `inline; filename="${entry.model.name.replace(/["\r\n]/g, '')}"`);
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    res.send(buffer);
+  }));
+
+  app.delete('/api/novels/:id/characters/:characterId/design/model', route(async (req, res) => {
+    const { novel, branch } = branchOf(store, req);
+    const character = findCharacter(branch.data, req.params.characterId);
+    const entry = findDesign(novel, character.id);
+    if (!entry?.model) throw fail(404, 'This character has no saved 3D model.');
+    const key = entry.model.key;
+    entry.model = null;
+    entry.updatedAt = nowIso();
+    touch(store, novel);
+    try { await storage.delete(key); } catch { /* best-effort: record is already cleared */ }
+    res.json({ design: publicEntry(entry) });
   }));
 
   // ------------------------------------------------------------ relationship network

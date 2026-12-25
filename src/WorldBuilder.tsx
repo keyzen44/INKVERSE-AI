@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Box, Camera, Lock, Map as MapIcon, Mountain, Plus, Redo2, RotateCcw, Save, Trash2, Undo2, Unlock } from 'lucide-react';
+import { Box, Camera, Copy, Download, Lock, Magnet, Map as MapIcon, Mountain, Plus, Redo2, RotateCcw, Save, Trash2, Undo2, Unlock, Upload } from 'lucide-react';
 import { api } from './api';
 import { useApp } from './context';
 import { Badge, Button, Field, PageHeading } from './ui';
@@ -62,6 +62,10 @@ export default function WorldBuilderPage() {
   const dragEnabledRef = useRef(true);
   dragEnabledRef.current = dragEnabled;
   const draggingRef = useRef<{ id: string; moved: boolean; snapshot?: any } | null>(null);
+  const [snapEnabled, setSnapEnabled] = useState(false);
+  const snapRef = useRef(false);
+  snapRef.current = snapEnabled;
+  const worldImportRef = useRef<HTMLInputElement | null>(null);
   const cameraTweenRef = useRef(0);
   const pushHistoryRef = useRef<(snap?: any) => void>(() => undefined);
   const loadedWorldIdRef = useRef<string | null>(null);
@@ -240,7 +244,8 @@ export default function WorldBuilderPage() {
           const clamp = (v: number) => Math.max(-40, Math.min(40, v));
           const mesh = objectGroup.children.find((c: any) => c.userData.objectId === drag.id || c.children?.[0]?.userData.objectId === drag.id);
           const targetMesh = objectGroup.children.find((c: any) => { let found = false; c.traverse((n: any) => { if (n.userData.objectId === drag.id) found = true; }); return found; }) || mesh;
-          if (targetMesh) targetMesh.position.set(clamp(hitPoint.x), 0, clamp(hitPoint.z));
+          const snapped = (v: number) => snapRef.current ? Math.round(v / 0.5) * 0.5 : v;
+          if (targetMesh) targetMesh.position.set(clamp(snapped(hitPoint.x)), 0, clamp(snapped(hitPoint.z)));
           drag.moved = true;
         }
       };
@@ -480,10 +485,61 @@ export default function WorldBuilderPage() {
     pushHistory();
     const { id, connections, ...fields } = objectDraft;
     void id; void connections;
-    const payload: any = { ...branchBody, ...fields, entityId: fields.entityId || null, chapterId: fields.chapterId || null, color: fields.color || null };
+    const payload: any = { ...branchBody, ...fields, entityId: fields.entityId || null, chapterId: fields.chapterId || null };
+    if (fields.color) payload.color = fields.color; else delete payload.color;
+    if (typeof payload.description !== 'string') delete payload.description;
     const result: any = await api(`/novels/${story.id}/worlds3d/${world.id}/objects/${objectDraft.id}`, { method: 'PATCH', body: JSON.stringify(payload) });
     if (result.world) setWorld(result.world);
     toast('Object saved.');
+  });
+
+  const duplicateObject = () => act(async () => {
+    if (!world || !objectDraft) return;
+    pushHistory();
+    const { id, connections, ...fields } = objectDraft;
+    void id; void connections;
+    const payload: any = {
+      ...branchBody, kind: fields.kind, name: `${objectDraft.name} copy`, rotY: fields.rotY, scale: fields.scale,
+      entityId: fields.entityId || null, chapterId: fields.chapterId || null,
+      x: Math.max(-39, Math.min(39, (objectDraft.x || 0) + 1.5)),
+      z: Math.max(-39, Math.min(39, (objectDraft.z || 0) + 1.5)),
+    };
+    if (fields.description) payload.description = fields.description;
+    if (fields.color) payload.color = fields.color;
+    const result: any = await api(`/novels/${story.id}/worlds3d/${world.id}/objects`, { method: 'POST', body: JSON.stringify(payload) });
+    if (result.world) setWorld(result.world);
+    if (result.object?.id) setSelectedId(result.object.id);
+    toast(`Duplicated “${objectDraft.name}” — drag the copy into place.`);
+  });
+
+  const exportWorld = () => {
+    if (!world) return;
+    const payload = { app: 'inkverse-world-layout', version: 1, name: world.name, settings: world.settings || {}, objects: world.objects || [] };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${world.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'world'}-layout.json`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast('World layout exported as JSON.');
+  };
+
+  const importWorld = (file: File) => act(async () => {
+    if (!world) return;
+    let parsed: any;
+    try { parsed = JSON.parse(await file.text()); } catch { toast('That file is not valid JSON.', 'error'); return; }
+    const objects = Array.isArray(parsed) ? parsed : parsed?.objects;
+    if (!Array.isArray(objects) || objects.some(o => !o || typeof o !== 'object' || typeof o.kind !== 'string' || typeof o.name !== 'string')) {
+      toast('Layout JSON needs an objects array where each entry has a kind and a name.', 'error');
+      return;
+    }
+    pushHistory();
+    const settings = (parsed?.settings && typeof parsed.settings === 'object') ? parsed.settings : {};
+    const allowed: Record<string, any> = {};
+    for (const key of ['sky', 'fog', 'grid', 'mountainCount', 'forestCount', 'waterLevel']) if (settings[key] !== undefined) allowed[key] = settings[key];
+    const result: any = await api(`/novels/${story.id}/worlds3d/${world.id}/layout`, { method: 'PUT', body: JSON.stringify({ ...branchBody, objects, ...allowed }) });
+    if (result.world) setWorld(result.world);
+    toast(`Imported ${objects.length} object${objects.length === 1 ? '' : 's'} into “${world.name}”.`);
   });
 
   const deleteObject = () => act(async () => {
@@ -557,6 +613,10 @@ export default function WorldBuilderPage() {
                 onClick={() => setDragEnabled(v => !v)}
                 aria-pressed={dragEnabled}
               >{dragEnabled ? 'Movement unlocked' : 'Movement locked'}</Button>
+              <Button icon={Magnet} onClick={() => setSnapEnabled(v => !v)} aria-pressed={snapEnabled}>Snap 0.5m</Button>
+              <Button icon={Download} onClick={exportWorld} disabled={!world}>Export layout</Button>
+              <input ref={worldImportRef} type="file" accept=".json,application/json" className="hidden-file-input" aria-label="Import world layout JSON" onChange={e => { const f = e.target.files?.[0]; if (f) void importWorld(f); e.target.value = ''; }} />
+              <Button icon={Upload} onClick={() => worldImportRef.current?.click()} disabled={!world}>Import layout</Button>
             </div>
           </div>
           <div ref={mountRef} className="scene-viewport" style={viewMode === 'plan' ? { display: 'none' } : undefined} role="img" aria-label="Interactive 3D world viewport. Drag to orbit, scroll to zoom, drag objects to move them." />
@@ -661,6 +721,7 @@ export default function WorldBuilderPage() {
               <Field label="Colour"><input type="color" value={objectDraft.color || '#60dfbd'} onChange={e => setObjectDraft({ ...objectDraft, color: e.target.value })} /></Field>
               <div className="button-row">
                 <Button icon={Save} variant="primary" onClick={saveObject} disabled={Boolean(busy)}>Save object</Button>
+                <Button icon={Copy} onClick={duplicateObject} disabled={Boolean(busy)}>Duplicate</Button>
                 <Button icon={Trash2} variant="danger" onClick={deleteObject}>Delete</Button>
               </div>
               <h4>Connected places</h4>
