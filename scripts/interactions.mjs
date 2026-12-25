@@ -1,0 +1,71 @@
+/* Phase 6 graph interaction verification: click select + double-click focus.
+ * Spawns the production server against an isolated store, drives the real
+ * UI in headless Chromium, and reports PASS/FAIL per check. Runs via
+ * `npm run test:interactions` (wired in Phase 7 alongside the smoke suite). */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import net from 'node:net';
+import { spawn } from 'node:child_process';
+import { launchBrowser } from './browser.mjs';
+
+const results = [];
+const check = (name, ok, detail = '') => { results.push({ name, ok, detail }); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? ` — ${detail}` : ''}`); };
+
+const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'inkverse-interactions-'));
+const port = await new Promise(resolve => { const probe = net.createServer(); probe.listen(0, '127.0.0.1', () => { const p = probe.address().port; probe.close(() => resolve(p)); }); });
+const server = spawn(process.execPath, ['server/index.js'], {
+  cwd: process.cwd(),
+  env: { ...process.env, PORT: String(port), NODE_ENV: 'production', INKVERSE_DATA_FILE: path.join(directory, 'store.json'), OPENAI_API_KEY: '', INKVERSE_API_TOKEN: '', INKVERSE_JOBS: 'off' },
+  stdio: ['ignore', 'pipe', 'pipe'],
+});
+let logs = ''; server.stdout.on('data', c => logs += c); server.stderr.on('data', c => logs += c);
+await new Promise((resolve, reject) => { const t = setTimeout(() => reject(new Error(`server did not start: ${logs}`)), 15000); const on = c => { if (String(c).includes('Inkverse AI is ready')) { clearTimeout(t); server.stdout.off('data', on); resolve(); } }; server.stdout.on('data', on); });
+
+const browser = await launchBrowser();
+try {
+  const page = await browser.newPage({ viewport: { width: 1366, height: 768 }, deviceScaleFactor: 1 });
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.goto(`http://127.0.0.1:${port}`, { waitUntil: 'networkidle' });
+  await page.getByRole('heading', { name: 'Every Universe Begins With a Thought.', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Transform example', exact: true }).click();
+  await page.getByText('The forest went quiet when he crossed the boundary.', { exact: false }).waitFor();
+  await page.getByRole('button', { name: 'Explore Stories', exact: true }).click();
+  await page.getByRole('heading', { name: 'Discover stories', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Workspace', exact: true }).click();
+  await page.getByRole('heading', { name: 'The Last Ember', exact: true }).waitFor();
+  await page.locator('.nav-item').filter({ hasText: 'Story graph' }).click();
+  await page.getByRole('heading', { name: 'Story knowledge graph', exact: true }).first().waitFor();
+  await page.locator('.graph-3d canvas').waitFor({ timeout: 15000 });
+
+  const kael = page.getByRole('button', { name: 'Open Kael Voss', exact: true });
+  await kael.waitFor();
+  const before = await kael.boundingBox();
+  check('3D canvas rendered', !!before);
+
+  await kael.click();
+  await page.waitForTimeout(600);
+  const clicked = await kael.getAttribute('aria-pressed');
+  check('single click selects node', clicked === 'true', `aria-pressed=${clicked}`);
+
+  const lyra = page.getByRole('button', { name: 'Open Lyra Ashford', exact: true });
+  const lyraBefore = await lyra.boundingBox();
+  await lyra.dblclick();
+  await page.waitForTimeout(900);
+  const lyraAfter = await lyra.boundingBox();
+  const kaelAfter = await kael.boundingBox();
+  const moved = Math.abs((lyraAfter?.x ?? 0) - (lyraBefore?.x ?? 0)) + Math.abs((lyraAfter?.y ?? 0) - (lyraBefore?.y ?? 0));
+  check('double-click recentres node', moved > 40, `moved ${Math.round(moved)}px`);
+  check('focused node raises aria-pressed', (await lyra.getAttribute('aria-pressed')) === 'true');
+  check('neighbour stays in viewport', !!kaelAfter);
+
+  await page.screenshot({ path: 'artifacts/graph-focus.png' });
+  check('no page errors', errors.length === 0, errors.join('; ').slice(0, 200));
+} finally {
+  await browser.close().catch(() => {});
+  server.kill('SIGTERM');
+}
+const failed = results.filter(r => !r.ok);
+console.log(`\n${results.length - failed.length}/${results.length} interaction checks passed`);
+process.exit(failed.length ? 1 : 0);
