@@ -240,6 +240,91 @@ test('HTTP: moderation queue, notification management, portrait errors, referenc
   assert.equal(sheet2.data.sheet.referenceImages.length, 0);
 });
 
+
+/* ---------------- Phase 5: provider retry/stream/usage/connection ---------------- */
+
+import { providerChat as chatPhase5, providerChatStream, providerConnectionTest, resetProviderStats as resetPhase5, providerUsage as usagePhase5, setUsageSink, estimateCostUsd } from '../server/providers.js';
+
+test('provider chat records token usage, cost estimates, and fires the usage sink', async () => {
+  resetPhase5();
+  const seen = [];
+  setUsageSink(entry => seen.push(entry));
+  const fetchImpl = async () => new Response(JSON.stringify({ choices: [{ message: { content: 'Prose.' } }], usage: { prompt_tokens: 1000, completion_tokens: 500 } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  const env = { OPENAI_API_KEY: 'k', OPENAI_BASE_URL: 'https://api.example.test/v1', INKVERSE_AI_INPUT_COST_PER_1K: '0.01', INKVERSE_AI_OUTPUT_COST_PER_1K: '0.03' };
+  const result = await chatPhase5([{ role: 'user', content: 'hi' }], { env, fetchImpl });
+  assert.equal(result.candidate, 'Prose.');
+  assert.deepEqual(result.usage.inputTokens, 1000);
+  assert.equal(result.usage.estimatedCostUsd, 0.025);
+  assert.equal(estimateCostUsd(1000, 500, env), 0.025);
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].provider, 'openai');
+  assert.equal(usagePhase5().openai.inputTokens, 1000);
+  setUsageSink(null);
+});
+
+test('provider chat retries transient failures once by default and honors INKVERSE_AI_RETRIES=0', async () => {
+  let calls = 0;
+  const flaky = async () => { calls += 1; if (calls === 1) return new Response('err', { status: 500 }); return new Response(JSON.stringify({ choices: [{ message: { content: 'Recovered.' } }] }), { status: 200, headers: { 'Content-Type': 'application/json' } }); };
+  const env = { OPENAI_API_KEY: 'k', OPENAI_BASE_URL: 'https://api.example.test/v1' };
+  const recovered = await chatPhase5([{ role: 'user', content: 'hi' }], { env, fetchImpl: flaky, sleepImpl: async () => {}, retryDelayMs: 1 });
+  assert.equal(recovered.candidate, 'Recovered.');
+  assert.equal(calls, 2);
+  calls = 0;
+  await assert.rejects(chatPhase5([{ role: 'user', content: 'hi' }], { env: { ...env, INKVERSE_AI_RETRIES: '0' }, fetchImpl: flaky, sleepImpl: async () => {} }), /unavailable/);
+  assert.equal(calls, 1);
+});
+
+test('streaming parses OpenAI SSE and Ollama ndjson deltas', async () => {
+  const sse = 'data: {"choices":[{"delta":{"content":"Hel"}}]}\n\ndata: {"choices":[{"delta":{"content":"lo"}}]}\n\ndata: [DONE]\n\n';
+  const openaiFetch = async () => new Response(sse, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+  const deltas = [];
+  const openaiResult = await providerChatStream([{ role: 'user', content: 'hi' }], { env: { OPENAI_API_KEY: 'k', OPENAI_BASE_URL: 'https://api.example.test/v1' }, fetchImpl: openaiFetch, onToken: d => deltas.push(d) });
+  assert.equal(openaiResult.candidate, 'Hello');
+  assert.deepEqual(deltas, ['Hel', 'lo']);
+  const ndjson = '{"message":{"content":"Lo"}}\n{"message":{"content":"cal"},"prompt_eval_count":10,"eval_count":4}\n';
+  const ollamaFetch = async () => new Response(ndjson, { status: 200, headers: { 'Content-Type': 'application/x-ndjson' } });
+  const ollamaResult = await providerChatStream([{ role: 'user', content: 'hi' }], { env: { INKVERSE_TEXT_PROVIDER: 'ollama', OLLAMA_BASE_URL: 'http://localhost:11434' }, fetchImpl: ollamaFetch, onToken: () => {} });
+  assert.equal(ollamaResult.candidate, 'Local');
+  assert.equal(ollamaResult.usage.inputTokens, 10);
+  assert.equal(ollamaResult.usage.outputTokens, 4);
+});
+
+test('provider connection test probes models and degrades gracefully offline', async () => {
+  const ollamaFetch = async () => new Response(JSON.stringify({ models: [{ name: 'llama3.1' }, { name: 'mistral' }] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  const local = await providerConnectionTest({ env: { INKVERSE_TEXT_PROVIDER: 'ollama', OLLAMA_BASE_URL: 'http://localhost:11434', OLLAMA_MODEL: 'llama3.1' }, fetchImpl: ollamaFetch });
+  assert.equal(local.text.ok, true);
+  assert.equal(local.text.modelAvailable, true);
+  assert.deepEqual(local.text.models, ['llama3.1', 'mistral']);
+  assert.equal(local.image.ok, false);
+  const none = await providerConnectionTest({ env: {}, fetchImpl: async () => { throw new Error('down'); } });
+  assert.equal(none.text.provider, 'local');
+  assert.equal(none.text.ok, true);
+  const failing = await providerConnectionTest({ env: { OPENAI_API_KEY: 'k', OPENAI_BASE_URL: 'https://api.example.test/v1' }, fetchImpl: async () => new Response('no', { status: 503 }) });
+  assert.equal(failing.text.ok, false);
+});
+
+test('HTTP: providers/test and streaming generation endpoint (local engine)', async () => {
+  const server = await start();
+  const alice = await register(server, 'Alice Stream', 'alice-stream@example.com');
+  const tested = await request(server, '/providers/test', { method: 'POST', cookie: alice.cookie, body: {} });
+  assert.equal(tested.status, 200, JSON.stringify(tested.data));
+  assert.equal(tested.data.text.provider, 'local');
+  assert.equal(tested.data.text.ok, true);
+  assert.equal(tested.data.image.ok, false);
+  const novel = await request(server, '/novels', { method: 'POST', cookie: alice.cookie, body: { title: 'Stream Story' } });
+  const id = novel.data.id;
+  const response = await fetch(`${server.base}/novels/${id}/generate/stream`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: alice.cookie }, body: JSON.stringify({ prompt: 'Kael entered the citadel at dawn.', mode: 'Scene Expansion' }) });
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-type') || '', /text\/event-stream/);
+  const body = await response.text();
+  assert.match(body, /event: done/);
+  assert.match(body, /"provider":"local"/);
+  assert.match(body, /Kael/);
+  // unauthenticated streaming is rejected by the auth middleware
+  const anon = await fetch(`${server.base}/novels/${id}/generate/stream`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: 'x' }) });
+  assert.equal(anon.status, 401);
+});
+
 test.after(async () => {
   for (const server of servers) {
     if (server.child.exitCode === null && server.child.signalCode === null) { server.child.kill(); await new Promise(resolve => server.child.once('exit', resolve)); }

@@ -36,19 +36,58 @@ export function timeoutMs(env = process.env, fallback = 25000) {
 }
 
 const usage = new Map();
+let usageSink = null;
+export function setUsageSink(fn) { usageSink = typeof fn === 'function' ? fn : null; }
+export function costRates(env = process.env) {
+  const parse = (name) => { const value = Number(env[name]); return Number.isFinite(value) && value >= 0 ? value : 0; };
+  return { inputPer1k: parse('INKVERSE_AI_INPUT_COST_PER_1K'), outputPer1k: parse('INKVERSE_AI_OUTPUT_COST_PER_1K') };
+}
+export function estimateCostUsd(inputTokens = 0, outputTokens = 0, env = process.env) {
+  const rates = costRates(env);
+  return Math.round(((inputTokens / 1000) * rates.inputPer1k + (outputTokens / 1000) * rates.outputPer1k) * 1e6) / 1e6;
+}
 export function resetProviderStats() { usage.clear(); }
 export function providerUsage() {
   const out = {};
   for (const [key, value] of usage) out[key] = { ...value };
   return out;
 }
-function record(provider, ok, startedAt, detail = '') {
-  const entry = usage.get(provider) || { requests: 0, successes: 0, failures: 0, lastLatencyMs: null, lastError: '', lastUsed: null };
+function record(provider, ok, startedAt, detail = '', tokens = null, model = '') {
+  const entry = usage.get(provider) || { requests: 0, successes: 0, failures: 0, inputTokens: 0, outputTokens: 0, estimatedCostUsd: 0, lastLatencyMs: null, lastError: '', lastUsed: null, lastModel: '' };
   entry.requests += 1;
   if (ok) entry.successes += 1; else { entry.failures += 1; entry.lastError = detail || 'provider error'; }
+  if (tokens) {
+    entry.inputTokens += tokens.inputTokens || 0;
+    entry.outputTokens += tokens.outputTokens || 0;
+    entry.estimatedCostUsd = Math.round((entry.estimatedCostUsd + (tokens.estimatedCostUsd || 0)) * 1e6) / 1e6;
+    if (model) entry.lastModel = model;
+  }
   entry.lastLatencyMs = Math.max(0, Math.round(performance.now() - startedAt));
   entry.lastUsed = new Date().toISOString();
   usage.set(provider, entry);
+  if (ok && tokens && usageSink) {
+    try { usageSink({ provider, model: model || entry.lastModel, inputTokens: tokens.inputTokens || 0, outputTokens: tokens.outputTokens || 0, estimatedCostUsd: tokens.estimatedCostUsd || 0 }); } catch { /* sink must never break generation */ }
+  }
+}
+
+function parseTokenUsage(json, providerId, env) {
+  let inputTokens = 0, outputTokens = 0;
+  if (providerId === 'ollama') { inputTokens = Number(json?.prompt_eval_count || 0); outputTokens = Number(json?.eval_count || 0); }
+  else { inputTokens = Number(json?.usage?.prompt_tokens || 0); outputTokens = Number(json?.usage?.completion_tokens || 0); }
+  return { inputTokens, outputTokens, estimatedCostUsd: estimateCostUsd(inputTokens, outputTokens, env) };
+}
+
+export async function withRetry(fn, { env = process.env, sleepImpl = ms => new Promise(r => setTimeout(r, ms)), delayMs = 300 } = {}) {
+  const configured = Number(env.INKVERSE_AI_RETRIES);
+  const retries = Number.isInteger(configured) ? Math.max(0, Math.min(3, configured)) : 1;
+  let attempt = 0;
+  while (true) {
+    try { return await fn(); } catch (error) {
+      if (attempt >= retries || /Invalid AI provider URL/i.test(error?.message || '')) throw error;
+      attempt += 1;
+      await sleepImpl(delayMs * attempt);
+    }
+  }
 }
 
 export function textProviderConfig(env = process.env) {
@@ -143,29 +182,32 @@ function containsSecret(text, secrets) {
  * Returns { candidate, provider } — candidate is '' when the provider is
  * not configured, returns nothing usable, or echoes a configured secret.
  */
-export async function providerChat(messages, { model, temperature = 0.8, secrets = [], env = process.env, fetchImpl = fetch } = {}) {
+export async function providerChat(messages, { model, temperature = 0.8, secrets = [], env = process.env, fetchImpl = fetch, sleepImpl, retryDelayMs } = {}) {
   const config = textProviderConfig(env);
   if (!config.configured) return { candidate: '', provider: 'local' };
   const started = performance.now();
   try {
-    const url = validateProviderUrl(config.baseUrl);
+    validateProviderUrl(config.baseUrl);
     let candidate = '';
-    if (config.id === 'ollama') {
-      const target = new URL(`${config.baseUrl.replace(/\/$/, '')}/api/chat`);
-      const json = await postJson(fetchImpl, target, { model: model || config.model, stream: false, messages, options: { temperature } }, config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}, timeoutMs(env));
-      candidate = json?.message?.content ?? '';
-    } else {
-      const target = new URL(`${config.baseUrl.replace(/\/$/, '')}/chat/completions`);
-      const json = await postJson(fetchImpl, target, { model: model || config.model, temperature, messages }, { Authorization: `Bearer ${config.apiKey}` }, timeoutMs(env));
-      candidate = json?.choices?.[0]?.message?.content ?? '';
-    }
-    void url;
+    let json;
+    await withRetry(async () => {
+      if (config.id === 'ollama') {
+        const target = new URL(`${config.baseUrl.replace(/\/$/, '')}/api/chat`);
+        json = await postJson(fetchImpl, target, { model: model || config.model, stream: false, messages, options: { temperature } }, config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}, timeoutMs(env));
+        candidate = json?.message?.content ?? '';
+      } else {
+        const target = new URL(`${config.baseUrl.replace(/\/$/, '')}/chat/completions`);
+        json = await postJson(fetchImpl, target, { model: model || config.model, temperature, messages }, { Authorization: `Bearer ${config.apiKey}` }, timeoutMs(env));
+        candidate = json?.choices?.[0]?.message?.content ?? '';
+      }
+    }, { env, sleepImpl, delayMs: retryDelayMs });
     if (typeof candidate !== 'string' || candidate.length > 50000 || containsSecret(candidate, secrets)) {
       record(config.id, false, started, 'unusable response');
-      return { candidate: '', provider: config.id };
+      return { candidate: '', provider: config.id, usage: null };
     }
-    record(config.id, true, started);
-    return { candidate, provider: config.id };
+    const tokens = parseTokenUsage(json, config.id, env);
+    record(config.id, true, started, '', tokens, model || config.model);
+    return { candidate, provider: config.id, usage: tokens };
   } catch (error) {
     record(config.id, false, started, error?.message || 'provider error');
     throw error;
@@ -295,4 +337,140 @@ export async function providerGenerateImage(options = {}) {
     record(`image:${config.id}`, false, started, error?.message || 'provider error');
     throw error;
   }
+}
+
+/* ---------------- Streaming ---------------- */
+
+async function readStreamLines(response, onLine, limit = 1024 * 1024) {
+  const reader = response.body?.getReader?.();
+  if (!reader) {
+    const text = await response.text();
+    if (text.length > limit) throw new Error('AI provider response is too large.');
+    for (const line of text.split(/\r?\n/)) onLine(line);
+    return;
+  }
+  const decoder = new TextDecoder();
+  let buffer = ''; let size = 0;
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) { await reader.cancel?.(); throw new Error('AI provider response is too large.'); }
+    buffer += decoder.decode(value, { stream: true });
+    let index;
+    while ((index = buffer.indexOf('\n')) >= 0) { onLine(buffer.slice(0, index).replace(/\r$/, '')); buffer = buffer.slice(index + 1); }
+  }
+  buffer += decoder.decode();
+  if (buffer) onLine(buffer.replace(/\r$/, ''));
+}
+
+/**
+ * Streaming chat completion. onToken(delta) fires per chunk; the returned
+ * candidate is the full accumulated text ('' when a configured secret is
+ * echoed — callers must not persist streamed text when candidate is '').
+ */
+export async function providerChatStream(messages, { model, temperature = 0.8, secrets = [], env = process.env, fetchImpl = fetch, onToken = () => {} } = {}) {
+  const config = textProviderConfig(env);
+  if (!config.configured) return { candidate: '', provider: 'local', usage: null };
+  const started = performance.now();
+  let accumulated = '';
+  let streamUsage = null;
+  try {
+    validateProviderUrl(config.baseUrl);
+    const isOllama = config.id === 'ollama';
+    const target = new URL(isOllama ? `${config.baseUrl.replace(/\/$/, '')}/api/chat` : `${config.baseUrl.replace(/\/$/, '')}/chat/completions`);
+    const body = isOllama
+      ? { model: model || config.model, stream: true, messages, options: { temperature } }
+      : { model: model || config.model, temperature, stream: true, messages };
+    const response = await fetchImpl(target, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}) },
+      body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(timeoutMs(env)),
+    });
+    if (!response.ok) throw new Error('AI provider unavailable.');
+    await readStreamLines(response, line => {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+      let delta = '';
+      try {
+        if (isOllama) {
+          const json = JSON.parse(trimmed);
+          delta = json?.message?.content || '';
+          if (json?.prompt_eval_count || json?.eval_count) streamUsage = parseTokenUsage(json, 'ollama', env);
+        } else if (trimmed === 'data: [DONE]') return;
+        else if (trimmed.startsWith('data:')) delta = JSON.parse(trimmed.slice(5).trim())?.choices?.[0]?.delta?.content || '';
+      } catch { return; }
+      if (delta) { accumulated += delta; onToken(delta); }
+    });
+    if (accumulated.length > 50000 || containsSecret(accumulated, secrets)) {
+      record(config.id, false, started, 'unusable response');
+      return { candidate: '', provider: config.id, usage: null };
+    }
+    record(config.id, true, started, '', streamUsage, model || config.model);
+    return { candidate: accumulated, provider: config.id, usage: streamUsage };
+  } catch (error) {
+    record(config.id, false, started, error?.message || 'provider error');
+    throw error;
+  }
+}
+
+/* ---------------- Connection testing ---------------- */
+
+async function probe(url, headers, fetchImpl, timeout = 5000) {
+  const started = performance.now();
+  const response = await fetchImpl(url, { headers, redirect: 'error', signal: AbortSignal.timeout(timeout) });
+  if (!response.ok) throw new Error(`Provider responded ${response.status}.`);
+  return { latencyMs: Math.round(performance.now() - started) };
+}
+
+/** Lightweight connectivity + model-availability checks for configured providers. */
+export async function providerConnectionTest({ env = process.env, fetchImpl = fetch } = {}) {
+  const text = textProviderConfig(env);
+  const image = imageProviderConfig(env);
+  const result = { text: { provider: text.id, ok: false, latencyMs: null, models: [], configuredModel: text.model || null }, image: { provider: image.id, ok: false, latencyMs: null, models: [], configuredModel: image.model || null } };
+  if (text.id === 'local') { result.text.ok = true; result.text.latencyMs = 0; }
+  else {
+    try {
+      validateProviderUrl(text.baseUrl);
+      const base = text.baseUrl.replace(/\/$/, '');
+      if (text.id === 'ollama') {
+        const probeResult = await probe(`${base}/api/tags`, {}, fetchImpl);
+        result.text.latencyMs = probeResult.latencyMs;
+        result.text.ok = true;
+        // models are fetched by caller-visible second probe below via fetchImpl reuse
+        try {
+          const response = await fetchImpl(`${base}/api/tags`, { redirect: 'error', signal: AbortSignal.timeout(5000) });
+          const json = await response.json().catch(() => null);
+          result.text.models = (json?.models || []).map(m => m.name).filter(Boolean).slice(0, 20);
+        } catch { /* connectivity already proven */ }
+      } else {
+        const probeResult = await probe(`${base}/models`, { Authorization: `Bearer ${text.apiKey}` }, fetchImpl);
+        result.text.latencyMs = probeResult.latencyMs;
+        result.text.ok = true;
+        try {
+          const response = await fetchImpl(`${base}/models`, { headers: { Authorization: `Bearer ${text.apiKey}` }, redirect: 'error', signal: AbortSignal.timeout(5000) });
+          const json = await response.json().catch(() => null);
+          result.text.models = (json?.data || []).map(m => m.id).filter(Boolean).slice(0, 20);
+        } catch { /* connectivity already proven */ }
+      }
+    } catch (error) { result.text.error = String(error?.message || 'unavailable').slice(0, 200); }
+  }
+  if (image.id === 'unconfigured') result.image.error = 'Image generation is not configured.';
+  else {
+    try {
+      validateProviderUrl(image.baseUrl);
+      const base = image.baseUrl.replace(/\/$/, '');
+      if (image.id === 'comfyui') {
+        const probeResult = await probe(`${base}/system_stats`, {}, fetchImpl);
+        result.image.latencyMs = probeResult.latencyMs;
+        result.image.ok = true;
+      } else {
+        const probeResult = await probe(`${base}/models`, { Authorization: `Bearer ${env.OPENAI_API_KEY || ''}` }, fetchImpl);
+        result.image.latencyMs = probeResult.latencyMs;
+        result.image.ok = true;
+      }
+    } catch (error) { result.image.error = String(error?.message || 'unavailable').slice(0, 200); }
+  }
+  result.text.modelAvailable = result.text.models.length ? result.text.models.includes(result.text.configuredModel) : null;
+  return result;
 }

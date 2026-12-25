@@ -17,7 +17,7 @@ import { generateVisual } from './visuals.js';
 import { attachManga } from './manga.js';
 import { attachCharacters } from './characters.js';
 import { attachFiles, storageConfig } from './storage.js';
-import { providerStatus, textProviderConfig, imageProviderConfig } from './providers.js';
+import { providerStatus, textProviderConfig, imageProviderConfig, setUsageSink, providerConnectionTest } from './providers.js';
 import { postgresEnabled, createPostgresBackendFromEnv } from './postgres.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -26,6 +26,7 @@ const server = http.createServer(app);
 const store = new Store();
 const security = securityConfig();
 const guardAi = aiGuard();
+setUsageSink(({ provider, model, inputTokens, outputTokens, estimatedCostUsd }) => { const totals = store.data.aiUsage ||= {}; const entry = totals[provider] ||= { requests: 0, inputTokens: 0, outputTokens: 0, estimatedCostUsd: 0 }; entry.requests += 1; entry.inputTokens += inputTokens || 0; entry.outputTokens += outputTokens || 0; entry.estimatedCostUsd = Math.round((entry.estimatedCostUsd + (estimatedCostUsd || 0)) * 1e6) / 1e6; entry.lastModel = model || entry.lastModel || ''; entry.updated = new Date().toISOString(); store.save(); });
 server.requestTimeout = 30000;
 server.headersTimeout = 15000;
 app.disable('x-powered-by');
@@ -50,7 +51,8 @@ const snapshot = (novel, branch) => { initializePositions(branch.data); syncKnow
 
 app.get('/api/health', (_req, res) => res.json({ ok: true, provider: textProviderConfig().id === 'local' ? 'local' : textProviderConfig().id, imageProvider: imageProviderConfig().id, database: postgresEnabled() ? 'postgres' : 'json', storage: storageConfig().provider, version: '1.0.0' }));
 app.get('/api/health/ready', async (_req, res) => { const checks = { store: 'ok', database: postgresEnabled() ? 'postgres' : 'json' }; try { if (store.postgres) await Promise.race([store.postgres.ping(), new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 2000))]); } catch { checks.database = 'unavailable'; return res.status(503).json({ ok: false, checks }); } res.json({ ok: true, checks }); });
-app.get('/api/providers/status', (req, res) => { if (!req.inkverseAuth?.admin && !req.inkverseAuth?.user) return res.status(401).json({ error: 'Sign in to view provider status.' }); res.json({ ...providerStatus(), database: postgresEnabled() ? 'postgres' : 'json', storage: storageConfig().provider }); });
+app.get('/api/providers/status', (req, res) => { if (!req.inkverseAuth?.admin && !req.inkverseAuth?.user) return res.status(401).json({ error: 'Sign in to view provider status.' }); res.json({ ...providerStatus(), persistedUsage: store.data.aiUsage || {}, database: postgresEnabled() ? 'postgres' : 'json', storage: storageConfig().provider }); });
+app.post('/api/providers/test', async (req, res) => { if (!req.inkverseAuth?.admin && !req.inkverseAuth?.user) return res.status(401).json({ error: 'Sign in to test providers.' }); res.json(await providerConnectionTest()); });
 app.get('/api/options', (_req, res) => res.json({ entityTypes: ENTITY_TYPES, knowledge: KNOWLEDGE, styles: STYLES, modes: MODES }));
 app.get('/api/novels', (req, res) => res.json(store.data.novels.filter(n => !n.platformManaged && (req.inkverseAuth.admin || req.inkverseAuth.projects.includes(n.id))).map(n => ({ id: n.id, title: n.title, genre: n.genre, cover: n.cover, updated: n.updated, branchCount: n.branches.filter(b => b.status !== 'archived').length }))));
 app.post('/api/novels', route((req, res) => { const title = required(req.body.title, 'Give your story a title.'); const novel = makeNovel(title, req.body.genre || 'Fantasy'); if (req.inkverseAuth?.user) novel.ownerId = req.inkverseAuth.user.id; if (req.body.description) novel.description = req.body.description; store.data.novels.push(novel); store.save(); res.status(201).json(snapshot(novel, novel.branches[0])); }));
@@ -80,6 +82,7 @@ app.patch('/api/novels/:id/chapters/:chapterId', route((req, res) => { const { n
 app.delete('/api/novels/:id/chapters/:chapterId', route((req, res) => { const { novel, branch, data } = get(req); find(data.chapters, req.params.chapterId, 'Chapter'); data.chapters = data.chapters.filter(c => c.id !== req.params.chapterId); touch(novel); res.json(snapshot(novel, branch)); }));
 
 app.post('/api/novels/:id/generate', route(async (req, res) => { const { data } = get(req); const result = await generateNarrative(data, req.body); res.json(result); }));
+app.post('/api/novels/:id/generate/stream', route(async (req, res) => { const { data } = get(req); res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' }); const send = (event, payload) => res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`); try { const result = await generateNarrative(data, req.body, { onToken: delta => send('token', { delta }) }); send('done', { result }); } catch (error) { send('error', { error: error.message || 'Generation failed.' }); } res.end(); }));
 app.post('/api/novels/:id/visuals/generate', route(async (req, res) => { get(req); res.json(await generateVisual(req.body)); }));
 app.post('/api/novels/:id/chat', route(async (req, res) => { const { novel, branch, data } = get(req); const character = find(data.entities, req.body.characterId, 'Character'); if (character.type !== 'Character') throw Object.assign(new Error('This entity is not a character.'), { status: 400 }); if (req.body.mode && !MODES.includes(req.body.mode)) throw Object.assign(new Error('Choose a valid conversation mode.'), { status: 400 }); const message = required(req.body.message, 'Write a message to your character.'); const reply = await characterReply(data, character.id, message, req.body.mode || 'In Character'); if (!data.chats[character.id]) data.chats[character.id] = []; data.chats[character.id].push({ id: uid('message'), role: 'writer', text: message, created: new Date().toISOString() }, reply); touch(novel); res.json({ reply, story: snapshot(novel, branch) }); }));
 app.post('/api/novels/:id/chat/:messageId/notes', route((req, res) => { const { novel, branch, data } = get(req); const character = find(data.entities, req.body.characterId, 'Character'); const message = find(data.chats[character.id] || [], req.params.messageId, 'Message'); if (message.role !== 'character') throw Object.assign(new Error('Only character replies can be saved.'), { status: 400 }); if (!message.saved) { character.notes = character.notes || []; character.notes.push({ id: uid('note'), text: message.text, source: 'Character lab', created: new Date().toISOString() }); message.saved = true; } touch(novel); res.json(snapshot(novel, branch)); }));

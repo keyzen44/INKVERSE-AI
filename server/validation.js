@@ -68,6 +68,7 @@ const schemas = {
   'POST /api/novels/:id/chapters': { title: text(160, 1), number: integer(1), content: text(200000), status: choice(chapterStatuses) },
   'PATCH /api/novels/:id/chapters/:chapterId': { title: text(160, 1), content: text(200000), status: choice(chapterStatuses), expectedRevision: integer(1) },
   'POST /api/novels/:id/generate': { prompt: text(10000, 1), input: text(10000, 1), style: choice(STYLES), customStyle: text(2000), mode: text(80), creativity: finite(0, 100), perspective: text(80), tense: text(40), tone: text(80), genre: text(80), language: text(80), targetWords: integer(25, 3000), model: text(100), controls: (value, label) => { const result = object(value, label); for (const [key, item] of Object.entries(result)) { if (!CONTROL_KEYS.includes(key)) throw bad(`control ${key}`); result[key] = finite(0, 100)(item, `control ${key}`); } return result; } },
+'POST /api/novels/:id/generate/stream': { prompt: text(10000, 1), input: text(10000, 1), style: choice(STYLES), customStyle: text(2000), mode: text(80), creativity: finite(0, 100), perspective: text(80), tense: text(40), tone: text(80), genre: text(80), language: text(80), targetWords: integer(25, 3000), model: text(100), controls: (value, label) => { const result = object(value, label); for (const [key, item] of Object.entries(result)) { if (!CONTROL_KEYS.includes(key)) throw bad(`control ${key}`); result[key] = finite(0, 100)(item, `control ${key}`); } return result; } },
   'POST /api/novels/:id/visuals/generate': { kind: choice(['manga','cover','portrait']), prompt: text(3000, 1), style: text(100), genre: text(80), size: choice(['1024x1024','1024x1536','1536x1024']) },
   'POST /api/novels/:id/chat': { characterId: identifier, message: text(5000, 1), mode: choice(MODES) },
   'POST /api/novels/:id/chat/:messageId/notes': { characterId: identifier },
@@ -113,7 +114,7 @@ export function validateRequest(req, store) {
   for (const field of Object.keys(body)) if (!allowed.has(field)) throw fail(400, 'Unknown request field.');
   for (const field of required[key] || []) if (body[field] === undefined) throw fail(400, `Missing ${field}.`);
   for (const [field, validator] of Object.entries(schema)) if (body[field] !== undefined) body[field] = validator(body[field], field);
-  if (key === 'POST /api/novels/:id/generate' && !body.prompt && !body.input) throw fail(400, 'Add a rough scene idea before generating.');
+  if ((key === 'POST /api/novels/:id/generate' || key === 'POST /api/novels/:id/generate/stream') && !body.prompt && !body.input) throw fail(400, 'Add a rough scene idea before generating.');
   if (key === 'POST /api/novels/:id/visuals/generate' && (!body.kind || !body.prompt)) throw fail(400, 'Choose a visual type and enter a prompt.');
   if (key === 'PATCH /api/novels/:id/entities/:entityId' && body.type !== undefined) { const existing = entity(current.data, req.params.entityId); if (existing.type !== body.type) throw fail(400, 'An entity type cannot be changed.'); }
   if (key === 'PATCH /api/novels/:id/entities/:entityId' && (body.psychology || body.state || body.profile) && entity(current.data, req.params.entityId).type !== 'Character') throw fail(400, 'Only characters have psychology and state.');
