@@ -1666,14 +1666,14 @@ export default function WorldBuilderPage() {
       <div className="studio3d-layout">
         <section className="card studio3d-main">
           <div className="studio3d-toolbar">
-            <div className="chip-row" role="group" aria-label="Camera presets">
+            <div className="chip-row" role="group" aria-label="Camera presets"><span className="chip-group-label">Camera</span>
               {viewMode === '3d' && <>
                 <Button icon={Camera} onClick={() => cameraPreset('overview')}>Overview</Button>
                 <Button icon={Camera} onClick={() => cameraPreset('top')}>Top-down</Button>
                 <Button icon={Camera} onClick={() => cameraPreset('ground')}>Ground level</Button>
               </>}
             </div>
-            <div className="chip-row" role="group" aria-label="View mode and history">
+            <div className="chip-row" role="group" aria-label="View mode and history"><span className="chip-group-label">View & history</span>
               <Button icon={Box} onClick={() => setViewMode('3d')} aria-pressed={viewMode === '3d'}>3D view</Button>
               <Button icon={MapIcon} onClick={() => setViewMode('plan')} aria-pressed={viewMode === 'plan'}>2D plan</Button>
               <Button icon={Undo2} onClick={() => void undo()} disabled={!past.length || Boolean(busy)} aria-label="Undo last edit">Undo</Button>
@@ -1686,7 +1686,7 @@ export default function WorldBuilderPage() {
               <Button onClick={toggleFly} aria-pressed={flyMode}>{flyMode ? 'Flying (WASD)' : 'Fly navigation'}</Button>
               <Button onClick={togglePerfHud} aria-pressed={perfHud}>Perf HUD</Button>
               <Button icon={Magnet} onClick={() => setSnapEnabled(v => !v)} aria-pressed={snapEnabled}>Snap 0.5m</Button>
-              <Button icon={Box} onClick={() => setGizmoEnabled(v => !v)} aria-pressed={gizmoEnabled}>Transform gizmo</Button>
+              <span className="chip-group-label">Gizmo</span><Button icon={Box} onClick={() => setGizmoEnabled(v => !v)} aria-pressed={gizmoEnabled}>Transform gizmo</Button>
               {gizmoEnabled && <>
                 <Button onClick={() => setGizmoMode('translate')} aria-pressed={gizmoMode === 'translate'}>Gizmo move</Button>
                 <Button onClick={() => setGizmoMode('rotate')} aria-pressed={gizmoMode === 'rotate'}>Gizmo rotate</Button>

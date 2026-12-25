@@ -183,7 +183,7 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
       const scene = new THREE.Scene();
       scene.background = new THREE.Color('#232733');
       const camera = new THREE.PerspectiveCamera(42, mount.clientWidth / mount.clientHeight, 0.1, 100);
-      camera.position.set(2.4, 1.5, 3.4);
+      camera.position.set(1.55, 1.12, 2.3);
       const controls = new OrbitControls(camera, renderer.domElement);
       controls.enableDamping = true;
       controls.target.set(0, 0.95, 0);
@@ -299,7 +299,7 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
   const resetCamera = () => {
     const refs = sceneRef.current;
     if (!refs) return;
-    refs.camera.position.set(2.4, 1.5, 3.4);
+    refs.camera.position.set(1.55, 1.12, 2.3);
     refs.controls.target.set(0, 0.95, 0);
     refs.controls.update();
   };

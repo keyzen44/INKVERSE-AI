@@ -12,3 +12,6 @@
 /* Performance diagnostics strip (PerfHud) */
 .perf-hud { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 6px 10px; margin-top: 8px; border: 1px solid var(--border, #39415a); border-radius: 8px; background: var(--panel-2, #20263a); color: var(--text-dim, #a9b2c8); font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
 .perf-hud span:first-child { font-weight: 700; color: var(--text, #e8ecf6); }
+
+/* UX pass: documented design tokens for radius/shadow scale (colours live in :root above) */
+:root { --radius-sm: 6px; --radius-md: 10px; --radius-lg: 12px; --shadow-card: 0 3px 10px #00000014; }

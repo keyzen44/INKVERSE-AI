@@ -1192,7 +1192,7 @@ export default function SceneComposerPage() {
       <div className="studio3d-layout">
         <section className="card studio3d-main">
           <div className="studio3d-toolbar">
-            <Field label="Scene"><select value={draft?.id || ''} onChange={e => chooseScene(e.target.value)} aria-label="Choose scene">{scenes.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
+            <Field label="Scene"><select value={draft?.id || ''} onChange={e => chooseScene(e.target.value)} aria-label="Choose scene">{scenes.length === 0 && <option value="">No scenes yet — compose one from a template</option>}{scenes.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
             <div className="chip-row" role="group" aria-label="Camera presets">
               {CAMERA_PRESETS.slice(0, 7).map(p => (
                 <button key={p} type="button" className={`chip ${draft?.camera?.preset === p ? 'chip-active' : ''}`} onClick={() => setCameraPreset(p)} aria-pressed={draft?.camera?.preset === p}>{p}</button>
@@ -1201,6 +1201,7 @@ export default function SceneComposerPage() {
           </div>
           <div className="scene-frame">
             <div ref={mountRef} className="scene-viewport" role="img" aria-label="3D cinematic scene preview with placed characters and props. Drag to orbit freely." />
+            {!draft && <div className="scene-empty-hint">No scene composed yet — choose a template in the panel on the right, then press <strong>Compose scene</strong>.</div>}
             <div className="button-row tight">
               <Button onClick={togglePerfHud} aria-pressed={perfHud}>Perf HUD</Button>
             </div>
