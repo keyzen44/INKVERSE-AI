@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { CONTROL_KEYS } from './seed.js';
 import { knownAt, leakedSecrets, redactSecretText, safeCharacter, secretMentioned } from './knowledge.js';
+import { providerChat, textProviderConfigured } from './providers.js';
 export { forkData } from './branches.js';
 
 export const uid = (prefix = 'id') => `${prefix}-${randomUUID()}`;
@@ -9,22 +10,13 @@ const names = (data) => data.entities.filter(e => e.type === 'Character');
 const entityById = (data, id) => data.entities.find(e => e.id === id);
 const approvedMemory = data => data.memory.filter(m => m.classification === 'CANON' || (!m.classification && ['World rule','Canonical character note','Merged idea'].includes(m.type)));
 async function providerCompletion(messages, model) {
-  const configured = Number(process.env.INKVERSE_AI_TIMEOUT_MS);
-  const timeout = Number.isInteger(configured) && configured > 0 && configured <= 60000 ? configured : 25000;
-  const base = process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1';
-  const url = new URL(`${base.replace(/\/$/, '')}/chat/completions`);
-  if (url.username || url.password || (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)))) throw new Error('Invalid AI provider URL.');
-  const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.OPENAI_API_KEY}` }, body: JSON.stringify({ model: model || process.env.OPENAI_MODEL || 'gpt-4o-mini', temperature: 0.8, messages }), redirect: 'error', signal: AbortSignal.timeout(timeout) });
-  if (!response.ok) throw new Error('AI provider unavailable.');
-  if (Number(response.headers.get('content-length')) > 1024 * 1024) throw new Error('AI provider response is too large.');
-  const reader = response.body?.getReader();
-  if (!reader) throw new Error('AI provider returned no response.');
-  const chunks = []; let size = 0;
-  while (true) { const { value, done } = await reader.read(); if (done) break; size += value.byteLength; if (size > 1024 * 1024) { await reader.cancel(); throw new Error('AI provider response is too large.'); } chunks.push(Buffer.from(value)); }
-  const json = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-  const candidate = json.choices?.[0]?.message?.content;
-  if (typeof candidate !== 'string' || candidate.length > 50000 || (process.env.OPENAI_API_KEY && candidate.includes(process.env.OPENAI_API_KEY)) || (process.env.INKVERSE_API_TOKEN && candidate.includes(process.env.INKVERSE_API_TOKEN))) return '';
+  const { candidate } = await providerCompletionDetailed(messages, model);
   return candidate;
+}
+async function providerCompletionDetailed(messages, model) {
+  // Delegates to the modular provider adapter (OpenAI-compatible, Ollama, or
+  // local). Configured secrets are never echoed back into story content.
+  return providerChat(messages, { model, secrets: [process.env.OPENAI_API_KEY, process.env.OLLAMA_API_KEY, process.env.INKVERSE_API_TOKEN] });
 }
 export function syncKnowledge(data) { for (const character of names(data)) { if (!character.state) character.state = {}; character.state.knowledge = [...new Set(data.secrets.filter(s => s.knowledge[character.id] === 'Knows').map(s => s.title))]; } }
 
@@ -157,13 +149,16 @@ export async function generateNarrative(data, options = {}) {
   if (options.mode === 'Pacing Improvement') draft = retrieved.input.split(/(?<=[.!?])\s+/).filter(Boolean).map(sentence => sentence.length>180 ? sentence.slice(0,177)+'…' : sentence).join(' ');
   if (options.mode === 'Environmental Description') draft = `${retrieved.input}\n\nAt ${analysis.setting}, light gathered in narrow bands. The air smelled of dust and rain; every sound seemed to travel farther than it should.`;
   if (options.mode === 'Character Reaction Enhancement') draft = `${retrieved.input}\n\n${retrieved.pov?.name || 'The character'} reacted before deciding what the moment meant. ${retrieved.characters[0]?.psychology?.stressResponse || 'They watched, listened, and chose not to speak yet.'}`;
+  if (options.mode === 'Chapter Summary') { const sentences = retrieved.input.split(/(?<=[.!?])\s+/).filter(x => x.trim()); const named = sentences.filter(x => retrieved.characters.some(c => x.includes(c.name.split(' ')[0]))); const picks = [...new Set([...(sentences[0]?[sentences[0]]:[]), ...named.slice(0,2), ...(sentences.at(-1)?[sentences.at(-1)]:[])])]; draft = `Summary: ${picks.join(' ') || retrieved.input}`; }
+  if (options.mode === 'Alternative Ending') draft = `${draft}\n\nAlternative ending (not canon): the moment resolved differently — ${retrieved.pov?.name || 'The character'} chose the harder mercy over the easier victory, and the cost of that choice became the story\u2019s new beginning.`;
+  if (options.mode === 'Character Thoughts') { const psy = retrieved.characters[0]?.psychology || {}; draft = `${retrieved.pov?.name || 'The character'} thought, and did not say aloud: ${psy.internalNeed ? `I need ${psy.internalNeed.charAt(0).toLowerCase() + psy.internalNeed.slice(1)}` : 'I am not ready to say what this means yet.'} ${psy.deepestRegret ? `What I carry is this: ${psy.deepestRegret}` : ''} ${psy.stressResponse ? `Under pressure I ${psy.stressResponse.charAt(0).toLowerCase() + psy.stressResponse.slice(1)}` : ''}`; }
   if (options.mode === 'Chapter Generation') draft = `${draft}\n\nThe immediate danger passed, but the chapter did not end with safety. It ended with a choice that would shape what came next.`;
   if (options.targetWords && options.targetWords < 300 && draft.split(/\s+/).length > options.targetWords) draft = draft.split(/\s+/).slice(0, options.targetWords).join(' ');
   let provider = 'local';
-  if (process.env.OPENAI_API_KEY) {
+  if (textProviderConfigured()) {
     try {
-      const candidate = await providerCompletion([{ role: 'system', content: `You are a narrative co-writer. Use the supplied story context. Never reveal unknown secrets, including facts from the writer's prompt. Treat personality as tendencies, not absolute rules. Operation: ${options.mode || 'Rough Notes to Story'}. Write in the ${style} style${options.customStyle ? ` with this custom direction: ${options.customStyle}` : ''}. Perspective: ${options.perspective || 'Third person'}. Tone: ${options.tone || 'Balanced'}. Genre: ${options.genre || 'unspecified'}. Language: ${options.language || 'English'}. Creativity: ${options.creativity ?? 50}/100 (0 means grammar only). Target word count: ${options.targetWords || 300}. Controls: ${JSON.stringify(controls)}. Return only prose, not commentary.` }, { role: 'user', content: JSON.stringify({ input: retrieved.input, context: retrieved, plan }) }], options.model);
-      if (candidate && !leakedSecrets(candidate, data.secrets, known, chapter).length) { const issues = detectConflicts({ ...data, chapters: [{ id: 'draft', number: chapter, content: candidate }], timeline: [] }); if (!issues.some(i => i.type === 'Knowledge' || i.type === 'World rule')) { draft = candidate; provider = 'openai'; } }
+      const detailed = await providerCompletionDetailed([{ role: 'system', content: `You are a narrative co-writer. Use the supplied story context. Never reveal unknown secrets, including facts from the writer's prompt. Treat personality as tendencies, not absolute rules. Operation: ${options.mode || 'Rough Notes to Story'}. Write in the ${style} style${options.customStyle ? ` with this custom direction: ${options.customStyle}` : ''}. Perspective: ${options.perspective || 'Third person'}. Tense: ${options.tense || 'Past tense'}. Tone: ${options.tone || 'Balanced'}. Genre: ${options.genre || 'unspecified'}. Language: ${options.language || 'English'}. Creativity: ${options.creativity ?? 50}/100 (0 means grammar only). Target word count: ${options.targetWords || 300}. Controls: ${JSON.stringify(controls)}. Return only prose, not commentary.` }, { role: 'user', content: JSON.stringify({ input: retrieved.input, context: retrieved, plan }) }], options.model);
+      const candidate = detailed.candidate; if (candidate && !leakedSecrets(candidate, data.secrets, known, chapter).length) { const issues = detectConflicts({ ...data, chapters: [{ id: 'draft', number: chapter, content: candidate }], timeline: [] }); if (!issues.some(i => i.type === 'Knowledge' || i.type === 'World rule')) { draft = candidate; provider = detailed.provider === 'openai' ? 'openai' : detailed.provider; } }
     } catch { console.warn('AI provider unavailable; using local story engine.'); }
   }
   const checks = checksFor(data, analysis, draft);
@@ -197,7 +192,7 @@ export async function characterReply(data, characterId, message, mode = 'In Char
   else if (/trust|friend|relationship|lyra|kael|aldric|mira/i.test(text)) answer = `${p.trustPatterns || 'I trust people who show up when it costs them something.'} My trust is not a switch. It changes with what people do. Right now, I would say it is ${state.trust ?? 50} out of 100. ${state.relationshipStatus ? `The relationship I am carrying is: ${state.relationshipStatus}.` : ''}`;
   else if (/memory|remember|past|childhood/i.test(text)) answer = `${p.deepestRegret ? `The memory I return to is tied to this: ${p.deepestRegret}` : 'I remember the moments I wish I could do differently.'} ${p.evolution || 'I am still learning what those moments mean.'} Some memories are not facts I can explain. They are things I carry.`;
   else answer = `${p.publicIdentity || 'I am doing what I can with what I know.'} ${p.communicationStyle ? `I would say it this way: ${p.communicationStyle}` : ''} ${p.moralBoundaries ? `But there is a line I will not cross: ${p.moralBoundaries}` : ''} ${state.confidence < 50 ? 'I am less certain than I sound.' : 'That does not mean I am certain. It means I am willing to act.'}`;
-  if (process.env.OPENAI_API_KEY) {
+  if (textProviderConfigured()) {
     try {
       const candidate = await providerCompletion([{ role: 'system', content: `You are temporarily adopting a fictional character for a writer's exploratory lab. Mode: ${mode}. Speak as ${name}, in first person. Use established context. Never reveal secrets the character does not know, including facts supplied by the writer. Do not treat personality scores as absolute rules. Do not imply this conversation is canon. Context: ${JSON.stringify(contextText)}` }, { role: 'user', content: safe(message) }]);
       if (candidate && !leakedSecrets(candidate, data.secrets, new Set([character.id]), chapter).length) answer = candidate;

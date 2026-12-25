@@ -15,6 +15,10 @@ services:
       INKVERSE_APP_URL: ${INKVERSE_APP_URL:-http://localhost:5173}
       INKVERSE_ALLOWED_ORIGINS: ${INKVERSE_ALLOWED_ORIGINS:-}
       INKVERSE_LEGACY_OWNER_EMAIL: ${INKVERSE_LEGACY_OWNER_EMAIL:-}
+      DATABASE_URL: ${DATABASE_URL:-postgres://inkverse:${POSTGRES_PASSWORD:-inkverse}@db:5432/inkverse}
+      INKVERSE_TEXT_PROVIDER: ${INKVERSE_TEXT_PROVIDER:-auto}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-}
+      COMFYUI_BASE_URL: ${COMFYUI_BASE_URL:-}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_SECURE: ${SMTP_SECURE:-false}
@@ -23,6 +27,24 @@ services:
       SMTP_FROM: ${SMTP_FROM:-}
     volumes:
       - inkverse-data:/app/data
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: inkverse
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-inkverse}
+      POSTGRES_DB: inkverse
+    volumes:
+      - inkverse-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U inkverse -d inkverse"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
     restart: unless-stopped
 volumes:
   inkverse-data:
+  inkverse-postgres:

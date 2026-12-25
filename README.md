@@ -68,7 +68,9 @@ OPENAI_MODEL=gpt-4o-mini
 OPENAI_BASE_URL=https://api.openai.com/v1
 ```
 
-Keys stay on the server and are never sent to the browser. If the provider is unavailable, the app falls back to the local engine. The quality score is a transparent heuristic, not a guarantee of literary quality. AI requests have per-client and global concurrency limits, a request window, duplicate protection, and a provider timeout; see `.env.example` for configuration.
+Keys stay on the server and are never sent to the browser. If the provider is unavailable, the app falls back to the local engine.
+
+Text and image providers are selected through a modular adapter (`server/providers.js`): set `INKVERSE_TEXT_PROVIDER=openai|ollama|local` (or `auto`) and `INKVERSE_IMAGE_PROVIDER=openai|comfyui` (or `auto`). Ollama runs fully local models with no API key (`OLLAMA_BASE_URL`, `OLLAMA_MODEL`); ComfyUI image generation uses `COMFYUI_BASE_URL` and `COMFYUI_CHECKPOINT`. Signed-in users can view configured providers and usage counters at `GET /api/providers/status`. Manual writing never requires a provider. The quality score is a transparent heuristic, not a guarantee of literary quality. AI requests have per-client and global concurrency limits, a request window, duplicate protection, and a provider timeout; see `.env.example` for configuration.
 
 ## Safety and approval
 
@@ -107,6 +109,8 @@ Configure SMTP variables for password recovery email. `INKVERSE_DEV_RECOVERY=tru
 - Only explicitly published chapters from the main storyline are exposed through `/api/reader`. Private and unlisted stories are not listed publicly; unlisted previews require an opaque token. Scheduled chapters stay hidden until their publication time.
 - Journals default to private. Shared entries are visible only to selected account emails; public entries require explicit selection. AI reflection is opt-in per entry and requires an explicit request.
 - Manga and cover generation require a configured image provider. The UI shows setup instructions when unavailable; uploads, layout editing, speech bubbles, and PNG export remain available.
+- The Manga studio can build a persisted storyboard from any chapter or scene (`POST /api/novels/:id/manga/storyboard`): panels get camera, expression, pose, and background direction, dialogue is extracted as editable speech-bubble text (never baked into image prompts), unknown secrets are redacted, and panels can be edited, reordered, regenerated, and exported as pages or a vertical webtoon. Styles include Japanese manga, Anime, Manhwa, Webtoon, Western comics, Black and white, Grayscale, and Full colour.
+- The Cover designer exports a front cover or a full front + spine + back wrap (2048px) with editable title/author typography and genre palettes.
 
 ## Cinematic landing page
 
@@ -122,4 +126,4 @@ The root URL shows the cinematic landing page. The existing workspace remains at
 - [Security policy](SECURITY.md)
 - [UI/UX redesign audit](UI_UX_AUDIT.md)
 
-The JSON store is intentionally single-process. Use a persistent volume and external backups for deployment; a multi-tenant SQL database, distributed jobs, and production moderation/notification delivery are not implemented.
+By default data persists to the atomic JSON store (`data/store.json`, schema v3, with `.bak` backups). Set `DATABASE_URL` to use PostgreSQL instead: numbered SQL migrations in `server/db/migrations/` run idempotently on startup (`npm run db:migrate` runs them manually), the store document is kept in `inkverse_store` (jsonb) with relational identity tables (`users`, `sessions`, `password_resets`, `novels`, `journal_entries`, `reading_progress`), and saves are written through with debounced upserts while the JSON file remains a local mirror. `compose.yaml` includes a health-checked PostgreSQL service wired to the app via `DATABASE_URL`. See `PLATFORM_UPGRADE.md` for schema details and remaining limitations.

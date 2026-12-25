@@ -33,10 +33,28 @@ All endpoints are under `/api`. JSON request bodies use `Content-Type: applicati
 
 - `POST /novels/:id/generate` — `prompt`, `style`, `controls`, optional `mode`, `creativity`, `perspective`, `tone`, `genre`, `language`, `targetWords`, `model`.
 - `POST /novels/:id/chat` — `characterId`, `message`, `mode`.
-- `POST /novels/:id/visuals/generate` — `kind` (`manga`, `cover`, `portrait`), `prompt`, optional `style`, `genre`, `size`. Returns a PNG data URL; it is not saved to the story automatically. Requires a configured image provider.
+- `POST /novels/:id/visuals/generate` — `kind` (`manga`, `cover`, `portrait`), `prompt`, optional `style`, `genre`, `size`. Returns a PNG data URL; it is not saved to the story automatically. Requires a configured image provider (OpenAI-compatible or ComfyUI).
+- `POST /novels/:id/generate` accepts `tense` (`Past tense`/`Present tense`) and modes including `Chapter Summary`, `Alternative Ending`, and `Character Thoughts`. Generated text is always a draft until the writer approves it.
+- `GET /providers/status` — signed-in operator view of configured text/image providers and usage counters (never secrets).
+
+## Manga studio and characters
+
+- `POST /novels/:id/manga/storyboard` — `{ chapterId | sceneId, style, layout }`; builds a persisted storyboard project. Styles: Japanese manga, Anime, Manhwa, Webtoon, Western comics, Black and white, Grayscale, Full colour. Layouts: `page`, `webtoon`. Panel speech is returned as editable data and is never part of image prompts; secret text unknown to mentioned characters is redacted.
+- `GET /novels/:id/manga`, `GET /novels/:id/manga/:projectId`.
+- `PATCH /novels/:id/manga/:projectId/panels/:panelId` — `description`, `prompt`, `expression`, `pose`, `camera`, `background`, `speech`, `image`.
+- `POST /novels/:id/manga/:projectId/panels/:panelId/regenerate` — rotates camera/expression/pose deterministically and clears the panel image.
+- `POST /novels/:id/manga/:projectId/reorder` — `{ panelIds }` containing every panel exactly once.
+- `DELETE /novels/:id/manga/:projectId[/panels/:panelId]`.
+- `GET /novels/:id/characters/:characterId/reference-sheet` — profile, psychology, state/history, relationships, and only secrets the character knows at the latest chapter.
+- `GET /novels/:id/family-tree` — characters and approved Parent/Child/Sibling/Spouse links.
+
+## Journal statistics
+
+- `GET /journal/stats` — current/longest writing streak, entries this week, mood and tag counts for the signed-in user's own entries.
 
 ## Reader and publishing
 
+- `GET /reader/authors/:authorId` — public author profile (pen name, bio, follower count, published novels only; no email).
 - `GET/PATCH /novels/:id/publication` — owner-only settings; `visibility` is `private`, `unlisted`, or `public`; chapter settings contain `published` and optional ISO `publishAt`.
 - `GET /reader?q=&genre=&page=&limit=` — public discovery, paginated.
 - `GET /reader/:id` and `GET /reader/:id/chapters/:chapterId` — public or token-authorized unlisted content only.
