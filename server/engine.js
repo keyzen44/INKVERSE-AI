@@ -65,7 +65,7 @@ export function analyze(data, input) {
   return { characters: entities.filter(e => e.type === 'Character').map(e => e.name), setting: entities.find(e => e.type === 'Location')?.name || data.entities.find(e => e.type === 'Location')?.name || 'An unsettled place', actions, emotions, conflict: text.includes('secret') ? 'A truth threatens to change a relationship.' : text.includes('refuse') ? 'A choice puts loyalty and survival in opposition.' : 'The characters must act before uncertainty becomes loss.', intention: text.includes('dialogue') ? 'Dialogue-led scene' : text.includes('action') ? 'Action-led scene' : 'Character-driven scene', entities: entities.map(e => e.id) };
 }
 
-function context(data, input, analysis) {
+function context(data, input, analysis, projectMemories = []) {
   const selected = analysis.entities.length ? analysis.entities : data.entities.filter(e => e.type === 'Character').slice(0, 2).map(e => e.id);
   const chars = data.entities.filter(e => selected.includes(e.id) && e.type === 'Character');
   const pov = chars[0] || names(data)[0];
@@ -77,7 +77,7 @@ function context(data, input, analysis) {
   const secrets = data.secrets.filter(s => pov && knownAt(s, pov.id, chapter)).map(s => ({ title: s.title, description: s.description }));
   const unknown = data.secrets.filter(s => pov && !knownAt(s, pov.id, chapter));
   const boundaries = unknown.length ? [`${pov.name} does not know ${unknown.length} undisclosed fact${unknown.length === 1 ? '' : 's'}; do not state them as fact.`] : [];
-  return { characters: chars.map(c => ({ name: c.name, psychology: safeCharacter(c, data.secrets, chapter).psychology, state: safeCharacter(c, data.secrets, chapter).state, quote: safe(c.quote) })), relationships: relevant.map(r => ({ from: entityById(data, r.from)?.name, to: entityById(data, r.to)?.name, label: safe(r.label) })), secrets, boundaries, rules: rules.map(r => ({ name: r.name, description: safe(r.description) })), timeline: data.timeline.slice(-3).map(e => ({ ...e, title: safe(e.title), description: safe(e.description) })), memory: approvedMemory(data).map(m => ({ ...m, text: safe(m.text) })), input: safe(input), pov: pov ? { id: pov.id, name: pov.name } : null };
+  return { characters: chars.map(c => ({ name: c.name, psychology: safeCharacter(c, data.secrets, chapter).psychology, state: safeCharacter(c, data.secrets, chapter).state, quote: safe(c.quote) })), relationships: relevant.map(r => ({ from: entityById(data, r.from)?.name, to: entityById(data, r.to)?.name, label: safe(r.label) })), secrets, boundaries, rules: rules.map(r => ({ name: r.name, description: safe(r.description) })), timeline: data.timeline.slice(-3).map(e => ({ ...e, title: safe(e.title), description: safe(e.description) })), memory: [...approvedMemory(data).map(m => ({ ...m, text: safe(m.text) })), ...projectMemories.map(m => ({ id: m.id, text: safe(`${m.title}: ${m.body}`) }))], input: safe(input), pov: pov ? { id: pov.id, name: pov.name } : null };
 }
 
 function localScene(data, input, style, controls, analysis, customStyle = '') {
@@ -133,7 +133,7 @@ export async function generateNarrative(data, options = {}, hooks = {}) {
   const style = options.style || 'Literary';
   const controls = Object.fromEntries(CONTROL_KEYS.map(key => [key, Math.max(0, Math.min(100, Number(options.controls?.[key] ?? 60)))]));
   const analysis = analyze(data, input);
-  const retrieved = context(data, input, analysis);
+  const retrieved = context(data, input, analysis, Array.isArray(options.projectMemories) ? options.projectMemories : []);
   const plan = { title: analysis.intention, pov: analysis.characters[0] || names(data)[0]?.name || 'Third person', setting: analysis.setting, customStyle: options.customStyle || '', beats: ['Establish the immediate tension and the setting.', 'Let the character’s current state shape their reaction.', 'Introduce a choice that tests a relationship or belief.', 'End on a consequence, not a resolution.'], knowledgeBoundaries: [...retrieved.boundaries, ...retrieved.secrets.map(s => `${s.title}: known to ${retrieved.pov?.name || 'the point-of-view character'}`)], controls };
   const stages = ['Analyze rough input', 'Retrieve story knowledge', 'Build scene plan', 'Generate narration and dialogue', 'Check character consistency', 'Check timeline and world rules', 'Evaluate narrative quality', 'Present for writer approval'].map((title, i) => ({ id: i + 1, title, status: 'complete' }));
   const chapter = Math.max(1, ...data.chapters.map(c => c.number)) + 1;

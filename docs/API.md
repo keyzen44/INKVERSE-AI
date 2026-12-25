@@ -70,3 +70,46 @@ All endpoints are under `/api`. JSON request bodies use `Content-Type: applicati
 - `GET /journal/:id/export` — authorized TXT export.
 - `POST /journal/:id/reflect` — requires both saved `aiConsent: true` and request `consent: true`; returns 503 when the provider is unavailable.
 - `GET /reader/journals/:id` — public journal projection only.
+
+## Intelligence (Phase 1): memory, consistency, co-author, plot
+
+Project-scoped (`/novels/:id`), same ownership/visibility rules as the rest of the workspace API. Validation is strict (unknown fields rejected).
+
+### Project memory (`server/memory.js`, `server/intelligence.js`)
+
+Memories live on the novel — one isolated collection per project, never shared. Statuses: `active` (used in AI context), `suggested` (mined from the manuscript, inert until accepted), `dismissed`.
+
+- `GET /novels/:id/memories?q=&kind=&status=` — list (kinds: character, relationship, world, location, event, object, rule, style, fact).
+- `POST /novels/:id/memories` — `{ kind, title, body, importance (1-5), pinned?, chapterId?, branchId? }`.
+- `PATCH /novels/:id/memories/:memoryId` — edits push the previous value to `versions[]`; `status` activates/dismisses suggestions.
+- `DELETE /novels/:id/memories/:memoryId`.
+- `POST /novels/:id/memories/suggest` — mine recurring capitalized names/concepts from chapters as inactive suggestions.
+- `GET /novels/:id/memory-context?text=&chapterId=` — ranked preview of exactly what generation would use (pinned first, then relevance/importance).
+
+Retrieval also feeds story generation (`/generate`, `/generate/stream`) and the co-author, always project-local.
+
+### Story consistency (`server/consistency.js`)
+
+Deterministic detectors: duplicate/gap chapter numbering, timeline events beyond the manuscript or pointing at missing entities, contradictory/missing relationships, secrets known before their planned reveal or overdue, characters mentioned after a recorded death, age/ability drift across state snapshots, manga appearance drift vs. character profiles, duplicate/stale memories, plus the legacy world-rule heuristics.
+
+- `POST /novels/:id/consistency/analyze` — run detectors and merge into stored issues (author decisions survive re-analysis; vanished issues auto-resolve with a history note).
+- `GET /novels/:id/consistency?status=&severity=` — issues + summary counts (total/open/critical/warnings/suggestions/resolved/ignored). Each issue: id, kind, severity, title, description, source chapter, affected characters, evidence, suggested resolution, status (`open|ignored|resolved`), history.
+- `PATCH /novels/:id/consistency/:issueId` — `{ status, suggestion?, note? }` (accept/reject/edit suggestion).
+- `POST /novels/:id/consistency/:issueId/accept-fix` — applies the issue's mechanical fix **only** on this explicit author action (renumber a duplicate chapter; merge a duplicate memory). The analyzer never modifies the manuscript.
+
+### AI co-author (`POST /novels/:id/coauthor`)
+
+Actions: `continue`, `rewrite`, `improve-dialogue`, `fix-grammar`, `adjust-tone` (+`tone`), `expand`, `alternative-description`, `deepen-emotion`, `plot-suggestion`, `character-dialogue` (+`characterId`), `summarise`, `custom` (+`instruction`). Body: `{ action, text?, instruction?, tone?, characterId?, chapterId?, model? }` (text defaults to the chapter). Response: `{ action, provider, suggestion, contextUsed[] }` — suggestions are **never applied server-side**; the client applies accepted text through the normal chapter revision flow.
+
+`fix-grammar` and character-state `age`/`abilities` snapshots are accepted in chapter state (`POST /novels/:id/characters/:characterId/state`), which the analyzer's drift checks use.
+
+When no text provider is configured, `summarise` (extractive, algorithmic) and `fix-grammar` (mechanical rules, labelled `local-rules`) still work; other actions return an honest `503 provider_unconfigured`.
+
+### Plot architect
+
+- `GET/POST /novels/:id/plot`; `PATCH/DELETE /novels/:id/plot/:versionId` — multiple plot versions per project.
+- `POST/PATCH/DELETE /novels/:id/plot/:versionId/nodes[/:nodeId]` — nodes `{ beat, title, summary, chapterId?, connectsTo[], order, x, y }`; beats: beginning, inciting, rising, conflict, twist, subplot, climax, cliffhanger, resolution, ending, custom.
+- `POST …/nodes/:nodeId/connect|disconnect` — `{ targetNodeId }`.
+- `POST …/plot/:versionId/derive` — build a beat skeleton from chapters + timeline (fills an empty version, otherwise creates a derived copy).
+- `POST /novels/:id/plot/generate` — `{ premise?, name?, model? }`; AI outline when a provider is configured, otherwise the derived skeleton (`provider: "local-skeleton"`).
+- `GET /novels/:id/plot-analysis` — pacing heuristics: per-chapter word counts, short/long chapter warnings, quiet stretches, ending-hook signal, flat character arcs.

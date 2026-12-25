@@ -60,6 +60,22 @@ try {
   check('focused node raises aria-pressed', (await lyra.getAttribute('aria-pressed')) === 'true');
   check('neighbour stays in viewport', !!kaelAfter);
 
+  // Phase 1 intelligence pages render inside the workspace shell.
+  for (const [navLabel, heading] of [['Story consistency', 'Story consistency'], ['Plot board', 'Plot board'], ['Project memory', 'Project memory']]) {
+    await page.locator('.nav-item').filter({ hasText: navLabel }).click();
+    await page.getByRole('heading', { name: heading, exact: true }).waitFor({ timeout: 10000 });
+    check(`page renders: ${heading}`, true);
+  }
+
+  // Co-author panel: local summarise produces an accept/reject suggestion.
+  await page.locator('.nav-item').filter({ hasText: 'Writing studio' }).click();
+  await page.getByRole('heading', { name: 'Writing studio', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Co-Author', exact: true }).click();
+  await page.getByRole('button', { name: 'Summarise chapter', exact: true }).click();
+  await page.getByRole('button', { name: 'Accept suggestion', exact: true }).waitFor({ timeout: 10000 });
+  check('co-author summarise yields accept/reject suggestion', true);
+  await page.getByRole('button', { name: 'Reject', exact: true }).click();
+
   await page.screenshot({ path: 'artifacts/graph-focus.png' });
   check('no page errors', errors.length === 0, errors.join('; ').slice(0, 200));
 } finally {

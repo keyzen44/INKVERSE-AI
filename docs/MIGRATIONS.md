@@ -40,6 +40,13 @@ own transaction. Run manually with `npm run db:migrate`.
 The branch-scoped story model stays in `branches.data` (jsonb) where it
 provides genuine benefit; hot entities are additionally indexed relationally.
 
+- **004_intelligence** — Phase 1 mirrors: `ai_memories` (project memory),
+  `consistency_issues` (analyzer findings with lifecycle), `plot_versions`
+  (plot-architect versions with nodes as jsonb), all FK-cascading from
+  `novels` with status/severity indexes. The JSON store schema moved to
+  **v5** (novels gain `memories`, `consistencyIssues`, `plotVersions`
+  arrays — additive, defaults backfilled on boot).
+
 ## Backup & restore
 
 ```bash
@@ -66,7 +73,7 @@ Operational notes:
 
 ## Verification
 
-`tests/postgres-engine.test.js` runs migrations 001–003, the mirror sync
+`tests/postgres-engine.test.js` runs migrations 001–004, the mirror sync
 (including FK cascades), transaction rollback on failure, and backup/restore
 against real PostgreSQL semantics — via PGlite (PostgreSQL compiled to WASM)
 by default, or a real server when `INKVERSE_PG_URL` is set:

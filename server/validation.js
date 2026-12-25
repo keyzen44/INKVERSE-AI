@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CONTROL_KEYS, ENTITY_TYPES, KNOWLEDGE, MODES, STYLES } from './seed.js';
 import { detectConflicts } from './engine.js';
+import { MEMORY_KINDS, PLOT_BEATS } from './memory.js';
 import { fail, safeId } from './security.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -15,6 +16,7 @@ const choice = values => (value, label) => { if (!values.includes(value)) throw 
 const identifier = (value, label) => { if (!safeId(value)) throw bad(label); return value; };
 const nullable = validator => (value, label) => value === null ? null : validator(value, label);
 const list = (validator, max = 100, unique = true) => (value, label) => { if (!Array.isArray(value) || value.length > max) throw bad(label); const items = value.map((v, i) => validator(v, `${label} item ${i + 1}`)); if (unique && new Set(items).size !== items.length) throw fail(400, `Duplicate ${label} are not allowed.`); return items; };
+const boolValue = (value, label) => { if (typeof value !== 'boolean') throw bad(label); return value; };
 const object = (value, label) => { if (!plain(value) || Object.keys(value).length > 100) throw bad(label); return value; };
 const stringMap = (max = 2000) => (value, label) => { const result = object(value, label); for (const [key, item] of Object.entries(result)) { identifier(key, label); result[key] = text(max)(item, `${label} ${key}`); } return result; };
 const assetTypes = ['Cover', 'Character portrait', 'Reference'];
@@ -48,6 +50,8 @@ function state(value, label) {
     if (scoreKeys.includes(key)) result[key] = finite(0, 100)(item, `state ${key}`);
     else if (key === 'chapter') result[key] = integer(1)(item, 'state chapter');
     else if (key === 'relationshipStatus') result[key] = text(200)(item, 'relationship status');
+    else if (key === 'age') result[key] = finite(0, 10000)(item, 'state age');
+    else if (key === 'abilities') result[key] = list(text(100), 50)(item, 'state abilities');
     else if (key === 'knowledge') result[key] = list(text(200), 100, false)(item, 'state knowledge');
     else if (key === 'relationshipTrust') { result[key] = object(item, 'relationship trust'); for (const [id, score] of Object.entries(item)) { identifier(id, 'relationship trust character'); result[key][id] = finite(0, 100)(score, 'relationship trust score'); } }
     else throw bad('state field');
@@ -82,10 +86,25 @@ const schemas = {
   'POST /api/novels/:id/conflicts/:conflictId/resolve': { note: text(5000) },
   'POST /api/novels/:id/assets': { name: text(160, 1), type: choice(assetTypes), url: image, entityId: nullable(identifier) },
   'PATCH /api/novels/:id/assets/:assetId': { name: text(160, 1), type: choice(assetTypes), entityId: nullable(value => value === '' ? null : identifier(value, 'entity ID')) },
+  'POST /api/novels/:id/memories': { kind: choice(MEMORY_KINDS), title: text(200, 1), body: text(8000, 1), importance: integer(1, 5), pinned: boolValue, chapterId: nullable(identifier), branchId: identifier },
+  'PATCH /api/novels/:id/memories/:memoryId': { title: text(200, 1), body: text(8000, 1), kind: choice(MEMORY_KINDS), importance: integer(1, 5), pinned: boolValue, chapterId: nullable(identifier), status: choice(['active', 'suggested', 'dismissed']) },
+  'POST /api/novels/:id/memories/suggest': {},
+  'POST /api/novels/:id/consistency/analyze': {},
+  'PATCH /api/novels/:id/consistency/:issueId': { status: choice(['open', 'ignored', 'resolved']), suggestion: text(3000), note: text(3000) },
+  'POST /api/novels/:id/consistency/:issueId/accept-fix': {},
+  'POST /api/novels/:id/coauthor': { action: choice(['continue', 'rewrite', 'improve-dialogue', 'fix-grammar', 'adjust-tone', 'expand', 'summarise', 'alternative-description', 'plot-suggestion', 'character-dialogue', 'deepen-emotion', 'custom']), text: text(50000), instruction: text(2000), tone: text(80), characterId: identifier, chapterId: identifier, model: text(100) },
+  'POST /api/novels/:id/plot': { name: text(160, 1), branchId: identifier },
+  'PATCH /api/novels/:id/plot/:versionId': { name: text(160, 1) },
+  'POST /api/novels/:id/plot/:versionId/nodes': { beat: choice(PLOT_BEATS), title: text(160, 1), summary: text(3000), chapterId: nullable(identifier), connectsTo: list(identifier, 50), x: finite(0, 4000), y: finite(0, 4000) },
+  'PATCH /api/novels/:id/plot/:versionId/nodes/:nodeId': { beat: choice(PLOT_BEATS), title: text(160, 1), summary: text(3000), chapterId: nullable(identifier), connectsTo: list(identifier, 50), order: integer(0, 1000), x: finite(0, 4000), y: finite(0, 4000) },
+  'POST /api/novels/:id/plot/:versionId/nodes/:nodeId/connect': { targetNodeId: identifier },
+  'POST /api/novels/:id/plot/:versionId/nodes/:nodeId/disconnect': { targetNodeId: identifier },
+  'POST /api/novels/:id/plot/:versionId/derive': {},
+  'POST /api/novels/:id/plot/generate': { name: text(160), premise: text(3000), model: text(100) },
   'POST /api/novels/:id/graph/reset': {},
 };
 const required = {
-  'POST /api/novels': ['title'], 'POST /api/novels/:id/entities': ['name', 'type'], 'POST /api/novels/:id/relationships': ['from', 'to', 'label'], 'POST /api/novels/:id/secrets': ['title'], 'POST /api/novels/:id/chapters': ['title'], 'POST /api/novels/:id/chat': ['characterId', 'message'], 'POST /api/novels/:id/chat/:messageId/notes': ['characterId'], 'POST /api/novels/:id/chat/:messageId/canon': ['characterId'], 'POST /api/novels/:id/branches': ['name'], 'POST /api/novels/:id/branches/:branchId/merge': ['ideas'], 'POST /api/novels/:id/events': ['title'], 'POST /api/novels/:id/memory': ['text'], 'POST /api/novels/:id/assets': ['name', 'url'],
+  'POST /api/novels': ['title'], 'POST /api/novels/:id/entities': ['name', 'type'], 'POST /api/novels/:id/relationships': ['from', 'to', 'label'], 'POST /api/novels/:id/secrets': ['title'], 'POST /api/novels/:id/chapters': ['title'], 'POST /api/novels/:id/chat': ['characterId', 'message'], 'POST /api/novels/:id/chat/:messageId/notes': ['characterId'], 'POST /api/novels/:id/chat/:messageId/canon': ['characterId'], 'POST /api/novels/:id/branches': ['name'], 'POST /api/novels/:id/branches/:branchId/merge': ['ideas'], 'POST /api/novels/:id/events': ['title'], 'POST /api/novels/:id/memory': ['text'], 'POST /api/novels/:id/assets': ['name', 'url'], 'POST /api/novels/:id/memories': ['title', 'body'], 'POST /api/novels/:id/plot': ['name'], 'POST /api/novels/:id/plot/:versionId/nodes': ['title'], 'POST /api/novels/:id/plot/:versionId/nodes/:nodeId/connect': ['targetNodeId'], 'POST /api/novels/:id/plot/:versionId/nodes/:nodeId/disconnect': ['targetNodeId'], 'POST /api/novels/:id/coauthor': ['action'],
 };
 const getBranch = (novel, id) => { const branch = novel.branches.find(b => b.id === id); if (!branch) throw fail(404, 'Branch not found.'); return branch; };
 const entity = (data, id, label = 'Entity', character = false) => { const found = data.entities.find(e => e.id === id); if (!found) throw fail(404, `${label} not found.`); if (character && found.type !== 'Character') throw fail(400, 'This entity is not a character.'); return found; };

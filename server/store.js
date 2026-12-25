@@ -23,10 +23,12 @@ export class Store {
     if (schema < 2) { this.data.schemaVersion = 2; migrated = true; }
     if (schema < 3) { this.data.schemaVersion = 3; migrated = true; }
     if (schema < 4) { this.data.schemaVersion = 4; migrated = true; }
+    if (schema < 5) { this.data.schemaVersion = 5; migrated = true; }
     for (const key of ['accounts', 'sessions', 'passwordResets', 'emailVerifications', 'files', 'journals', 'reading', 'community', 'notifications']) if (!Array.isArray(this.data[key])) { this.data[key] = []; migrated = true; }
     if (!this.data.aiUsage || typeof this.data.aiUsage !== 'object' || Array.isArray(this.data.aiUsage)) { this.data.aiUsage = {}; migrated = true; }
     for (const novel of this.data.novels || []) {
       if (!novel.publication) { novel.publication = { visibility: 'private', chapters: {}, warnings: [] }; migrated = true; }
+      for (const key of ['memories', 'consistencyIssues', 'plotVersions']) if (!Array.isArray(novel[key])) { novel[key] = []; migrated = true; }
       for (const branch of novel.branches || []) if (branch.data?.entities) {
         migrated = initializePositions(branch.data) || migrated;
         if (!Array.isArray(branch.data.mangaProjects)) { branch.data.mangaProjects = []; migrated = true; }
