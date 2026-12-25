@@ -161,6 +161,85 @@ test('HTTP: files are owner-private by default, public only when chosen, validat
   } finally { fs.rmSync(uploadDir, { recursive: true, force: true }); }
 });
 
+
+/* ---------------- Phase 4: moderation, notifications, portraits, manga consistency ---------------- */
+
+import { buildStoryboard as buildStoryboardPhase4 } from '../server/manga.js';
+import { makeSeed as makeSeedPhase4 } from '../server/seed.js';
+
+test('manga panels carry character appearance locks and dialogue attribution', () => {
+  const data = makeSeedPhase4().branches[0].data;
+  const kael = data.entities.find(e => e.id === 'kael');
+  kael.profile = { appearance: 'scarred left hand, ash-dark coat' };
+  data.chapters = [{ id: 'cx', number: 5, title: 'Gate', content: 'Kael gripped the gate. “We leave now,” Lyra said.\n\nLyra lit the lantern.' }];
+  const project = buildStoryboardPhase4(data, { chapterId: 'cx', style: 'Japanese manga' });
+  const dialogue = project.panels.find(p => p.speech.length);
+  assert.ok(dialogue);
+  assert.equal(dialogue.speech[0].speaker, 'Lyra Ashford');
+  assert.ok(dialogue.characters.some(c => c.id === 'kael' && c.appearance.includes('scarred left hand')));
+  assert.ok(dialogue.prompt.includes('consistent character appearance'), dialogue.prompt);
+  assert.ok(project.consistencyRefs.some(c => c.id === 'kael'));
+  assert.equal(dialogue.camera, 'Two-shot');
+});
+
+test('HTTP: moderation queue, notification management, portrait errors, reference images', async () => {
+  const server = await start();
+  const alice = await register(server, 'Alice Mod', 'alice-mod@example.com');
+  const bob = await register(server, 'Bob Reader', 'bob-mod@example.com');
+  const novel = await request(server, '/novels', { method: 'POST', cookie: alice.cookie, body: { title: 'Mod Story' } });
+  const id = novel.data.id;
+  const chapter = await request(server, `/novels/${id}/chapters`, { method: 'POST', cookie: alice.cookie, body: { title: 'One', content: 'Public words.' } });
+  const chapterId = chapter.data.data.chapters[0].id;
+  assert.equal((await request(server, `/novels/${id}/publication`, { method: 'PATCH', cookie: alice.cookie, body: { visibility: 'public', chapters: { [chapterId]: { published: true } } } })).status, 200);
+  const comment = await request(server, `/reader/${id}/community`, { method: 'POST', cookie: bob.cookie, body: { type: 'comment', text: 'A comment worth moderating.' } });
+  assert.equal(comment.status, 200);
+  const community = await request(server, `/reader/${id}/community`);
+  const item = community.data[0];
+  assert.ok(item?.id);
+  // notifications: alice notified, bob sees none of alice's
+  const unread = await request(server, '/notifications?unread=1', { cookie: alice.cookie });
+  assert.ok(unread.data.some(n => n.message.includes('Mod Story')));
+  assert.equal((await request(server, '/notifications', { cookie: bob.cookie })).data.length, 0);
+  const readAll = await request(server, '/notifications/read-all', { method: 'PATCH', cookie: alice.cookie, body: {} });
+  assert.equal(readAll.status, 200);
+  assert.ok(readAll.data.updated >= 1);
+  assert.equal((await request(server, '/notifications?unread=1', { cookie: alice.cookie })).data.length, 0);
+  const all = await request(server, '/notifications', { cookie: alice.cookie });
+  const first = all.data[0];
+  assert.equal((await request(server, `/notifications/${first.id}`, { method: 'DELETE', cookie: bob.cookie })).status, 404);
+  assert.equal((await request(server, `/notifications/${first.id}`, { method: 'DELETE', cookie: alice.cookie })).status, 200);
+  // moderation queue lifecycle
+  assert.equal((await request(server, '/reader/moderation', { cookie: alice.cookie })).data.total, 0);
+  assert.equal((await request(server, `/reader/${id}/report`, { method: 'POST', cookie: bob.cookie, body: { itemId: item.id } })).status, 200);
+  const queue = await request(server, '/reader/moderation', { cookie: alice.cookie });
+  assert.equal(queue.data.total, 1);
+  assert.equal(queue.data.items[0].reports, 1);
+  assert.equal((await request(server, '/reader/moderation', { cookie: bob.cookie })).data.total, 0);
+  assert.equal((await request(server, `/reader/${id}/moderate/${item.id}`, { method: 'PATCH', cookie: alice.cookie, body: { hidden: true } })).status, 200);
+  assert.equal((await request(server, `/reader/${id}/community`)).data.length, 0);
+  assert.equal((await request(server, `/reader/${id}/moderate/${item.id}`, { method: 'PATCH', cookie: alice.cookie, body: { hidden: false } })).status, 200);
+  assert.equal((await request(server, `/reader/${id}/community`)).data.length, 1);
+  // character portrait without a configured provider fails honestly
+  const withChar = await request(server, `/novels/${id}/entities`, { method: 'POST', cookie: alice.cookie, body: { name: 'Kael', type: 'Character' } });
+  const cid = withChar.data.data.entities.at(-1).id;
+  const portrait = await request(server, `/novels/${id}/characters/${cid}/portrait`, { method: 'POST', cookie: alice.cookie, body: {} });
+  assert.equal(portrait.status, 503);
+  assert.match(portrait.data.error, /not configured|COMFYUI|OPENAI/);
+  // reference images: attach asset, list with role, sheet includes it, detach
+  const assetRes = await request(server, `/novels/${id}/assets`, { method: 'POST', cookie: alice.cookie, body: { name: 'Kael ref', type: 'Reference', url: '/assets/kael.jpg', entityId: cid } });
+  assert.equal(assetRes.status, 201, JSON.stringify(assetRes.data));
+  const assetId = assetRes.data.data.assets.at(-1).id;
+  assert.equal((await request(server, `/novels/${id}/characters/${cid}/references`, { method: 'POST', cookie: alice.cookie, body: { assetId, role: 'turnaround' } })).status, 200);
+  const images = await request(server, `/novels/${id}/characters/${cid}/images`, { cookie: alice.cookie });
+  assert.equal(images.data.images.length, 1);
+  assert.equal(images.data.images[0].role, 'turnaround');
+  const sheet = await request(server, `/novels/${id}/characters/${cid}/reference-sheet`, { cookie: alice.cookie });
+  assert.equal(sheet.data.sheet.referenceImages[0].role, 'turnaround');
+  assert.equal((await request(server, `/novels/${id}/characters/${cid}/references/${assetId}`, { method: 'DELETE', cookie: alice.cookie })).status, 200);
+  const sheet2 = await request(server, `/novels/${id}/characters/${cid}/reference-sheet`, { cookie: alice.cookie });
+  assert.equal(sheet2.data.sheet.referenceImages.length, 0);
+});
+
 test.after(async () => {
   for (const server of servers) {
     if (server.child.exitCode === null && server.child.signalCode === null) { server.child.kill(); await new Promise(resolve => server.child.once('exit', resolve)); }

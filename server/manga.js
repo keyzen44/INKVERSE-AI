@@ -39,14 +39,22 @@ function mentionedCharacters(source, characters) {
   const lower = source.toLowerCase();
   return characters.filter(c => lower.includes(c.name.toLowerCase()) || lower.includes(c.name.split(' ')[0].toLowerCase()));
 }
+function appearanceOf(character, secrets, knownIds, chapter) {
+  const raw = character.profile?.appearance || character.profile?.physicalDescription || character.description || '';
+  return redactSecretText(String(raw).slice(0, 220), secrets, knownIds, chapter).trim();
+}
+
 function extractSpeech(source, characters) {
   const speech = [];
   const pattern = /[“"]([^”"]{2,240})[”"]/g;
   let match;
   while ((match = pattern.exec(source)) && speech.length < 4) {
+    const after = source.slice(match.index + match[0].length, match.index + match[0].length + 140);
+    const attribution = /^[^A-Za-z]{0,4}([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\s+(?:said|asked|whispered|replied|murmured|called|answered)/.exec(after);
+    const attributed = attribution ? characters.find(c => c.name.toLowerCase() === attribution[1].toLowerCase() || c.name.split(' ')[0].toLowerCase() === attribution[1].toLowerCase().split(' ')[0]) : null;
     const before = source.slice(Math.max(0, match.index - 160), match.index);
     const mentioned = mentionedCharacters(before, characters);
-    const speaker = mentioned.at(-1)?.name || characters[0]?.name || 'Unknown';
+    const speaker = attributed?.name || mentioned.at(-1)?.name || characters[0]?.name || 'Unknown';
     speech.push({ speaker, text: match[1].trim() });
   }
   return speech;
@@ -90,27 +98,33 @@ export function buildStoryboard(data, options = {}) {
     const known = new Set(mentioned.map(c => c.id));
     const safeSource = redactSecretText(chunk, data.secrets || [], known, chapterNumber);
     const location = locations.find(e => safeSource.toLowerCase().includes(e.name.toLowerCase()) || safeSource.toLowerCase().includes(e.name.replace(/^the /i, '').toLowerCase()));
-    const camera = CAMERAS[index % CAMERAS.length];
+    const speech = extractSpeech(safeSource, characters);
+    const camera = speech.length ? 'Two-shot' : CAMERAS[index % CAMERAS.length];
     const expression = inferExpression(safeSource);
     const pose = inferPose(safeSource);
     const background = location ? `${location.name}: ${location.description || 'story location'}` : 'the current story location';
     const cast = mentioned.length ? mentioned.map(c => c.name).join(', ') : 'the scene characters';
+    const panelCharacters = mentioned.map(c => ({ id: c.id, name: c.name, appearance: appearanceOf(c, data.secrets || [], known, chapterNumber) }));
+    const appearanceLock = panelCharacters.filter(c => c.appearance).map(c => `${c.name}: ${c.appearance}`).join('; ');
     return {
       id: uid('panel'),
       order: index + 1,
       source: safeSource.slice(0, 600),
       description: `${camera} of ${cast} — ${pose} (${expression}). Setting: ${background}.`,
-      prompt: `${camera}, ${cast}, ${pose}, expression ${expression}, background ${background}, ${style} style, no text, no speech bubbles`,
+      prompt: `${camera}, ${cast}, ${pose}, expression ${expression}, background ${background}, ${style} style${appearanceLock ? `, consistent character appearance — ${appearanceLock}` : ''}, no text, no speech bubbles`,
       expression,
       pose,
       camera,
       background,
-      speech: extractSpeech(safeSource, characters),
+      speech,
+      characters: panelCharacters,
       image: '',
       regenCount: 0,
     };
   });
+  const consistencyRefs = [...new Map(panels.flatMap(p => p.characters || []).map(c => [c.id, c])).values()];
   return {
+    consistencyRefs,
     id: uid('manga'),
     chapterId: chapter?.id || null,
     chapterNumber,
@@ -135,7 +149,8 @@ export function regeneratePanel(panel) {
   panel.pose = pose;
   panel.regenCount = next;
   panel.description = panel.description.replace(/^[^—]+—/, `${camera} —`).replace(/\([^)]+\)\./, `(${expression}).`);
-  panel.prompt = `${camera}, ${pose}, expression ${expression}, ${panel.background || ''}, variant ${next}, no text, no speech bubbles`;
+  const lock = (panel.characters || []).filter(c => c.appearance).map(c => `${c.name}: ${c.appearance}`).join('; ');
+  panel.prompt = `${camera}, ${pose}, expression ${expression}, ${panel.background || ''}${lock ? `, consistent character appearance — ${lock}` : ''}, variant ${next}, no text, no speech bubbles`;
   panel.image = '';
   return panel;
 }
