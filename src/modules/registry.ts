@@ -11,7 +11,7 @@
 import {
   BookHeart, BookOpen, Boxes, Brain, Clapperboard, Clock3, Feather, Film, GitBranch, Globe2, Home,
   Image, KeyRound, LayoutDashboard, MessageCircle, MessagesSquare, Milestone, Mountain, Network,
-  PersonStanding, ShieldAlert, ShieldCheck, UserRound, Users, UsersRound, Watch, Waypoints,
+  PersonStanding, ShieldAlert, ShieldCheck, UserRound, Users, UsersRound, Wand2, Watch, Waypoints,
   type LucideIcon,
 } from 'lucide-react';
 import type { View } from '../types';
@@ -34,11 +34,11 @@ export const domains: DomainModule[] = [
   { id: 'home', label: 'Dashboard', description: 'Personalised home: continue writing, recent work, reading and quick actions.', views: ['dashboard', 'overview'], server: ['foundation.js'] },
   { id: 'auth', label: 'Authentication', description: 'Registration, login, recovery, verification and session management.', views: ['account'], server: ['accounts.js', 'security.js'] },
   { id: 'profile', label: 'User profiles', description: 'Public profile fields and saved workspace/reader/writing preferences.', views: ['account'], server: ['foundation.js', 'accounts.js'] },
-  { id: 'writer', label: 'Writer Studio', description: 'Chapters, drafts, revisions, branches, plot board and writing rooms.', views: ['writing', 'graph', 'timeline', 'branches', 'plot', 'rooms', 'consistency', 'lock', 'memory'], server: ['index.js', 'engine.js', 'intelligence.js', 'rooms.js'] },
+  { id: 'writer', label: 'Writer Studio', description: 'Chapters, drafts, revisions, branches, plot board and writing rooms.', views: ['writing', 'aiStudio', 'graph', 'timeline', 'branches', 'plot', 'rooms', 'consistency', 'lock', 'memory'], server: ['index.js', 'engine.js', 'intelligence.js', 'rooms.js', 'writing-studio.js'] },
   { id: 'characters', label: 'Character Lab', description: 'Character profiles, interviews, relationships and the 3D studio.', views: ['characters', 'characters3d', 'lab', 'network', 'secrets'], server: ['characters.js', 'companion.js', 'studio3d.js'] },
   { id: 'world', label: 'World Builder', description: 'Lore, locations, timelines, 3D worlds and cinematic scenes.', views: ['world', 'worlds3d', 'scenes3d', 'timeline3d', 'animatic'], server: ['studio3d.js', 'index.js'] },
   { id: 'manga', label: 'Manga Studio', description: 'Storyboards, panels, bubbles, page composition, export and publication.', views: ['assets', 'assets3d'], server: ['manga.js', 'visuals.js'] },
-  { id: 'ai', label: 'AI Creative Engine', description: 'Provider configuration, generation modes, memory retrieval and quality guards.', views: ['writing', 'lab'], server: ['providers.js', 'engine.js', 'memory.js'] },
+  { id: 'ai', label: 'AI Creative Engine', description: 'Provider configuration, generation modes, memory retrieval and quality guards.', views: ['writing', 'aiStudio', 'lab'], server: ['providers.js', 'engine.js', 'memory.js', 'writing-studio.js', 'rough-work.js'] },
   { id: 'journal', label: 'Personal Journal', description: 'Owner-only entries, sharing, consent-gated reflection and export.', views: ['journal'], server: ['journal.js'] },
   { id: 'reader', label: 'Reader experience', description: 'Discovery, novel and manga reading, library, community and reviews.', views: ['reader', 'community'], server: ['reader.js', 'community.js', 'manga.js'] },
   { id: 'publishing', label: 'Publishing', description: 'Publication scopes, chapter scheduling, exports and preview links.', views: ['overview'], server: ['index.js', 'studio.js', 'reader.js'] },
@@ -64,6 +64,7 @@ export const navigation: NavItem[] = [
   { id: 'dashboard', label: 'Dashboard', icon: Home, group: 'WORKSPACE', hint: 'Your personalised home' },
   { id: 'overview', label: 'Overview', icon: LayoutDashboard, group: 'STORY' },
   { id: 'writing', label: 'Writing studio', icon: Feather, group: 'STORY' },
+  { id: 'aiStudio', label: 'AI studio', icon: Wand2, group: 'STORY', hint: 'Tools, structure, versions' },
   { id: 'graph', label: 'Story graph', icon: Network, group: 'STORY' },
   { id: 'timeline', label: 'Timeline', icon: Clock3, group: 'STORY' },
   { id: 'branches', label: 'Story branches', icon: GitBranch, group: 'STORY', badge: 'branches' },

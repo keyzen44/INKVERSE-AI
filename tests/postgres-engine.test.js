@@ -104,7 +104,7 @@ test('migrations 001-003 apply against real PostgreSQL and are idempotent', { sk
   const pool = await engine();
   t.after(() => pool.end().catch(() => {}));
   const first = await runMigrations(pool);
-  assert.deepEqual(first.ran, ['001_core', '002_indexes', '003_normalize', '004_intelligence', '005_phase2', '006_phase3', '007_foundation']);
+  assert.deepEqual(first.ran, ['001_core', '002_indexes', '003_normalize', '004_intelligence', '005_phase2', '006_phase3', '007_foundation', '008_writing_studio']);
   const second = await runMigrations(pool);
   assert.deepEqual(second.ran, []);
   const { rows } = await pool.query("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename");
@@ -180,7 +180,7 @@ test('Phase 1 foundation tables mirror accounts, profiles, preferences, activity
   const count = async (sql, params = []) => Number((await pool.query(sql, params)).rows[0].c);
 
   await backend.saveNow({
-    schemaVersion: 8,
+    schemaVersion: 9,
     accounts: [{ id: 'user-1', email: 'alice@example.com', name: 'Alice', penName: 'A. L. Verne', bio: 'Quiet apocalypses.', role: 'both', salt: 'salt-1', hash: 'hash-1', pronouns: 'she/her', website: 'https://example.com', avatarUrl: '', preferences: { theme: 'light', writing: { dailyGoal: 1200 } }, created: '2026-12-01T00:00:00Z' }],
     sessions: [{ hash: 'a'.repeat(64), userId: 'user-1', expires: Date.now() + 86400000, created: '2026-12-01T00:00:00Z' }],
     journals: [{ id: 'journal-1', ownerId: 'user-1', privacy: 'private', date: '2026-12-20', title: 'A private day', content: 'Only mine.', tags: [], mood: 'calm' }],
@@ -188,6 +188,7 @@ test('Phase 1 foundation tables mirror accounts, profiles, preferences, activity
     novels: [{
       id: 'novel-1', ownerId: 'user-1', title: 'Foundation', genre: 'Fantasy', publication: { visibility: 'private', chapters: {} },
       worlds3d: [{ id: 'world-1', name: 'Glass Harbour', terrain: 'coast' }],
+      aiHistory: [{ id: 'gen-1', tool: 'enhance-narration', provider: 'ollama', model: 'inkverse-test', chapterId: 'chapter-1', inputChars: 120, output: 'Polished prose.', status: 'accepted', created: '2026-12-20T11:00:00Z', latencyMs: 420 }],
       branches: [{
         id: 'main', name: 'Main storyline', status: 'active', forkChapter: 0,
         data: {
@@ -209,6 +210,7 @@ test('Phase 1 foundation tables mirror accounts, profiles, preferences, activity
   assert.equal(await count('SELECT count(*) AS c FROM story_scenes'), 1);
   assert.equal(await count('SELECT count(*) AS c FROM worlds'), 1);
   assert.equal(await count('SELECT count(*) AS c FROM story_assets'), 1);
+  assert.equal(await count('SELECT count(*) AS c FROM ai_generations WHERE tool = $1 AND status = $2', ['enhance-narration', 'accepted']), 1, 'AI generations mirror with their status');
 
   // FK cascades: removing the story clears its scenes/worlds/assets, removing
   // the account clears profile, preferences, sessions and activity.
@@ -216,6 +218,7 @@ test('Phase 1 foundation tables mirror accounts, profiles, preferences, activity
   assert.equal(await count('SELECT count(*) AS c FROM story_scenes'), 0);
   assert.equal(await count('SELECT count(*) AS c FROM worlds'), 0);
   assert.equal(await count('SELECT count(*) AS c FROM story_assets'), 0);
+  assert.equal(await count('SELECT count(*) AS c FROM ai_generations'), 0);
 
   await pool.query('DELETE FROM users WHERE id = $1', ['user-1']);
   assert.equal(await count('SELECT count(*) AS c FROM profiles'), 0);

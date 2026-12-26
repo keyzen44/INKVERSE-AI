@@ -121,11 +121,17 @@ export function aiGuard(env = process.env) {
   };
 }
 
+const safeCode = code => typeof code === 'string' && /^[a-z][a-z0-9_]{2,39}$/.test(code) ? code : '';
 export function safeError(error, _req, res, _next) {
   const status = error.status || error.statusCode || 500;
-  if (status >= 500) { if (error.expose && status !== 500) return res.status(status).json({ error: error.message }); console.error('Inkverse request failed.'); return res.status(500).json({ error: 'Something went wrong. Please try again.' }); }
+  // Machine-readable reason codes let the client act on failures (provider
+  // unconfigured, invalid JSON, cancelled…) without parsing prose. Only
+  // lowercase identifiers are echoed — Node/Express codes never leak.
+  const code = safeCode(error.code);
+  const withCode = body => code ? { ...body, code } : body;
+  if (status >= 500) { if (error.expose && status !== 500) return res.status(status).json(withCode({ error: error.message })); console.error('Inkverse request failed.'); return res.status(500).json({ error: 'Something went wrong. Please try again.' }); }
   const secrets = [process.env.OPENAI_API_KEY, process.env.INKVERSE_API_TOKEN].filter(Boolean);
   const known = (error.expose || (error.status && !error.code && !error.type)) && !(error instanceof URIError) && !secrets.some(secret => error.message?.includes(secret));
   const message = error.type === 'entity.parse.failed' || error instanceof URIError ? 'Invalid request.' : status === 413 ? 'Request body is too large.' : status === 415 ? 'Use application/json for request bodies.' : known ? error.message : status === 400 ? 'Invalid request.' : status === 404 ? 'Not found.' : 'The request could not be completed.';
-  res.status(status).json({ error: message });
+  res.status(status).json(withCode({ error: message }));
 }

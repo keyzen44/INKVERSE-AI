@@ -24,6 +24,11 @@ destructively) and backs up the previous file to `<INKVERSE_DATA_FILE>.bak`:
 
 - **v8** (Phase 1) — adds the `activity` array (dashboard "recently opened"
   feed). Additive; older documents backfill an empty array on boot.
+- **v9** (AI writer studio) — adds `trash` (soft-deleted novels with
+  `trashedAt`/`trashedBy`, newest 50), `aiSettings` (provider, base URL,
+  model, temperature, max tokens) and a per-novel `aiHistory` array
+  (newest 40 generations). Additive; older documents backfill empty values on
+  boot and the previous file is copied to `<INKVERSE_DATA_FILE>.bak`.
 
 ## SQL migrations (`server/db/migrations/`)
 
@@ -68,6 +73,14 @@ provides genuine benefit; hot entities are additionally indexed relationally.
   written — so profiles/preferences/activity have real FK targets. JSON store
   schema moved to **v8**.
 
+- **008_writing_studio** — AI generation history (`ai_generations`: tool,
+  provider, model, chapter, `status` check-constrained to
+  streaming/suggested/accepted/rejected/dismissed/cancelled/error, input/output
+  char counts, latency, error text, payload jsonb), FK-cascading from `novels`
+  with `(novel_id, created_at DESC)` and `(tool, status)` indexes. The JSON
+  store schema moved to **v9**. Suggestion text lives in the document; the
+  mirror exists for auditing and analytics, never to apply edits.
+
 - **006_phase3** — Phase 3 mirrors: `character_locks` (per-character
   identity snapshots + verifications in jsonb), `collaboration_rooms`
   (rooms with members/comments/suggestions in jsonb), `companion_data`
@@ -102,7 +115,7 @@ Operational notes:
 
 ## Verification
 
-`tests/postgres-engine.test.js` runs migrations 001–007, the mirror sync
+`tests/postgres-engine.test.js` runs migrations 001–008, the mirror sync
 (including FK cascades), transaction rollback on failure, and backup/restore
 against real PostgreSQL semantics — via PGlite (PostgreSQL compiled to WASM)
 by default, or a real server when `INKVERSE_PG_URL` is set:

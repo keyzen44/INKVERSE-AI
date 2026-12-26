@@ -60,6 +60,53 @@ for another account's story.
 - `GET /novels/:id/manuscript?format=md|txt|pdf|docx|epub`.
 - `POST /novels/:id/memory`; `PATCH/DELETE /novels/:id/memory/:memoryId` — classifications `CANON`, `DRAFT`, `AI SUGGESTION`, `SECRET`, `RETCONNED`.
 
+## Advanced AI writer studio (Phase 2 build-out)
+
+Distinct from the earlier "Phase 2 — 3D world building" section below: this is
+the writer studio shipped as `docs/PHASE2_AI_STUDIO.md`. Every route requires an
+identity and an owned story (404 otherwise); every suggestion is a proposal.
+
+- `GET/PUT /novels/:id/structure` — premise, synopsis, themes, subplots and
+  `acts → chapters → scenes` (≤ 6 acts, ≤ 12 chapters/act, ≤ 8 scenes/chapter).
+- `POST /novels/:id/structure/generate` — `{mode: "auto" | "ai" | "template",
+  instructions?}`; `template` never calls a model.
+- `POST /novels/:id/structure/chapters` — materialise the saved structure into
+  chapters + scenes (idempotent).
+- `POST /novels/:id/rough-work/analyze` — `{text}`; deterministic, no provider.
+  Returns `characters`, `locations`, `events`, `conflict`, `emotions`,
+  `progression`, `missing`.
+- `POST /novels/:id/rough-work/transform` — `{text, instructions?}`; SSE prose.
+- `POST /novels/:id/ai/tools/:tool` — `{selection?, instructions?, where?}`;
+  SSE `start / token / done / error`. Tools: `improve-grammar`,
+  `enhance-narration`, `generate-dialogue`, `expand-description`,
+  `emotional-depth`, `improve-pacing`, `generate-suspense`,
+  `rewrite-selection`, `continue-story`, `alternative-versions`,
+  `summary-to-scenes`, `chapter-titles`. Never writes the chapter.
+- `GET /novels/:id/ai/history` — newest 40 generations with
+  `status ∈ streaming | suggested | accepted | rejected | dismissed |
+  cancelled | error`.
+- `POST /novels/:id/ai/history/:generationId/status` — `{status}` (author's
+  decision) and `DELETE /novels/:id/ai/history` — clear the list.
+- `GET /novels/:id/chapters/:chapterId/versions`,
+  `POST /novels/:id/chapters/:chapterId/restore` — `{version}`; a restore keeps
+  the replaced text as a new version.
+- `PATCH /novels/:id/meta` — title, genre, category, status, series, tags
+  (≤ 10), description. Validated against `STORY_CATEGORIES`.
+- `DELETE /novels/:id` — soft delete into the trash; returns
+  `{trashed: true, restore: "POST /api/trash/:id/restore"}`.
+- `GET /trash`, `POST /trash/:id/restore`, `DELETE /trash/:id` — purge requires
+  `{confirm: true}`. The trash keeps the newest 50 stories.
+- `GET/PUT /ai/runtime` — provider, baseUrl, model, temperature (0–1.5),
+  maxTokens; the response includes the discovered `runtime.models`.
+- `POST /ai/runtime/test` — one real completion with the configured model.
+
+Error bodies always carry a lowercase `code`: `provider_unconfigured` (503),
+`provider_invalid_json`, `provider_error`, `cancelled`, `validation`.
+
+SSE contract: `start {generationId, provider, model, temperature}`,
+`token {delta}`, `done {generationId, text, provider, model, usage, latencyMs}`,
+`error {message, code}`.
+
 ## AI and visuals
 
 - `POST /novels/:id/generate` — `prompt`, `style`, `controls`, optional `mode`, `creativity`, `perspective`, `tone`, `genre`, `language`, `targetWords`, `model`.

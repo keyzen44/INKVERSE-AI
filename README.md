@@ -30,6 +30,8 @@ npm start
 npm run test:ui
 # Dashboard, auth preferences and responsive home page only
 npm run test:dashboard
+# AI writer studio journey (editor formatting, streaming tools, trash, versions)
+npm run test:studio
 # Manga publishing + public manga reader flow only
 npm run test:manga:ui
 # Run just the responsive design checks (also available with -- --light-only)
@@ -63,6 +65,7 @@ npm run test:ui
 - **Secrets:** a visual knowledge matrix tracks knows, suspects, misunderstands, does not know, and has evidence; planned/actual revelations and consequences are editable.
 - **Roleplay lab:** five exploratory modes, context-aware replies, Save to Character Notes, and explicit Make Canon actions.
 - **Writing studio:** eight-stage pipeline, 15 writing modes plus custom direction, eight adjustable controls, structured scene plans, continuity checks, and writer-approved drafts.
+- **AI writer studio** (`#aiStudio`): rich-text editor with headings, dialogue, scene breaks, find/replace and autosave; a rough-work analyser that works offline; twelve streaming AI tools (grammar, narration, dialogue, description, emotion, pacing, suspense, rewrite, continue, alternatives, summary→scenes, titles) shown side-by-side for accept/reject/regenerate/undo; an editable premise → acts → chapters → scenes structure generator; recoverable story deletion; provider settings for Ollama and OpenAI-compatible servers with a real connection test and per-story generation history. Manual writing never needs a model, and no suggestion is ever applied automatically.
 - **Branches:** isolated timelines, states, secrets, chapters, and memory; compare, merge selected ideas, archive/restore, and promote with an archived backup of the original.
 - **World bible and visuals:** connected locations, objects, organizations, rules, abilities, mysteries, plot threads, and image assets.
 - **Manga studio and reader:** convert a chapter into a storyboard, generate panel artwork with character appearance locks, compose speech/thought/narration/SFX bubbles separately from the art, publish the chapter, and read it page-by-page or as a continuous webtoon with zoom, direction, bookmarks and per-reader progress. Export as PNG/JPEG pages (ZIP), chapter PDF or a webtoon strip.
@@ -171,6 +174,7 @@ The root URL shows the cinematic landing page. The existing workspace remains at
 ## Deployment and project documentation
 
 - [API documentation](docs/API.md)
+- [Advanced AI writer studio (Phase 2)](docs/PHASE2_AI_STUDIO.md)
 - [Deployment and Docker](docs/DEPLOYMENT.md)
 - [Data migrations](docs/MIGRATIONS.md)
 - [Contributing](CONTRIBUTING.md)
@@ -178,4 +182,4 @@ The root URL shows the cinematic landing page. The existing workspace remains at
 - [Security policy](SECURITY.md)
 - [Human-perspective UI/UX audit](HUMAN_UX_AUDIT.md)
 
-By default data persists to the atomic JSON store (`data/store.json`, schema v3, with `.bak` backups). Set `DATABASE_URL` to use PostgreSQL instead: numbered SQL migrations in `server/db/migrations/` run idempotently on startup (`npm run db:migrate` runs them manually), the store document is kept in `inkverse_store` (jsonb) with relational identity tables (`users`, `sessions`, `password_resets`, `novels`, `journal_entries`, `reading_progress`), and saves are written through with debounced upserts while the JSON file remains a local mirror. `compose.yaml` includes a health-checked PostgreSQL service wired to the app via `DATABASE_URL`. See `DATABASE_SCHEMA.md` and `docs/MIGRATIONS.md` for schema details and remaining limitations.
+By default data persists to the atomic JSON store (`data/store.json`, schema v9, with `.bak` backups). Set `DATABASE_URL` to use PostgreSQL instead: numbered SQL migrations in `server/db/migrations/` run idempotently on startup (`npm run db:migrate` runs them manually), the store document is kept in `inkverse_store` (jsonb) with relational identity tables (`users`, `sessions`, `password_resets`, `novels`, `journal_entries`, `reading_progress`), and saves are written through with debounced upserts while the JSON file remains a local mirror. `compose.yaml` includes a health-checked PostgreSQL service wired to the app via `DATABASE_URL`. See `DATABASE_SCHEMA.md` and `docs/MIGRATIONS.md` for schema details and remaining limitations.

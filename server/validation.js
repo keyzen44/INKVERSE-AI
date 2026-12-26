@@ -197,6 +197,18 @@ const schemas = {
   'PATCH /api/novels/:id/monetization/settings': { supportIntent: boolValue, message: text(500) },
   'POST /api/novels/:id/monetization/checkout-intent': { amountCents: integer(50, 1000000) },
   'POST /api/novels/:id/graph/reset': {},
+
+  // Phase 2 — advanced AI writer studio
+  'PATCH /api/novels/:id/meta': { title: text(160, 1), genre: text(80), description: text(4000), category: text(60), tags: list(text(32), 10, false), series: text(120), status: choice(['draft', 'in-progress', 'revising', 'complete', 'archived']) },
+  'PUT /api/novels/:id/structure': { structure: object, premise: text(4000), synopsis: text(4000), themes: list(text(80), 8, false), subplots: list(object, 8), acts: list(object, 6), climax: object, resolution: object },
+  'POST /api/novels/:id/structure/generate': { mode: choice(['auto', 'ai', 'template']), acts: integer(1, 6), chaptersPerAct: integer(1, 12) },
+  'POST /api/novels/:id/structure/chapters': { structure: object },
+  'POST /api/novels/:id/rough-work/analyze': { text: text(60000), chapterId: nullable(identifier) },
+  'POST /api/novels/:id/rough-work/transform': { text: text(20000), chapterId: nullable(identifier), instruction: text(800) },
+  'POST /api/novels/:id/ai/tools/:tool': { chapterId: nullable(identifier), characterId: nullable(identifier), selection: text(8000), text: text(24000), instruction: text(1500), tone: text(120), model: text(120), temperature: finite(0, 1.5) },
+  'POST /api/novels/:id/ai/history/:generationId/status': { status: choice(['accepted', 'rejected', 'dismissed']) },
+  'DELETE /api/trash/:id': { confirm: boolValue },
+  'PUT /api/ai/runtime': { model: nullable(text(120)), temperature: finite(0, 1.5) },
 };
 const required = {
   'POST /api/novels': ['title'], 'POST /api/novels/:id/entities': ['name', 'type'], 'POST /api/novels/:id/relationships': ['from', 'to', 'label'], 'POST /api/novels/:id/secrets': ['title'], 'POST /api/novels/:id/chapters': ['title'], 'POST /api/novels/:id/chat': ['characterId', 'message'], 'POST /api/novels/:id/chat/:messageId/notes': ['characterId'], 'POST /api/novels/:id/chat/:messageId/canon': ['characterId'], 'POST /api/novels/:id/branches': ['name'], 'POST /api/novels/:id/branches/:branchId/merge': ['ideas'], 'POST /api/novels/:id/events': ['title'], 'POST /api/novels/:id/memory': ['text'], 'POST /api/novels/:id/assets': ['name', 'url'], 'POST /api/novels/:id/memories': ['title', 'body'], 'POST /api/novels/:id/plot': ['name'], 'POST /api/novels/:id/plot/:versionId/nodes': ['title'], 'POST /api/novels/:id/plot/:versionId/nodes/:nodeId/connect': ['targetNodeId'], 'POST /api/novels/:id/plot/:versionId/nodes/:nodeId/disconnect': ['targetNodeId'], 'POST /api/novels/:id/coauthor': ['action'], 'POST /api/novels/:id/worlds3d': ['name'], 'POST /api/novels/:id/worlds3d/:worldId/objects': ['name'], 'PUT /api/novels/:id/worlds3d/:worldId/layout': ['objects'], 'POST /api/novels/:id/worlds3d/:worldId/objects/:objectId/connect': ['targetObjectId'], 'POST /api/novels/:id/worlds3d/:worldId/objects/:objectId/disconnect': ['targetObjectId'], 'POST /api/novels/:id/characters/:characterId/design/outfits': ['name', 'params'], 'POST /api/novels/:id/scenes3d/from-template': ['templateId'],
@@ -227,7 +239,9 @@ export function validateRequest(req, store) {
   if (body.branchId !== undefined) identifier(body.branchId, 'branch ID');
   if (req.query.branchId !== undefined) identifier(req.query.branchId, 'branch ID');
   if (body.branchId && req.query.branchId && body.branchId !== req.query.branchId) throw fail(400, 'Conflicting branch IDs.');
-  const novel = req.params.id ? store.novel(req.params.id) : null;
+  // Only /api/novels/* routes treat `:id` as a story id. Trash, rooms and reader
+  // routes carry their own ids (a trashed story is deliberately not in store.novels).
+  const novel = String(req.route?.path || '').startsWith('/api/novels') && req.params.id ? store.novel(req.params.id) : null;
   const current = novel ? getBranch(novel, body.branchId || req.query.branchId || novel.activeBranchId || novel.mainBranchId) : null;
   if (current) req.inkverseBranchId = current.id;
   if (modelUpload) return; // raw model bytes: identifiers/branch checked above, payload validated by the upload handler

@@ -184,6 +184,23 @@ export async function syncRelationalMirror(pool, data) {
       }
       if (worldIds.length) await query('DELETE FROM worlds WHERE novel_id = $1 AND id <> ALL($2::text[])', [novel.id, worldIds]);
       else await query('DELETE FROM worlds WHERE novel_id = $1', [novel.id]);
+      const generationIds = [];
+      for (const generation of novel.aiHistory || []) {
+        generationIds.push(generation.id);
+        await query(
+          `INSERT INTO ai_generations (id, novel_id, tool, provider, model, chapter_id, status, input_chars, output_chars, latency_ms, error, created_at, data)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::timestamptz, $13::jsonb)
+           ON CONFLICT (id) DO UPDATE SET tool = EXCLUDED.tool, provider = EXCLUDED.provider, model = EXCLUDED.model,
+             chapter_id = EXCLUDED.chapter_id, status = EXCLUDED.status, input_chars = EXCLUDED.input_chars,
+             output_chars = EXCLUDED.output_chars, latency_ms = EXCLUDED.latency_ms, error = EXCLUDED.error, data = EXCLUDED.data`,
+          [generation.id, novel.id, generation.tool || '', generation.provider || '', generation.model || '', generation.chapterId || null,
+            generation.status || 'suggested', Number(generation.inputChars) || 0, String(generation.output || '').length,
+            Number.isFinite(Number(generation.latencyMs)) ? Number(generation.latencyMs) : null, generation.error || null,
+            generation.created || new Date().toISOString(), JSON.stringify({ ...generation, output: String(generation.output || '').slice(0, 4000) })],
+        );
+      }
+      if (generationIds.length) await query('DELETE FROM ai_generations WHERE novel_id = $1 AND id <> ALL($2::text[])', [novel.id, generationIds]);
+      else await query('DELETE FROM ai_generations WHERE novel_id = $1', [novel.id]);
     }
     const commentIds = [];
     for (const entry of data.community || []) {
