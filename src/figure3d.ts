@@ -31,7 +31,7 @@ export interface DesignParams {
   skeletonPose?: Record<string, { x: number; y: number; z: number }>;
   /** Character Creator v2 (additive): face, hair, wardrobe, accessories. */
   eyeSpacing?: number; eyeShape?: string; browThickness?: number; lipFullness?: number;
-  cheekFullness?: number; expressionIntensity?: number; handScale?: number;
+  cheekFullness?: number; expressionIntensity?: number; handScale?: number; blush?: number;
   hairLength?: number; hairHighlight?: string; bangs?: boolean;
   bottomColor?: string; shoeColor?: string; shoeStyle?: string; backdrop?: string; gloveColor?: string;
   /** Topology pipeline v2 (additive): head construction, mouth/nose topology presets,
@@ -118,14 +118,16 @@ function limb(THREE: any, length: number, radius: number, color: string, finish?
 export function buildFigure(THREE: any, design: DesignParams): any {
   const d = { ...FALLBACK_DESIGN, ...design };
   const H = Math.max(1.1, Math.min(2.4, Number(d.height) || 1.75));
-  const BUILD_MODS: Record<string, { breadth: number; hip: number; muscle: number }> = {
-    neutral: { breadth: 1, hip: 1, muscle: 1 },
-    lean: { breadth: 0.94, hip: 0.96, muscle: 0.75 },
-    athletic: { breadth: 1.06, hip: 0.99, muscle: 1.35 },
-    curvy: { breadth: 0.97, hip: 1.18, muscle: 0.9 },
-    heavy: { breadth: 1.12, hip: 1.1, muscle: 1.15 },
+  const BUILD_MODS: Record<string, { breadth: number; hip: number; muscle: number; jaw: number }> = {
+    neutral: { breadth: 1, hip: 1, muscle: 1, jaw: 1 },
+    lean: { breadth: 0.94, hip: 0.96, muscle: 0.75, jaw: 0.98 },
+    athletic: { breadth: 1.06, hip: 0.99, muscle: 1.35, jaw: 1.03 },
+    feminine: { breadth: 0.92, hip: 1.08, muscle: 0.55, jaw: 0.9 },
+    curvy: { breadth: 0.95, hip: 1.22, muscle: 0.8, jaw: 0.93 },
+    heavy: { breadth: 1.12, hip: 1.1, muscle: 1.15, jaw: 1.05 },
   };
   const buildMod = BUILD_MODS[d.buildType || 'neutral'] || BUILD_MODS.neutral;
+  const femF = (d.buildType === 'feminine' || d.buildType === 'curvy') ? 1 : 0; // feminine silhouette shaping
   const muscle = Math.max(0, Math.min(1, (Number(d.muscle) || 0) * buildMod.muscle));
   const bulk = (0.8 + (Math.max(1, Math.min(5, Number(d.build) || 3)) - 1) * 0.16) * (1 + muscle * 0.25);
   const figure = new THREE.Group();
@@ -145,8 +147,8 @@ export function buildFigure(THREE: any, design: DesignParams): any {
   const headScale = Math.max(0.8, Math.min(1.3, Number(d.headScale) || 1));
   const breadth = Math.max(0.7, Math.min(1.45, (Number(d.breadth) || 1) * buildMod.breadth));
   const faceScale = (v: any) => Math.max(0.7, Math.min(1.4, Number(v) || 1));
-  const noseScale = faceScale(d.noseSize); const earScale = faceScale(d.earSize);
-  const jawWidth = faceScale(d.jawWidth); const chinScale = faceScale(d.chinLength); const eyeScale = faceScale(d.eyeScale);
+  const noseScale = faceScale(d.noseSize) * (femF ? 0.8 : 1); const earScale = faceScale(d.earSize) * (femF ? 0.92 : 1);
+  const jawWidth = faceScale(d.jawWidth) * buildMod.jaw; const chinScale = faceScale(d.chinLength); const eyeScale = faceScale(d.eyeScale);
   const armScale = Math.max(0.85, Math.min(1.15, Number(d.armLength) || 1));
   const legScale = Math.max(0.85, Math.min(1.15, Number(d.legLength) || 1));
   const bulkX = bulk * breadth;
@@ -172,7 +174,7 @@ export function buildFigure(THREE: any, design: DesignParams): any {
       const bareLegs = d.outfitBottom === 'skirt' || d.outfitBottom === 'shorts';
       const thighMat = d.outfitBottom === 'shorts' ? bottomMat : (d.outfitBottom === 'skirt' ? skin : bottomMat);
       const calfMat = bareLegs ? skin : bottomMat;
-      const thighR = legRadius * 1.18;
+      const thighR = legRadius * 1.18 * (femF ? 1.07 : 1);
       const thigh = new THREE.Mesh(new THREE.CylinderGeometry(thighR, thighR * 0.8, thighLen, 14), thighMat);
       thigh.position.y = -thighLen / 2;
       leg.add(thigh);
@@ -188,7 +190,7 @@ export function buildFigure(THREE: any, design: DesignParams): any {
           knee.add(ring);
         }
       }
-      const calf = new THREE.Mesh(new THREE.CylinderGeometry(thighR * 0.78, thighR * 0.5, calfLen, 14), calfMat);
+      const calf = new THREE.Mesh(new THREE.CylinderGeometry(thighR * 0.78, thighR * (femF ? 0.44 : 0.5), calfLen, 14), calfMat);
       calf.position.y = -calfLen / 2;
       knee.add(calf);
       const calfBulge = new THREE.Mesh(new THREE.SphereGeometry(thighR * 0.6, 12, 10), calfMat);
@@ -281,16 +283,23 @@ export function buildFigure(THREE: any, design: DesignParams): any {
     figure.add(leg);
     legPivots.push(leg);
   }
-  if (d.outfitBottom === 'skirt') {
-    const skirt = new THREE.Mesh(new THREE.ConeGeometry(0.16 * H * bulk * hipScaleF, legLen * 0.55, 14, 1, true), bottom);
+  if (d.outfitBottom === 'skirt' && d.outfitTop !== 'dress' && d.outfitTop !== 'robe') {
+    const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.098 * H * bulk * hipScaleF, 0.16 * H * bulk * hipScaleF, legLen * 0.55, 16, 1, true), bottom);
     skirt.position.y = hipY - legLen * 0.24;
     figure.add(skirt);
+    const skirtHem = new THREE.Mesh(new THREE.TorusGeometry(0.16 * H * bulk * hipScaleF * 0.995, 0.008 * H, 6, 24), accent);
+    skirtHem.rotation.x = Math.PI / 2;
+    skirtHem.position.y = hipY - legLen * 0.24 - legLen * 0.275;
+    figure.add(skirtHem);
   }
 
   // Torso — realistic: lathe profile (waist/chest/shoulder slope); blocky: tapered cylinder.
   let torso: any;
   if (R) {
-    const profile: Array<[number, number]> = [
+    const profile: Array<[number, number]> = femF ? [
+      // Feminine hourglass: hip flare, pinched waist, rounded bust, sloping shoulders.
+      [0.001, 0], [0.066, 0.004], [0.088, 0.03], [0.09, 0.07], [0.068, 0.125], [0.069, 0.155], [0.086, 0.2], [0.095, 0.228], [0.089, 0.255], [0.07, 0.28], [0.044, 0.297], [0.001, 0.302],
+    ] : [
       [0.001, 0], [0.062, 0.004], [0.082, 0.035], [0.083, 0.09], [0.079, 0.14], [0.092, 0.2], [0.097, 0.24], [0.091, 0.268], [0.074, 0.29], [0.046, 0.3], [0.001, 0.304],
     ];
     const lathePts = profile.map(([r, y]) => new THREE.Vector2(Math.max(0.001, r * H * bulk), y * H));
@@ -336,9 +345,40 @@ export function buildFigure(THREE: any, design: DesignParams): any {
   }
   // Top-style variants (legacy tunic/shirt keep the plain torso).
   if (d.outfitTop === 'dress' || d.outfitTop === 'robe') {
-    const gown = new THREE.Mesh(new THREE.ConeGeometry(0.17 * H * bulk, legLen * 0.62, 14, 1, true), d.outfitTop === 'robe' ? mat(THREE, shade(d.outfitColor, -32), true, finish, tune) : top);
+    const gown = new THREE.Mesh(new THREE.CylinderGeometry(0.082 * H * bulk, 0.17 * H * bulk, legLen * 0.62, 18, 1, true), d.outfitTop === 'robe' ? mat(THREE, shade(d.outfitColor, -32), true, finish, tune) : top);
     gown.position.y = hipY - legLen * 0.18;
     figure.add(gown);
+    const gownHem = new THREE.Mesh(new THREE.TorusGeometry(0.17 * H * bulk * 0.995, 0.009 * H, 6, 26), accent);
+    gownHem.rotation.x = Math.PI / 2;
+    gownHem.position.y = hipY - legLen * 0.18 - legLen * 0.31;
+    figure.add(gownHem);
+    if (d.outfitTop === 'dress') {
+      const sash = new THREE.Mesh(new THREE.TorusGeometry(0.088 * H * bulk, 0.016 * H, 8, 22), accent);
+      sash.rotation.x = Math.PI / 2;
+      sash.scale.set(breadth, 1, 0.82);
+      sash.position.y = hipY + H * 0.075;
+      figure.add(sash);
+      for (const side of [-1, 1]) {
+        const wing = new THREE.Mesh(new THREE.ConeGeometry(0.026 * H, 0.05 * H, 10), accent);
+        wing.scale.set(1, 1, 0.45);
+        wing.position.set(side * 0.028 * H, shouldersY - H * 0.105, 0.075 * H * bulk);
+        wing.rotation.z = side * (Math.PI / 2 - 0.35);
+        wing.rotation.x = -0.25;
+        figure.add(wing);
+        const puff = new THREE.Mesh(new THREE.SphereGeometry(0.033 * H * bulk, 12, 10), top);
+        puff.scale.set(1, 0.8, 1);
+        puff.position.set(side * 0.115 * H * bulkX, shouldersY - H * 0.026, 0);
+        figure.add(puff);
+      }
+      const knot = new THREE.Mesh(new THREE.SphereGeometry(0.014 * H, 10, 8), accent);
+      knot.position.set(0, shouldersY - H * 0.105, 0.078 * H * bulk);
+      figure.add(knot);
+    } else {
+      const robeCollar = new THREE.Mesh(new THREE.TorusGeometry(0.06 * H * bulk, 0.011 * H, 8, 18), mat(THREE, shade(d.bottomColor || d.accentColor, -14), true, finish, tune));
+      robeCollar.rotation.x = Math.PI / 2 - 0.52;
+      robeCollar.position.y = shouldersY - H * 0.026;
+      figure.add(robeCollar);
+    }
   }
   if (d.outfitTop === 'hoodie') {
     const hood = new THREE.Mesh(new THREE.SphereGeometry(0.095 * H * bulk, 12, 10), top);
@@ -381,11 +421,11 @@ export function buildFigure(THREE: any, design: DesignParams): any {
     const upperMat = sleeveless ? skin : top;
     const foreMat = sleeveless || d.outfitTop === 'shirt' ? skin : top;
     if (R) {
-      const delt = new THREE.Mesh(new THREE.SphereGeometry(0.03 * H * bulk, 14, 10), upperMat);
+      const delt = new THREE.Mesh(new THREE.SphereGeometry(0.03 * H * bulk * (femF ? 0.88 : 1), 14, 10), upperMat);
       delt.scale.set(1.05, 1.3, 1.05);
       delt.position.y = -0.006 * H;
       shoulder.add(delt);
-      const upperR = new THREE.Mesh(new THREE.CylinderGeometry(0.027 * H * bulk, 0.034 * H * bulk, upperLen, 14), upperMat);
+      const upperR = new THREE.Mesh(new THREE.CylinderGeometry((femF ? 0.025 : 0.027) * H * bulk, (femF ? 0.031 : 0.034) * H * bulk, upperLen, 14), upperMat);
       upperR.position.y = -upperLen / 2;
       shoulder.add(upperR);
     } else {
@@ -445,7 +485,7 @@ export function buildFigure(THREE: any, design: DesignParams): any {
   const armR = armRa.shoulder;
 
   if (R) {
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(headR * 0.5, headR * 0.64, H * 0.078, 14), skin);
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(headR * (femF ? 0.42 : 0.5), headR * (femF ? 0.54 : 0.64), H * 0.078, 14), skin);
     neck.position.y = shouldersY + H * 0.03;
     figure.add(neck);
     const traps = new THREE.Mesh(new THREE.SphereGeometry(0.07 * H * bulk, 16, 10), skin);
@@ -457,7 +497,7 @@ export function buildFigure(THREE: any, design: DesignParams): any {
   // Head
   const neckY = shouldersY + H * (R ? 0.045 : 0.015);
   const head = new THREE.Group();
-  head.position.y = neckY + headR * 0.95;
+  head.position.y = neckY + headR * 0.95 - (femF ? headR * 0.12 : 0);
   let skullGeo: any;
   if (d.construction === 'box' && !R) {
     // Subdivided box spherified onto the same sphere the lat/long cranium uses:
@@ -479,6 +519,19 @@ export function buildFigure(THREE: any, design: DesignParams): any {
   skull.userData.feature = 'skull';
   skull.userData.construction = (d.construction === 'box' && !R) ? 'box' : 'sphere';
   head.add(skull);
+  if (femF) {
+    // Egg-shaped feminine taper: pinch the lower cranium toward the chin
+    // (smooth vertex displacement — no extra mesh, no visible seam).
+    const taperPos = skullGeo.attributes.position;
+    const pinchAmt = 0.3 * Math.max(0.75, Math.min(1.3, chinScale));
+    for (let vi = 0; vi < taperPos.count; vi++) {
+      const ty = Math.max(0, Math.min(1, -taperPos.getY(vi) / headR));
+      const ss = ty * ty * (3 - 2 * ty);
+      taperPos.setX(vi, taperPos.getX(vi) * (1 - pinchAmt * ss));
+      taperPos.setZ(vi, taperPos.getZ(vi) * (1 - pinchAmt * 0.7 * ss));
+    }
+    skullGeo.computeVertexNormals();
+  }
   // Eyes + brows + mouth, shaped by expression preset × intensity.
   const cl01 = (v: number) => Math.max(0, Math.min(1, v));
   const exprI = cl01(Number(d.expressionIntensity ?? 1));
@@ -501,9 +554,10 @@ export function buildFigure(THREE: any, design: DesignParams): any {
     // Realistic face: layered eyes (eyeball/iris/pupil/catchlight), sculpted nose,
     // lips, detailed ears. Expression preset still drives brows/mouth via shp/blend.
     const eyeSpacingFR = Math.max(0.8, Math.min(1.25, Number(d.eyeSpacing) || 1));
-    const eyeShapeR: Record<string, [number, number]> = { round: [1, 1], almond: [1.3, 0.78], narrow: [1.12, 0.52] };
+    const eyeShapeR: Record<string, [number, number]> = { round: [1, 1], almond: [1.3, 0.78], narrow: [1.12, 0.52], anime: [0.95, 1.28] };
+    const isAnimeEye = (d.eyeShape || 'round') === 'anime';
     const [esxR, esyR] = eyeShapeR[d.eyeShape || 'round'] || [1, 1];
-    const browThickR = Math.max(0.6, Math.min(1.6, Number(d.browThickness) || 1));
+    const browThickR = Math.max(0.6, Math.min(1.6, Number(d.browThickness) || 1)) * (femF ? 0.72 : 1);
     const lipFR = Math.max(0.7, Math.min(1.5, Number(d.lipFullness) || 1));
     const browMatR = pbr ? hairMaterial(THREE, shade(d.hairColor, -25)) : mat(THREE, shade(d.hairColor, -20), true, finish, tune);
     const eyeballMat = pbr ? new THREE.MeshPhysicalMaterial({ color: '#f4efe6', roughness: 0.14, clearcoat: 1, clearcoatRoughness: 0.18 }) : mat(THREE, '#f5f1e8', false);
@@ -520,11 +574,11 @@ export function buildFigure(THREE: any, design: DesignParams): any {
     const eyeMeshesR: any[] = [];
     const browMeshesR: any[] = [];
     const lidPivots: any[] = [];
-    const erBase = headR * 0.115 * eyeScale;
+    const erBase = headR * 0.115 * eyeScale * (femF ? 1.28 : 1);
     for (const side of [-1, 1]) {
       const er = erBase;
-      const ex = side * headR * 0.37 * jawWidth * eyeSpacingFR;
-      const ey = headR * 0.1;
+      const ex = side * headR * 0.37 * jawWidth * eyeSpacingFR * (femF ? 0.94 : 1);
+      const ey = headR * (femF ? 0.03 : 0.1);
       const ez = headR * 0.805;
       const eyeGroup = new THREE.Group();
       eyeGroup.position.set(ex, ey, ez);
@@ -534,10 +588,10 @@ export function buildFigure(THREE: any, design: DesignParams): any {
       eyeball.userData.feature = 'eye';
       eyeGroup.add(eyeball);
       eyeMeshesR.push(eyeball);
-      const limbal = new THREE.Mesh(eyeCapGeo(er * 1.012, 0.66), limbalMat);
+      const limbal = new THREE.Mesh(eyeCapGeo(er * 1.012, isAnimeEye ? 0.78 : 0.66), limbalMat);
       limbal.scale.copy(eyeScaleV);
       eyeGroup.add(limbal);
-      const iris = new THREE.Mesh(eyeCapGeo(er * 1.02, 0.58), irisMat);
+      const iris = new THREE.Mesh(eyeCapGeo(er * 1.02, isAnimeEye ? 0.7 : 0.58), irisMat);
       iris.scale.copy(eyeScaleV);
       iris.userData.feature = 'eye';
       eyeGroup.add(iris);
@@ -546,22 +600,28 @@ export function buildFigure(THREE: any, design: DesignParams): any {
       eyeGroup.add(pupil);
       const catch1 = new THREE.Mesh(new THREE.SphereGeometry(er * 0.065, 8, 6), catchMat);
       catch1.position.set(-side * er * 0.28, er * 0.4, er * 0.82);
+      if (isAnimeEye) catch1.scale.setScalar(1.45);
       eyeGroup.add(catch1);
+      if (isAnimeEye) {
+        const catch2 = new THREE.Mesh(new THREE.SphereGeometry(er * 0.04, 8, 6), catchMat);
+        catch2.position.set(side * er * 0.32, -er * 0.38, er * 0.8);
+        eyeGroup.add(catch2);
+      }
       // Upper eyelid on a pivot (blink rotates it down); lower lid shelf.
       const lidPivot = new THREE.Group();
       lidPivot.rotation.x = -0.09;
       const lid = new THREE.Mesh(new THREE.SphereGeometry(er * 1.07, 16, 12), skin);
-      lid.scale.set(esxR * 1.12, Math.max(0.38, esyR * 0.66), 0.95);
-      lid.position.set(0, er * 0.43, er * 0.1);
+      lid.scale.set(esxR * 1.12, Math.max(0.28, esyR * (isAnimeEye ? 0.34 : 0.66)), 0.95);
+      lid.position.set(0, er * (isAnimeEye ? 0.72 : 0.43), er * 0.1);
       lid.userData.feature = 'eye';
       lidPivot.add(lid);
       eyeGroup.add(lidPivot);
       lidPivots.push(lidPivot);
       const lowerLid = new THREE.Mesh(new THREE.SphereGeometry(er * 1.04, 14, 10), skin);
       lowerLid.scale.set(esxR * 1.08, 0.3, 0.8);
-      lowerLid.position.set(0, -er * 0.72, er * 0.42);
+      lowerLid.position.set(0, -er * (isAnimeEye ? 0.98 : 0.72), er * 0.42);
       eyeGroup.add(lowerLid);
-      const lash = new THREE.Mesh(new THREE.TorusGeometry(er * 0.94, er * 0.032, 6, 20, Math.PI * 0.95), lashMat);
+      const lash = new THREE.Mesh(new THREE.TorusGeometry(er * 0.94, er * (isAnimeEye ? 0.052 : 0.032), 6, 20, Math.PI * 0.95), lashMat);
       lash.scale.set(esxR, Math.max(0.45, esyR), 1);
       lash.position.set(0, er * 0.06, er * 0.62);
       lash.rotation.z = Math.PI * 0.525;
@@ -569,7 +629,7 @@ export function buildFigure(THREE: any, design: DesignParams): any {
       head.add(eyeGroup);
       // Brow: tapered capsule hugging the brow ridge.
       const brow = new THREE.Mesh(new THREE.CapsuleGeometry(headR * 0.03 * browThickR, headR * 0.2, 3, 8), browMatR);
-      brow.position.set(side * headR * 0.38 * jawWidth * eyeSpacingFR, headR * (0.42 + blend('browY')), headR * 0.87);
+      brow.position.set(side * headR * 0.38 * jawWidth * eyeSpacingFR, headR * ((femF ? 0.47 : 0.42) + blend('browY')), headR * 0.87);
       brow.rotation.z = Math.PI / 2 - side * blend('browAng') * (d.expression === 'confused' && side === 1 ? 0.25 : 1) - side * 0.06;
       brow.rotation.x = -0.3;
       brow.scale.set(1, 1, 0.55);
@@ -585,14 +645,27 @@ export function buildFigure(THREE: any, design: DesignParams): any {
       cheek.userData.feature = 'jaw';
       head.add(cheek);
     }
+    // Blush: soft translucent cheek discs (anime-style emphasis, slider-driven).
+    const blushAmt = Math.max(0, Math.min(1, Number(d.blush) || 0));
+    if (blushAmt > 0.02) {
+      const blushMat = new THREE.MeshStandardMaterial({ color: '#f0857a', roughness: 0.85, transparent: true, opacity: 0.52 * blushAmt, depthWrite: false });
+      for (const side of [-1, 1]) {
+        const blushDisc = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.17, 12, 10), blushMat);
+        blushDisc.position.set(side * headR * 0.56 * jawWidth, -headR * 0.3, headR * 0.74);
+        blushDisc.scale.set(1, 0.62, 0.3);
+        blushDisc.rotation.y = side * 0.55;
+        blushDisc.userData.feature = 'blush';
+        head.add(blushDisc);
+      }
+    }
     // Sculpted nose: bridge + tip + base + nostrils (scaled by the nose-size slider).
     const noseParts: any[] = [];
-    const bridge = new THREE.Mesh(new THREE.CapsuleGeometry(headR * 0.07 * noseScale, headR * 0.3 * noseScale, 3, 10), skin);
+    const bridge = new THREE.Mesh(new THREE.CapsuleGeometry(headR * (femF ? 0.05 : 0.07) * noseScale, headR * (femF ? 0.22 : 0.3) * noseScale, 3, 10), skin);
     bridge.position.set(0, headR * 0.1, headR * 0.99);
     bridge.rotation.x = 0.25;
     bridge.scale.set(0.85, 1, 0.75);
     noseParts.push(bridge);
-    const tipN = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.1 * noseScale, 12, 10), skin);
+    const tipN = new THREE.Mesh(new THREE.SphereGeometry(headR * (femF ? 0.08 : 0.1) * noseScale, 12, 10), skin);
     tipN.position.set(0, -headR * 0.24, headR * 1.03);
     tipN.scale.set(1, 0.85, 0.95);
     noseParts.push(tipN);
@@ -615,16 +688,16 @@ export function buildFigure(THREE: any, design: DesignParams): any {
     const mouthGroup = new THREE.Group();
     mouthGroup.position.set(0, -headR * 0.59, headR * 1.0);
     mouthGroup.userData.feature = 'mouth';
-    const mouthWScale = (blend('mouthW') / 0.42) * lipFR;
+    const mouthWScale = (blend('mouthW') / 0.42) * lipFR * (femF ? 0.88 : 1);
     const isArcExpr = (d.expression === 'smile' || d.expression === 'happy' || d.expression === 'sad') && exprI > 0.35;
     if (isArcExpr) {
-      const arc = new THREE.Mesh(new THREE.TorusGeometry(headR * 0.24 * lipFR, headR * 0.042 * lipFR, 8, 20, Math.PI), lipMat);
+      const arc = new THREE.Mesh(new THREE.TorusGeometry(headR * (femF ? 0.18 : 0.24) * lipFR, headR * (femF ? 0.033 : 0.042) * lipFR, 8, 20, Math.PI), lipMat);
       arc.rotation.z = d.expression === 'sad' ? 0 : Math.PI;
       if (d.expression === 'happy') arc.scale.set(1.15, 1.25, 1);
       arc.position.set(0, headR * 0.1, headR * 0.05);
       mouthGroup.add(arc);
       const lowLipA = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.12 * lipFR, 12, 10), lipMat);
-      lowLipA.scale.set(1.4 * mouthWScale, 0.5, 0.55);
+      lowLipA.scale.set(1.4 * mouthWScale, femF ? 0.38 : 0.5, 0.55);
       lowLipA.position.set(0, -headR * 0.07, headR * 0.04);
       mouthGroup.add(lowLipA);
     } else {
@@ -652,7 +725,7 @@ export function buildFigure(THREE: any, design: DesignParams): any {
     const earMatInner = pbr ? skinMaterial(THREE, shade(d.skinTone, -14)) : skin;
     for (const side of [-1, 1]) {
       const ear = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.2 * earScale, 12, 10), skin);
-      ear.position.set(side * headR * 1.0 * jawWidth, -headR * 0.02, 0);
+      ear.position.set(side * headR * (femF ? 0.95 : 1.0) * jawWidth, -headR * 0.02, 0);
       ear.scale.set(0.5, 1.05, 0.72);
       ear.userData.feature = 'ear';
       head.add(ear);
@@ -770,6 +843,7 @@ export function buildFigure(THREE: any, design: DesignParams): any {
 
   // Hair
   addHair(THREE, head, d, headR, hair, R);
+  figure.userData.hairMotion = head.userData.hairMotion || [];
   // Accessories
   addAccessories(THREE, head, figure, armR, armRa.elbow, d, headR, accent, H, shouldersY, pbr);
   figure.add(head);
@@ -875,12 +949,13 @@ function addHair(THREE: any, head: any, d: DesignParams, headR: number, hair: an
     const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
     const hpOn = (d.accessories || []).includes('headphones');
     const hairParts: any[] = []; // static hair geometry, merged into one mesh below
+    const hairMotion: any[] = []; // sway pivots (ponytail, falls, ...) driven by the studio idle loop
     const style = d.hairStyle;
-    const capThetaR = style === 'buzz' ? 0.4 : style === 'mohawk' ? 0.3 : style === 'long' || style === 'bob' ? 0.58 : 0.52;
+    const capThetaR = style === 'buzz' ? 0.4 : style === 'mohawk' ? 0.3 : style === 'long' || style === 'bob' || style === 'hime' ? 0.58 : 0.5;
     const capGeo = new THREE.SphereGeometry(headR * 1.04, 22, 16, 0, Math.PI * 2, 0, Math.PI * capThetaR);
     // Lift the front hairline up/back so the face stays open (fixes low-fringe look).
     const posA = capGeo.attributes.position;
-    const liftAmt = style === 'bob' ? 0.3 : 0.5;
+    const liftAmt = (style === 'bob' ? 0.3 : style === 'hime' ? 0.22 : 0.62) * (d.bangs ? 0.45 : 1);
     for (let vi = 0; vi < posA.count; vi++) {
       const vx = posA.getX(vi), vy = posA.getY(vi), vz = posA.getZ(vi);
       if (vz > 0) {
@@ -904,14 +979,14 @@ function addHair(THREE: any, head: any, d: DesignParams, headR: number, hair: an
     }
     const spike = (basePos: any, dirIn: any, lenMul: number, thickMul = 1) => {
       const dir = dirIn.clone().normalize();
-      const len = headR * (0.26 + rnd() * 0.17) * lenMul;
-      const geo = new THREE.ConeGeometry(headR * (0.098 + rnd() * 0.035) * thickMul, len, 5);
+      const len = headR * (0.2 + rnd() * 0.13) * lenMul;
+      const geo = new THREE.ConeGeometry(headR * (0.115 + rnd() * 0.04) * thickMul, len, 7);
       geo.translate(0, len / 2, 0);
       const m = new THREE.Mesh(geo, hair);
       m.position.copy(basePos).addScaledVector(dir, -headR * 0.07);
       m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-      m.rotateX((rnd() - 0.5) * 0.45);
-      m.rotateZ((rnd() - 0.5) * 0.45);
+      m.rotateX((rnd() - 0.5) * 0.22);
+      m.rotateZ((rnd() - 0.5) * 0.22);
       hairParts.push(m);
       return m;
     };
@@ -924,27 +999,27 @@ function addHair(THREE: any, head: any, d: DesignParams, headR: number, hair: an
         const fin = spike(surfPoint(new THREE.Vector3(0, 1, dir.z * 0.9)), dir, 1.35 * lenR, 1.15);
         fin.scale.x = 0.42;
       }
-    } else if (style !== 'buzz' && style !== 'bob') {
-      const count = style === 'layered' ? 38 : style === 'curly' ? 0 : 34;
+    } else if (style !== 'buzz' && style !== 'bob' && style !== 'hime') {
+      const count = style === 'layered' ? 30 : style === 'curly' ? 0 : ['ponytail', 'twintails', 'bun', 'long', 'braid'].includes(style) ? 10 : 24;
       for (let i = 0; i < count; i++) {
         let dir = new THREE.Vector3(rnd() * 2 - 1, rnd() * 2 - 1, rnd() * 2 - 1);
         let guard = 0;
-        while ((dir.y < 0.12 || (dir.z > 0.45 && dir.y < 0.62)) && guard++ < 12) {
+        while ((dir.y < 0.3 || (dir.z > 0.4 && dir.y < 0.66)) && guard++ < 12) {
           dir = new THREE.Vector3(rnd() * 2 - 1, rnd() * 2 - 1, rnd() * 2 - 1);
         }
         dir.normalize();
-        let lenMul = (0.65 + 0.55 * Math.max(0, dir.y)) * (style === 'layered' ? 1.3 : 1) * lenR;
+        let lenMul = (0.55 + 0.45 * Math.max(0, dir.y)) * (style === 'layered' ? 1.25 : 1) * lenR * (['ponytail', 'twintails', 'bun', 'long', 'braid'].includes(style) ? 0.62 : 1);
         if (hpOn && Math.abs(dir.z) < 0.35 && dir.y > 0.6) lenMul *= 0.3; // band presses spikes flat
         spike(surfPoint(dir), dir, lenMul);
       }
       // Tousled fringe: spikes swept up-forward at the hairline + sideburns.
       for (const fx of [-0.45, -0.18, 0.12, 0.42]) {
         const dir = new THREE.Vector3(fx, 0.75, 0.66).normalize();
-        spike(surfPoint(new THREE.Vector3(fx * 0.8, 0.62, 0.75)), dir, 0.95 * lenR);
+        spike(surfPoint(new THREE.Vector3(fx * 0.8, 0.62, 0.75)), dir, 0.7 * lenR);
       }
       for (const side of [-1, 1]) {
-        const sb = new THREE.Mesh(new THREE.ConeGeometry(headR * 0.09, headR * 0.24 * lenR, 5), hair);
-        sb.position.set(side * headR * 0.94, headR * 0.3, headR * 0.4);
+        const sb = new THREE.Mesh(new THREE.ConeGeometry(headR * 0.09, headR * 0.18 * lenR, 5), hair);
+        sb.position.set(side * headR * 0.92, headR * 0.28, headR * 0.24);
         sb.rotation.x = Math.PI + 0.35;
         sb.rotation.z = side * 0.2;
         hairParts.push(sb);
@@ -964,14 +1039,60 @@ function addHair(THREE: any, head: any, d: DesignParams, headR: number, hair: an
     }
     if (style === 'long' || style === 'layered') {
       const bridgeFall = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.92, 14, 10), hair);
-      bridgeFall.scale.set(1.02, 1.05, 0.8);
-      bridgeFall.position.set(0, -headR * 0.22, -headR * 0.42);
+      bridgeFall.scale.set(1.0, 1.02, 0.78);
+      bridgeFall.position.set(0, -headR * 0.2, -headR * 0.4);
       hairParts.push(bridgeFall);
-      const fall = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.95, 16, 12), hair);
-      fall.scale.set(0.98, 1.3 * lenR, 0.5);
-      fall.position.set(0, -headR * (0.3 + 0.42 * lenR), -headR * 0.44);
-      fall.rotation.x = 0.12;
-      hairParts.push(fall);
+      // Tapered back panel on a sway pivot (replaces the old ellipsoid slab).
+      const fallPivot = new THREE.Group();
+      fallPivot.position.set(0, headR * 0.55, -headR * 0.55);
+      const fallLen = headR * 2.0 * lenR;
+      const fall = new THREE.Mesh(new THREE.CylinderGeometry(headR * 0.58, headR * 0.3, fallLen, 14), hair);
+      fall.scale.set(1.3, 1, 0.52);
+      fall.position.set(0, -fallLen / 2 + headR * 0.1, -headR * 0.12);
+      fallPivot.add(fall);
+      head.add(fallPivot);
+      hairMotion.push({ obj: fallPivot, phase: 0.4, amp: 0.045, freq: 2.1, baseX: 0, baseZ: 0 });
+      // Front side locks falling over the shoulders.
+      for (const side of [-1, 1]) {
+        const lockLen = headR * (style === 'long' ? 1.7 : 1.1) * lenR;
+        const lock = new THREE.Mesh(new THREE.CylinderGeometry(headR * 0.2, headR * 0.11, lockLen, 10), hair);
+        lock.scale.set(1, 1, 0.55);
+        lock.position.set(side * headR * 0.82, headR * 0.32 - lockLen / 2, headR * 0.52);
+        lock.rotation.z = -side * 0.08;
+        hairParts.push(lock);
+      }
+    }
+    if (style === 'hime') {
+      // Hime cut: blunt curved fringe + long straight side locks + back panel.
+      const fringe = new THREE.Mesh(new THREE.SphereGeometry(headR * 1.05, 20, 8, Math.PI / 2 - 1.12, 2.24, 0.5, 0.6), hair);
+      fringe.scale.set(1.02, 1.12, 1.02);
+      fringe.position.y = headR * 0.14;
+      fringe.rotation.x = -0.1;
+      hairParts.push(fringe);
+      for (const side of [-1, 1]) {
+        const lockLen = headR * 2.1 * lenR;
+        const lock = new THREE.Mesh(new THREE.CylinderGeometry(headR * 0.24, headR * 0.16, lockLen, 10), hair);
+        lock.scale.set(1, 1, 0.6);
+        lock.position.set(side * headR * 0.9, headR * 0.42 - lockLen / 2, headR * 0.3);
+        hairParts.push(lock);
+      }
+      const backPivot = new THREE.Group();
+      backPivot.position.set(0, headR * 0.5, -headR * 0.5);
+      const backLen = headR * 2.3 * lenR;
+      const backPanel = new THREE.Mesh(new THREE.CylinderGeometry(headR * 0.66, headR * 0.4, backLen, 14), hair);
+      backPanel.scale.set(1.25, 1, 0.5);
+      backPanel.position.set(0, -backLen / 2 + headR * 0.05, -headR * 0.18);
+      backPivot.add(backPanel);
+      head.add(backPivot);
+      hairMotion.push({ obj: backPivot, phase: 0.2, amp: 0.04, freq: 1.9, baseX: 0, baseZ: 0 });
+    }
+    if (d.bangs && !['buzz', 'mohawk', 'bob', 'hime', 'curly', 'bald'].includes(style)) {
+      // Curved fringe shell following the forehead (replaces the old box fringe).
+      const fringe = new THREE.Mesh(new THREE.SphereGeometry(headR * 1.05, 20, 8, Math.PI / 2 - 1.08, 2.16, 0.5, 0.65), hair);
+      fringe.scale.set(1.02, 1.12, 1.02);
+      fringe.position.y = headR * 0.14;
+      fringe.rotation.x = -0.1;
+      hairParts.push(fringe);
     }
     if (style === 'bob') {
       for (const side of [-1, 1]) {
@@ -985,13 +1106,14 @@ function addHair(THREE: any, head: any, d: DesignParams, headR: number, hair: an
       backBob.position.set(0, -headR * 0.25, -headR * 0.35);
       hairParts.push(backBob);
     }
-    const tailRun = (from: any, to: any, r0: number, r1: number, n: number) => {
+    const tailRun = (from: any, to: any, r0: number, r1: number, n: number, pivot?: any) => {
       for (let i = 0; i < n; i++) {
         const t = n === 1 ? 0 : i / (n - 1);
         const seg = new THREE.Mesh(new THREE.SphereGeometry(headR * (r0 + (r1 - r0) * t), 10, 8), hair);
         seg.position.lerpVectors(from, to, t);
         seg.position.z -= Math.sin(t * Math.PI) * headR * 0.12;
-        hairParts.push(seg);
+        if (pivot) { seg.position.sub(pivot.position); pivot.add(seg); }
+        else hairParts.push(seg);
       }
     };
     if (style === 'ponytail') {
@@ -999,7 +1121,11 @@ function addHair(THREE: any, head: any, d: DesignParams, headR: number, hair: an
       tie.position.set(0, headR * 0.5, -headR * 0.88);
       tie.rotation.x = 0.7;
       head.add(tie);
-      tailRun(new THREE.Vector3(0, headR * 0.5, -headR * 0.9), new THREE.Vector3(0, headR * (0.5 - 1.9 * lenR), -headR * 1.15), 0.26, 0.13, 7);
+      const ponyPivot = new THREE.Group();
+      ponyPivot.position.set(0, headR * 0.5, -headR * 0.9);
+      head.add(ponyPivot);
+      tailRun(new THREE.Vector3(0, headR * 0.5, -headR * 0.9), new THREE.Vector3(0, headR * (0.5 - 1.9 * lenR), -headR * 1.15), 0.3, 0.16, 9, ponyPivot);
+      hairMotion.push({ obj: ponyPivot, phase: 0, amp: 0.09, freq: 2.6, baseX: 0, baseZ: 0 });
     }
     if (style === 'twintails') {
       for (const side of [-1, 1]) {
@@ -1007,20 +1133,30 @@ function addHair(THREE: any, head: any, d: DesignParams, headR: number, hair: an
         tie.position.set(side * headR * 0.98, headR * 0.42, -headR * 0.15);
         tie.rotation.z = side * 1.2;
         head.add(tie);
-        tailRun(new THREE.Vector3(side * headR * 1.0, headR * 0.4, -headR * 0.18), new THREE.Vector3(side * headR * 1.15, headR * (0.4 - 1.8 * lenR), -headR * 0.35), 0.24, 0.12, 7);
+        const twinPivot = new THREE.Group();
+        twinPivot.position.set(side * headR * 1.0, headR * 0.4, -headR * 0.18);
+        head.add(twinPivot);
+        tailRun(new THREE.Vector3(side * headR * 1.0, headR * 0.4, -headR * 0.18), new THREE.Vector3(side * headR * 1.15, headR * (0.4 - 1.8 * lenR), -headR * 0.35), 0.28, 0.15, 9, twinPivot);
+        hairMotion.push({ obj: twinPivot, phase: side < 0 ? 0 : 0.7, amp: 0.085, freq: 2.8, baseX: 0, baseZ: -side * 0.04 });
       }
     }
     if (style === 'braid') {
       const tie = new THREE.Mesh(new THREE.TorusGeometry(headR * 0.16, headR * 0.05, 6, 12), mat(THREE, d.accentColor || '#c9a45c', false));
       tie.position.set(0, headR * (0.5 - 1.7 * lenR), -headR * 1.1);
-      head.add(tie);
+      const braidPivot = new THREE.Group();
+      braidPivot.position.set(0, headR * 0.45, -headR * 0.92);
+      tie.position.sub(braidPivot.position);
+      braidPivot.add(tie);
+      head.add(braidPivot);
       for (let i = 0; i < 7; i++) {
         const t = i / 6;
         const seg = new THREE.Mesh(new THREE.SphereGeometry(headR * (0.27 - t * 0.11), 10, 8), hair);
         seg.position.set((i % 2 ? 1 : -1) * headR * 0.06, headR * (0.45 - t * 1.8 * lenR), -headR * (0.92 + t * 0.25));
+        seg.position.sub(braidPivot.position);
         seg.scale.set(1, 1.15, 1);
-        hairParts.push(seg);
+        braidPivot.add(seg);
       }
+      hairMotion.push({ obj: braidPivot, phase: 0.3, amp: 0.07, freq: 2.3, baseX: 0, baseZ: 0 });
     }
     if (style === 'bun') {
       const bun = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.4, 14, 10), hair);
@@ -1039,6 +1175,7 @@ function addHair(THREE: any, head: any, d: DesignParams, headR: number, hair: an
       if (mergedHair) head.add(new THREE.Mesh(mergedHair, hair));
       else hairParts.forEach(m => head.add(m));
     }
+    head.userData.hairMotion = hairMotion;
     return;
   }
 
@@ -1069,9 +1206,10 @@ function addHair(THREE: any, head: any, d: DesignParams, headR: number, hair: an
     head.add(back);
   }
   if (d.bangs && !['buzz', 'mohawk'].includes(d.hairStyle)) {
-    const fringe = new THREE.Mesh(new THREE.BoxGeometry(headR * 1.45, headR * 0.38, headR * 0.2), hair);
-    fringe.position.set(0, headR * 0.42, headR * 0.9);
-    fringe.rotation.x = 0.22;
+    const fringe = new THREE.Mesh(new THREE.SphereGeometry(headR * 1.05, 16, 8, Math.PI / 2 - 1.08, 2.16, 0.55, 0.6), hair);
+    fringe.scale.set(1.02, 1.12, 1.02);
+    fringe.position.y = headR * 0.12;
+    fringe.rotation.x = -0.12;
     head.add(fringe);
   }
   if (d.hairStyle === 'long') {

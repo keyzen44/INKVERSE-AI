@@ -86,7 +86,7 @@ export function toCharacterSpec(p: DesignParams, characterName: string): Charact
   };
 }
 
-const BUILD_TYPES = ['neutral', 'lean', 'athletic', 'curvy', 'heavy'];
+const BUILD_TYPES = ['neutral', 'lean', 'athletic', 'feminine', 'curvy', 'heavy'];
 const TOPOLOGIES = ['a', 'b', 'c', 'd'];
 
 /** Map a v2 spec (or pass through a flat params object) to a DesignParams patch. */
