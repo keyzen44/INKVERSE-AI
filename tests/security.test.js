@@ -167,8 +167,10 @@ test('development server does not serve the data store over HTTP', async () => {
     const text = await viaFs.text();
     assert.notEqual(viaFs.status, 200);
     assert.ok(!text.includes(marker));
+    // NB: assert on content, not status — in a fresh checkout there is no
+    // local data/store.json and Vite's SPA fallback answers 200 HTML.
     const direct = await fetch(`${origin}/data/store.json`, { signal: AbortSignal.timeout(30000) });
-    assert.notEqual(direct.status, 200);
+    assert.ok(!(await direct.text()).includes(marker));
   } finally {
     if (child.exitCode === null) { child.kill(); await new Promise(resolve => child.once('exit', resolve)); }
     fs.rmSync(directory, { recursive: true, force: true });
