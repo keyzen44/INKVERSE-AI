@@ -144,15 +144,35 @@ test('provider requests omit unknown secret facts and reject unsafe provider out
 
 test('development server does not serve the data store over HTTP', async () => {
   const marker = 'AUDIT_SECRET_MARKER_98765';
-  const server = await start({ NODE_ENV: 'development' }, { novels: [story('dev-probe')], marker });
-  const origin = server.base.replace(/\/api$/, '');
-  const fsPath = `/${server.file.split(path.sep).join('/')}`;
-  const viaFs = await fetch(`${origin}/@fs${fsPath}`);
-  const text = await viaFs.text();
-  assert.notEqual(viaFs.status, 200);
-  assert.ok(!text.includes(marker));
-  const direct = await fetch(`${origin}/data/store.json`);
-  assert.notEqual(direct.status, 200);
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'inkverse-dev-'));
+  const file = path.join(directory, 'store.json');
+  fs.writeFileSync(file, JSON.stringify({ novels: [story('dev-probe')], marker }));
+  const port = await freePort();
+  const child = spawn(process.execPath, ['server/index.js'], { cwd: process.cwd(), env: { ...process.env, PORT: String(port), NODE_ENV: 'development', OPENAI_API_KEY: '', INKVERSE_DATA_FILE: file, INKVERSE_API_TOKEN: '', INKVERSE_PROJECT_TOKENS: '', INKVERSE_REQUIRE_AUTH: '', INKVERSE_PUBLIC: '', INKVERSE_JOBS: 'off' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  let logs = '';
+  child.stdout.on('data', chunk => { logs += chunk; }); child.stderr.on('data', chunk => { logs += chunk; });
+  const origin = `http://127.0.0.1:${port}`;
+  try {
+    // Cold Vite starts are slow on CI runners; poll health with a generous budget.
+    const deadline = Date.now() + 90000;
+    let up = false;
+    while (Date.now() < deadline && !up) {
+      try { const r = await fetch(`${origin}/api/health`, { signal: AbortSignal.timeout(5000) }); up = r.ok; } catch { /* not up yet */ }
+      if (!up) await new Promise(resolve => setTimeout(resolve, 500));
+      if (child.exitCode !== null) break;
+    }
+    assert.ok(up, `development server did not become ready: ${logs.slice(-500)}`);
+    const fsPath = `/${file.split(path.sep).join('/')}`;
+    const viaFs = await fetch(`${origin}/@fs${fsPath}`, { signal: AbortSignal.timeout(30000) });
+    const text = await viaFs.text();
+    assert.notEqual(viaFs.status, 200);
+    assert.ok(!text.includes(marker));
+    const direct = await fetch(`${origin}/data/store.json`, { signal: AbortSignal.timeout(30000) });
+    assert.notEqual(direct.status, 200);
+  } finally {
+    if (child.exitCode === null) { child.kill(); await new Promise(resolve => child.once('exit', resolve)); }
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 test('trust proxy keys account rate limits by the forwarded client ip', async () => {
