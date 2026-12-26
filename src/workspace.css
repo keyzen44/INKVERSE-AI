@@ -764,7 +764,7 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px
   .public-shell > header .brand { padding: 0; }
   .public-shell > header .brand > span { font-size: 20px; }
   .public-shell > header .brand b { font-size: 8px; }
-  .public-shell > header .brand img { width: 25px; height: 25px; }
+  .public-shell > header .brand img.brand-lockup { height: 34px; }
   .journal-list, .journal-editor { padding: 17px; }
 }
 
@@ -1050,3 +1050,6 @@ div.list-row { cursor: default; }
 
 /* Topology pipeline: reference-sheet + turnaround previews */
 .sheet-preview { width: 100%; height: auto; border: 1px solid var(--border); border-radius: 10px; margin-top: 10px; background: #f3f1ec; }
+
+/* Brand lockup artwork uses light-gradient lettering; on light-theme surfaces it sits on a deep-violet brand chip so it stays legible. */
+:root[data-theme=light] .brand>img.brand-lockup { background:radial-gradient(120% 170% at 30% 15%, #26164d, #110a24); border-radius:10px; padding:5px 10px; height:47px; box-shadow:0 1px 8px #3b2a6b2b; }
