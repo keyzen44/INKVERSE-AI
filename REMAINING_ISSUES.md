@@ -50,3 +50,18 @@ Items below are **not implemented** in this cycle. They are listed so nothing is
 
 - No fake buttons/placeholder interactions were shipped: every control added this cycle performs its advertised action (verified by the 88-check browser suite), and AI assistants are labelled as parameter suggesters with preview→apply, never silent overwrites.
 - No new npm dependencies were introduced; three r188 addons (TransformControls, PointerLockControls, GLTF/OBJ loaders, DRACO/Meshopt) covered the scope.
+
+---
+
+## 2026-12-26 audit addendum
+
+Resolved by the audit (see BUG_REPORT.md): dev-mode data-store HTTP
+exposure (item: new — fixed via Vite `fs.deny`), reverse-proxy
+rate-limit identity (fixed via `INKVERSE_TRUST_PROXY`), timing-safe
+preview tokens, provider-test rate limit, account-deletion blob purge.
+Item 1 updated: bloom shipped (High/Ultra live viewport); depth of
+field remains the open half. New recommendation recorded in
+SECURITY_AUDIT.md: production Content-Security-Policy (P3, needs
+browser-verified rollout). Unverified risks unchanged: live
+PostgreSQL/S3/SMTP/AI endpoints, Vercel deploy state, Docker build
+execution, real-GPU performance.

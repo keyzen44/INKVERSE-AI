@@ -34,3 +34,23 @@ All pre-existing suites still pass (platform, perf3d, studio3d, phaseB/D, api, s
 ## Environment
 
 Headless Chromium (Playwright) + SwiftShader WebGL. FPS figures in PERFORMANCE_REPORT are relative floors from this environment, not device claims.
+
+---
+
+## 2026-12-26 — Repository audit cycle (branch `arena/e82c0f40-inkverse-ai`)
+
+| Command | Result |
+|---|---|
+| `npm run typecheck` | ✅ clean |
+| `npm test` | ✅ 121/121 pass (3 new security regressions: dev-store exposure, trust-proxy rate limiting, account-deletion cleanup) |
+| `npm run build` | ✅ exit 0 |
+| `npm run test:ui` (smoke + design-qa/axe + interactions) | ✅ PASS — 104/104 interaction checks, axe clean |
+| `npm audit` | ✅ 0 vulnerabilities |
+| `node scripts/perf-profile.mjs` | ✅ RUN — SwiftShader floors; studio number is first-compile-bound (A/B sustained 60.7 fps both styles, see PERFORMANCE_REPORT) |
+| Lint | NOT RUN — none configured |
+| Docker build / live services / Vercel / real-GPU FPS | ⛔ BLOCKED in sandbox (see DEPLOYMENT_REPORT.md) |
+
+Regression method for BUG-01: live curl probe reproduced HTTP 200 with
+store contents pre-fix and 403 post-fix; BUG-02/05 covered by
+server-spawning tests in `tests/security.test.js` (red logic traced
+pre-fix, green after).
