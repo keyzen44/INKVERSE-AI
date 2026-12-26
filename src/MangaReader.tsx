@@ -73,7 +73,12 @@ export default function MangaReader({ storyId, storyTitle, projectId, token, not
   }, [storyId, projectId, token, notify]);
 
   // Persist the furthest panel reached; the server clamps and computes the percentage.
-  useEffect(() => { if (!project || !progress) return; if (index === progress.panelIndex) return; const timer = setTimeout(() => { void save({ panelIndex: index }); }, 500); return () => clearTimeout(timer); }, [index, project, progress, save]);
+  const position = useRef({ index: 0, saved: 0 });
+  position.current.index = index;
+  useEffect(() => { if (progress) position.current.saved = progress.panelIndex; }, [progress]);
+  useEffect(() => { if (!project || !progress) return; if (index === progress.panelIndex) return; const timer = setTimeout(() => { void save({ panelIndex: index }); }, 400); return () => clearTimeout(timer); }, [index, project, progress, save]);
+  // Leaving the reader saves immediately, so closing the tab or going back never loses the page.
+  useEffect(() => () => { if (position.current.index !== position.current.saved) void save({ panelIndex: position.current.index }); }, [save]);
 
   const step = useCallback((delta: number) => {
     setIndex(current => Math.max(0, Math.min((project?.panelList.length || 1) - 1, current + delta)));

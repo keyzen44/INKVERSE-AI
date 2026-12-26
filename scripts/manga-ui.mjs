@@ -86,6 +86,7 @@ try {
 
   await page.getByRole('button', { name: 'Next panel' }).click();
   await page.getByText(/panel 2 of/i).waitFor();
+  await page.waitForTimeout(700); // debounce window for the progress save
   await page.getByRole('button', { name: 'Zoom in' }).click();
   await page.getByText('125%', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Continuous' }).click();
@@ -101,9 +102,11 @@ try {
   await page.getByRole('button', { name: 'Page by page' }).click();
   const before = await page.locator('.manga-page-view .manga-bubble').allTextContents();
   await page.keyboard.press('ArrowLeft');
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(900); // let the progress debounce settle
   const after = await page.locator('.manga-page-view .manga-bubble').allTextContents();
   assert.notDeepEqual(before, after, 'right-to-left mode: ArrowLeft advances the panel');
+  const settled = /panel (\d+) of (\d+)/i.exec(await page.locator('.manga-reader-title small').innerText());
+  assert.ok(settled, 'reader shows its panel counter');
 
   // Progress saved by the reader surfaces in the reader dashboard and resumes in place.
   await page.goto(`${base}/#reader`, { waitUntil: 'networkidle' });
@@ -117,9 +120,10 @@ try {
   await page.screenshot({ path: 'artifacts/manga-dashboard.png' });
   await page.getByRole('button', { name: 'Resume manga', exact: true }).first().click();
   await page.locator('.manga-reader-shell').waitFor();
-  await page.getByText(/panel 2 of/i).waitFor();
+  await page.getByText(new RegExp(`panel ${settled[1]} of ${settled[2]}`, 'i')).waitFor();
   await page.getByRole('button', { name: 'Back to story', exact: true }).click();
   await page.getByRole('heading', { name: 'Read the manga', exact: true }).waitFor();
+  assert.ok(networkLog.some(entry => entry.includes('/progress')), `reading progress must persist: ${networkLog.join(' | ')}`);
 
   // --- Studio: saved storyboard, publish state, export formats ------------------------
   await page.goto(`${base}/#assets`, { waitUntil: 'networkidle' });
