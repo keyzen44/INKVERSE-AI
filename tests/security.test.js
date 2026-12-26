@@ -142,4 +142,52 @@ test('provider requests omit unknown secret facts and reject unsafe provider out
   } finally { process.env.OPENAI_API_KEY = oldKey; process.env.OPENAI_BASE_URL = oldBase; await new Promise(resolve => provider.close(resolve)); }
 });
 
+test('development server does not serve the data store over HTTP', async () => {
+  const marker = 'AUDIT_SECRET_MARKER_98765';
+  const server = await start({ NODE_ENV: 'development' }, { novels: [story('dev-probe')], marker });
+  const origin = server.base.replace(/\/api$/, '');
+  const fsPath = `/${server.file.split(path.sep).join('/')}`;
+  const viaFs = await fetch(`${origin}/@fs${fsPath}`);
+  const text = await viaFs.text();
+  assert.notEqual(viaFs.status, 200);
+  assert.ok(!text.includes(marker));
+  const direct = await fetch(`${origin}/data/store.json`);
+  assert.notEqual(direct.status, 200);
+});
+
+test('trust proxy keys account rate limits by the forwarded client ip', async () => {
+  const server = await start({ INKVERSE_AUTH_MODE: 'accounts', INKVERSE_TRUST_PROXY: '1' }, { novels: [], accounts: [], sessions: [], passwordResets: [], emailVerifications: [] });
+  const registered = await request(server, '/account/register', { method: 'POST', body: { email: 'proxy-rate@example.com', name: 'Proxy Rate', password: 'correct-horse-42' } });
+  assert.equal(registered.status, 201);
+  const login = { method: 'POST', body: { email: 'proxy-rate@example.com', password: 'wrong-password-42' } };
+  let last;
+  for (let i = 0; i < 31; i++) last = await request(server, '/account/login', { ...login, headers: { 'X-Forwarded-For': '203.0.113.7' } });
+  assert.equal(last.status, 429);
+  const other = await request(server, '/account/login', { ...login, headers: { 'X-Forwarded-For': '203.0.113.8' } });
+  assert.equal(other.status, 401);
+});
+
+test('deleting an account removes its file records and stored blobs', async () => {
+  const uploadDir = fs.mkdtempSync(path.join(os.tmpdir(), 'inkverse-uploads-'));
+  const server = await start({ INKVERSE_AUTH_MODE: 'accounts', INKVERSE_UPLOAD_DIR: uploadDir }, { novels: [], accounts: [], sessions: [], passwordResets: [], emailVerifications: [], files: [] });
+  const registered = await request(server, '/account/register', { method: 'POST', body: { email: 'cleanup@example.com', name: 'Clean Up', password: 'correct-horse-42' } });
+  assert.equal(registered.status, 201);
+  const cookie = registered.headers.get('set-cookie')?.split(';')[0];
+  assert.ok(cookie?.startsWith('inkverse_session='));
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=';
+  const uploaded = await request(server, '/files', { method: 'POST', headers: { Cookie: cookie }, body: { name: 'dot.png', dataUrl: png } });
+  assert.equal(uploaded.status, 201);
+  const stored = JSON.parse(fs.readFileSync(server.file, 'utf8'));
+  assert.equal(stored.files.length, 1);
+  const blobPath = path.join(uploadDir, stored.files[0].storageKey);
+  assert.ok(fs.existsSync(blobPath));
+  const deleted = await request(server, '/account', { method: 'DELETE', headers: { Cookie: cookie }, body: { password: 'correct-horse-42' } });
+  assert.equal(deleted.status, 200);
+  assert.ok(!fs.existsSync(blobPath));
+  const after = JSON.parse(fs.readFileSync(server.file, 'utf8'));
+  assert.equal(after.files.length, 0);
+  assert.equal(after.accounts.length, 0);
+  fs.rmSync(uploadDir, { recursive: true, force: true });
+});
+
 test.after(async () => { for (const provider of providers) if (provider.listening) await new Promise(resolve => provider.close(resolve)); for (const server of servers) { if (server.child.exitCode === null && server.child.signalCode === null) { server.child.kill(); await new Promise(resolve => server.child.once('exit', resolve)); } fs.rmSync(server.directory, { recursive: true, force: true }); } });
