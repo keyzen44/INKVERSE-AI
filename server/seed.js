@@ -6,6 +6,8 @@ export const ENTITY_TYPES = ['Character', 'Location', 'Event', 'Object', 'Organi
 export const KNOWLEDGE = ['Knows', 'Suspects', 'Misunderstands', 'Does not know', 'Has evidence'];
 export const STYLES = ['Literary', 'Cinematic', 'Minimalist', 'Poetic', 'Dark fantasy', 'Psychological', 'Mystery', 'Suspense', 'Romance', 'Horror', 'Action', 'Comedy', 'Slice of life', 'Historical', 'Experimental', 'Custom'];
 export const MODES = ['In Character', 'Character Interview', 'Psychological Exploration', 'Relationship Simulation', 'Alternative Timeline'];
+export const CHARACTER_SECRET_KINDS = ['Secret identity', 'Hidden past', 'Secret motivation', 'Unknown ability', 'Family secret', 'Hidden relationship', 'Unrevealed information', 'False belief', 'Future revelation'];
+export const RELATIONSHIP_KINDS = ['family', 'friendship', 'rivalry', 'romantic', 'alliance', 'betrayal', 'secret'];
 export const CONTROL_KEYS = ['dialogueDensity', 'descriptionIntensity', 'emotionalDepth', 'scenePacing', 'narrativeComplexity', 'internalMonologue', 'environmentalDetail', 'suspenseIntensity'];
 
 const psychology = (overrides = {}) => ({

@@ -32,6 +32,8 @@ npm run test:ui
 npm run test:dashboard
 # AI writer studio journey (editor formatting, streaming tools, trash, versions)
 npm run test:studio
+# Character lab journey (identity, psychology, vault, simulation, graph, visuals)
+npm run test:character
 # Manga publishing + public manga reader flow only
 npm run test:manga:ui
 # Run just the responsive design checks (also available with -- --light-only)
@@ -62,6 +64,7 @@ npm run test:ui
 
 - **Knowledge graph:** searchable, filterable, draggable SVG graph; manually editable entities and relationships; writer-approved AI suggestions; conflict detection.
 - **Characters:** five psychological layers, 17 personality parameters, chapter-based state snapshots, notes, and knowledge boundaries.
+- **Character lab** (`#lab`): sixteen-field identity sheets; psychological profiles generated offline (or by a provider) and fully editable; an author-only secret vault with nine secret types, reveal conditions, reveal chapters, linked timeline events and a per-character knowledge matrix; “what would they do if…” simulation with grounding and history; an interactive relationship graph whose seven kinds evolve chapter by chapter; and a visual identity card (portrait upload or AI portrait, wardrobe, hair, expressions, proportions) with a reusable reference prompt.
 - **Secrets:** a visual knowledge matrix tracks knows, suspects, misunderstands, does not know, and has evidence; planned/actual revelations and consequences are editable.
 - **Roleplay lab:** five exploratory modes, context-aware replies, Save to Character Notes, and explicit Make Canon actions.
 - **Writing studio:** eight-stage pipeline, 15 writing modes plus custom direction, eight adjustable controls, structured scene plans, continuity checks, and writer-approved drafts.
@@ -175,6 +178,7 @@ The root URL shows the cinematic landing page. The existing workspace remains at
 
 - [API documentation](docs/API.md)
 - [Advanced AI writer studio (Phase 2)](docs/PHASE2_AI_STUDIO.md)
+- [Character lab (Phase 3)](docs/PHASE3_CHARACTER_LAB.md)
 - [Deployment and Docker](docs/DEPLOYMENT.md)
 - [Data migrations](docs/MIGRATIONS.md)
 - [Contributing](CONTRIBUTING.md)

@@ -5,6 +5,53 @@ The platform shipped in three phases on top of the original writing studio;
 each phase landed behind the full test suite (server tests, typecheck,
 production build, Playwright UI checks).
 
+## 2026-12-26 — Phase 3: character lab
+
+An advanced character creation and management system. Manual work needs no
+model; AI generation and simulation are optional and everything generated stays
+editable.
+
+- **Character creation** (`src/CharacterLab.tsx`, `server/character-lab.js`,
+  sidebar **Character lab**): name plus age, species, gender, occupation,
+  physical appearance, personality, background, family, skills, abilities,
+  weaknesses, goals, motivations, beliefs, habits and speech patterns, written
+  to the character's profile so every existing surface reads the same data.
+- **Psychological profile**: local deterministic generation from the identity
+  fields, or a provider answering strict JSON that is validated and merged with
+  the draft; unreadable JSON is rejected instead of partially applied. All nine
+  fields (analysis, fears, desires, insecurities, emotional triggers, moral
+  boundaries, decision-making, internal conflicts, development) are editable and
+  mirrored onto the legacy psychology keys.
+- **Secret vault**: nine secret types with description, reveal conditions,
+  planned and actual reveal chapters, related timeline events, and a per-character
+  knowledge matrix that yields knowers, suspects, evidence, misinformed and
+  unaware lists. CRUD under `/vault`; author-only on the server.
+- **Simulation**: asks what a character would do and answers from their
+  established material with explicit reasoning and grounding, offline or through
+  a provider; the newest 20 predictions are kept per character. The
+  in-character interview moved into the same tab and keeps Save to Character
+  Notes and Make Canon.
+- **Relationship graph**: seven kinds (family, friendship, rivalry, romantic,
+  alliance, betrayal, secret), an SVG graph with a chapter selector, node focus
+  and keyboard access, plus an evolve endpoint that records changes from a
+  chapter onward while earlier chapters keep the original connection.
+- **Visual identity**: portrait uploads (validated PNG/JPEG/WebP/GIF ≤ 2 MB), AI
+  portraits, clothing, hairstyles, expressions, body proportions, and a
+  reference prompt rebuilt from identity + visuals for consistent future image
+  generation; the JSON reference sheet still works.
+- **Security**: vault and lab routes require an identity and story ownership
+  (404 for another account, 401 anonymous); `publicCharacter()` strips
+  everything but name, role, description and avatar, and the public reader
+  payload is asserted to contain no secret titles, descriptions or psychology.
+- **Tests**: `tests/character-lab.test.js` (9) — identity, psychology local/AI/
+  broken JSON, simulation local + provider prompts, vault metadata and
+  permissions, public-reader redaction, relationship evolution at two chapters,
+  visual reference prompt, restart persistence. New `scripts/character-ui.mjs`
+  drives the whole lab in a browser, scans axe and checks all tabs at 390 px.
+  Suite total 168/168; `npm run test:ui` and `npm run test:character` include it.
+- **Docs**: `docs/PHASE3_CHARACTER_LAB.md`; API, migrations, README and this
+  changelog updated. No SQL migration is needed (characters persist as jsonb).
+
 ## 2026-12-26 — Phase 2: advanced AI writer studio
 
 A professional, model-agnostic writing environment on top of the studio. AI is

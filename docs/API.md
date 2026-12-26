@@ -107,6 +107,47 @@ SSE contract: `start {generationId, provider, model, temperature}`,
 `token {delta}`, `done {generationId, text, provider, model, usage, latencyMs}`,
 `error {message, code}`.
 
+## Character lab (Phase 3 build-out)
+
+Author-only; every route is scoped to the story's owner (another account gets
+`404`) and vault access requires an identity (`401`).
+
+- `GET /novels/:id/characters/:characterId/lab` — identity, psychology, visual
+  fields, reference prompt, simulations and summary counts.
+- `PUT …/lab/identity` — name, role and the sixteen profile fields (age, species,
+  gender, occupation, appearance, personality, background, family, skills,
+  abilities, weaknesses, goals, motivations, beliefs, habits, speech patterns).
+- `POST …/lab/psychology/generate` — `{mode: "auto" | "ai" | "local"}`; generates
+  and saves an editable profile. `503 provider_unconfigured` for `ai` without a
+  provider, `502 provider_invalid_json` for unreadable model JSON.
+- `PUT …/lab/psychology` — manual edits (personality analysis, fears, desires,
+  insecurities, emotional triggers, moral boundaries, decision-making,
+  internal conflicts, development). Legacy keys stay in sync.
+- `POST …/lab/simulate` — `{question, mode?, chapter?, temperature?}`; returns
+  `{simulation: {answer, reasoning, grounding, mode, provider, model, chapter},
+  history}`. Keeps the newest 20 per character.
+- `PUT …/lab/visual` — `{portrait?, clothing, hairstyle, expressions, proportions,
+  notes}`; portraits are validated as PNG/JPEG/WebP/GIF under 2 MB. Returns the
+  refreshed `referencePrompt`.
+- `GET /novels/:id/vault` — secrets with kind, description, reveal conditions,
+  planned/actual reveal chapter, related story events, and derived
+  `knowers` / `suspects` / `unaware` / `evidence` / `misinformed` lists.
+- `POST /novels/:id/vault` — `{title, kind, description, revealConditions,
+  revealChapter, storyEvents?, knowledge?}`.
+- `PATCH /novels/:id/vault/:secretId` — same fields plus `revealedChapter` and
+  `notes`; `DELETE …/vault/:secretId`.
+- `GET /novels/:id/relationship-graph?chapter=N` — nodes, edges (kind, label,
+  strength, sinceChapter, secret, history), kinds and chapters.
+- `POST /novels/:id/relationships/:relationshipId/evolve` — `{chapter, kind,
+  label, note}`; later chapters keep the change, earlier chapters keep the
+  original state.
+
+Secret types: secret identity, hidden past, secret motivation, unknown ability,
+family secret, hidden relationship, unrevealed information, false belief, future
+revelation. Relationship kinds: family, friendship, rivalry, romantic, alliance,
+betrayal, secret. Reader payloads never include vault, psychology, profile or
+`lab` data.
+
 ## AI and visuals
 
 - `POST /novels/:id/generate` — `prompt`, `style`, `controls`, optional `mode`, `creativity`, `perspective`, `tone`, `genre`, `language`, `targetWords`, `model`.

@@ -71,7 +71,7 @@ export const navigation: NavItem[] = [
   { id: 'plot', label: 'Plot board', icon: Milestone, group: 'STORY' },
   { id: 'rooms', label: 'Writing rooms', icon: MessagesSquare, group: 'STORY' },
   { id: 'characters', label: 'Characters', icon: Users, group: 'PEOPLE & WORLD', badge: 'characters' },
-  { id: 'lab', label: 'Character lab', icon: MessageCircle, group: 'PEOPLE & WORLD' },
+  { id: 'lab', label: 'Character lab', icon: MessageCircle, group: 'PEOPLE & WORLD', hint: 'Identity, psychology, vault, simulation' },
   { id: 'characters3d', label: '3D character creator', icon: PersonStanding, group: 'PEOPLE & WORLD' },
   { id: 'world', label: 'World bible', icon: BookOpen, group: 'PEOPLE & WORLD' },
   { id: 'worlds3d', label: '3D world builder', icon: Mountain, group: 'PEOPLE & WORLD' },

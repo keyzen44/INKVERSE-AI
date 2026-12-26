@@ -30,6 +30,13 @@ destructively) and backs up the previous file to `<INKVERSE_DATA_FILE>.bak`:
   (newest 40 generations). Additive; older documents backfill empty values on
   boot and the previous file is copied to `<INKVERSE_DATA_FILE>.bak`.
 
+- **v9 unchanged** (character lab) — Phase 3 adds no top-level store keys. The
+  character lab writes into existing documents: character `profile` and
+  `psychology` maps, `lab.visual` / `lab.simulations` on the character, and the
+  story's `secrets` and `relationships` arrays (both already inside
+  `branches.data`). No SQL migration is required: characters are mirrored as a
+  whole jsonb row, so the new fields persist through PostgreSQL automatically.
+
 ## SQL migrations (`server/db/migrations/`)
 
 Applied idempotently on boot (tracked in `inkverse_migrations`), each in its

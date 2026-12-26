@@ -90,7 +90,7 @@ await page.getByRole('button', { name: 'Generate scene', exact: true }).click();
 await page.getByRole('button', { name: 'Approve & save', exact: true }).waitFor();
 await page.screenshot({ path: 'artifacts/generated.png', fullPage: true });
 await page.locator('.nav-item').filter({ hasText: 'Character lab' }).click();
-await page.getByRole('heading', { name: 'Character roleplay lab', exact: true }).waitFor();
+await page.getByRole('heading', { name: 'Character lab', exact: true }).waitFor();
 await page.screenshot({ path: 'artifacts/lab.png', fullPage: true });
 await page.locator('.nav-item').filter({ hasText: 'Story branches' }).click();
 await page.getByRole('heading', { name: 'Story branches', exact: true }).waitFor();
@@ -108,7 +108,7 @@ await page.locator('.nav-item').filter({ hasText: 'Assets & visuals' }).click();
 await page.getByRole('heading', { name: 'Assets & visuals', exact: true }).waitFor();
 await page.screenshot({ path: 'artifacts/assets.png', fullPage: true });
 await page.locator('.nav-item').filter({ hasText: 'Overview' }).click();
-const views = [['Overview','The Last Ember'], ['Story graph','Story knowledge graph'], ['Characters','Characters'], ['Secrets & knowledge','Secret knowledge matrix'], ['Timeline','Timeline'], ['Story branches','Story branches'], ['Writing studio','Writing studio'], ['Character lab','Character roleplay lab'], ['World bible','World bible'], ['Assets & visuals','Assets & visuals'], ['Personal journal','Personal journal']];
+const views = [['Overview','The Last Ember'], ['Story graph','Story knowledge graph'], ['Characters','Characters'], ['Secrets & knowledge','Secret knowledge matrix'], ['Timeline','Timeline'], ['Story branches','Story branches'], ['Writing studio','Writing studio'], ['Character lab','Character lab'], ['World bible','World bible'], ['Assets & visuals','Assets & visuals'], ['Personal journal','Personal journal']];
 for (const [width, height] of [[1366,768],[768,1024],[390,844]]) {
   await page.setViewportSize({ width, height });
   for (const [label, heading] of views) { await navigate(label); await page.getByRole('heading', { name: heading, exact: true }).first().waitFor(); await noOverflow(); if (width === 390 && label === 'Writing studio') { const picker = page.getByRole('combobox', { name: 'Choose chapter', exact: true }); await picker.waitFor({ state: 'visible' }); await picker.selectOption('ch3'); await page.waitForFunction(() => document.querySelector('input[aria-label="Chapter title"]')?.value === 'The Price of a Name'); await picker.selectOption('ch4'); await page.waitForFunction(() => document.querySelector('input[aria-label="Chapter title"]')?.value === 'The Crown Beneath'); } if (width === 390 && label === 'Secrets & knowledge') { const matrix = page.locator('.matrix-scroll'); assert.ok(await matrix.evaluate(e => e.scrollWidth > e.clientWidth)); await matrix.focus(); await matrix.press('ArrowRight'); await page.waitForFunction(() => document.querySelector('.matrix-scroll')?.scrollLeft > 0); } }
@@ -162,7 +162,9 @@ if (!external) {
   await page.waitForFunction(() => document.querySelector('textarea[aria-label="Chapter manuscript"]')?.value === 'QA unsaved branch draft');
   assert.equal(await page.getByRole('textbox', { name: 'Chapter manuscript', exact: true }).inputValue(), 'QA unsaved branch draft');
   await navigate('Character lab');
-  await page.getByRole('button', { name: 'What do you want most?', exact: true }).click();
+  await page.getByRole('tab', { name: 'Simulate', exact: true }).click();
+  await page.getByRole('button', { name: 'What do you want most?', exact: true }).last().click();
+  await page.waitForFunction(() => document.querySelectorAll('.cl-message.character').length > 0, null, { timeout: 30000 });
   await page.getByRole('button', { name: 'Make Canon', exact: true }).click();
   await page.getByRole('button', { name: 'Made canon', exact: true }).waitFor();
   await navigate('Story branches');
