@@ -9,9 +9,9 @@ here is silently implied to exist. Canonical backlog remains
 
 | Feature | State | Evidence |
 |---|---|---|
-| Project version restore UI | Snapshots exist server-side (≤20/design), no restore UI for designs/worlds/scenes | REMAINING_ISSUES #12 |
+| Project version restore UI | **Resolved (verified 2026-12-26)** — restore ships for chapters (Writing History), world layout states (World Builder, auto-backup), and character designs (Character Studio) | REMAINING_ISSUES #12 |
 | Server-side audio storage | Scene audio is session-only (labelled in UI), no upload route | REMAINING_ISSUES #11 |
-| Per-user AI usage/cost attribution | Global per-provider totals only (`store.data.aiUsage`) | `server/index.js` usage sink |
+| Per-user AI usage/cost attribution | **Implemented 2026-12-26** — per-actor totals in `store.data.aiUsageByUser` via `AsyncLocalStorage` request context; callers see their own totals (`yourUsage`) at `GET /api/providers/status`; migration-guarded in `server/store.js` | `server/security.js`, `server/index.js` sink; test `tests/intelligence.test.js` |
 
 ## Planned enhancements (designed-for, not built)
 
@@ -59,3 +59,42 @@ publishing); containerised deployment config.
 - **Planned enhancement:** documented intent with a credible path.
 - **Optional future:** valuable but architecture-tier or product-level;
   explicitly not defects.
+
+---
+
+## 2026-12-26 re-verification pass addendum
+
+Phase-by-phase re-verification with fresh evidence (routes, server
+modules, UI surfaces, tests). Confirmed implemented as previously
+reported: roles (Reader/Writer/Both selectable at signup, changeable,
+writer-role enforced server-side in `server/security.js`), AI writing
+studio (18 modes incl. rough→prose, narration/dialogue generation,
+expand/continue/grammar/style/summary/plot-hole checks; before/after
+compare with accept/reject; local honest fallbacks labelled),
+character studio (full profile/psychology/history/hidden/development
+field sets; hidden fields excluded from reader output by construction),
+manga workflow (storyboard → panels → generated images → editable
+speech bubbles → reorder/regenerate → canvas export), reader
+(search/genre/sort/pagination, details, chapters, comments/reviews/
+ratings/likes/follows, bookmarks + progress in the personal library,
+author profiles, moderation), writer dashboard (autosave with save
+indicators, revision history + restore, exports md/txt/pdf/docx/epub),
+journal (private by default, owner-checked, search/stats/export,
+dual-consent AI reflection).
+
+Completions landed this pass:
+- **Editable AI suggestions** (Writing studio Co-Author): edit the
+  suggestion inline before accepting (Phase 3 “Edit”).
+- **Per-user AI usage attribution**: see table above.
+- **Production Content-Security-Policy** (see SECURITY_AUDIT addendum).
+- **Character custom fields UI**: arbitrary profile keys can be added,
+  edited, and removed in the writer workspace (server already merged
+  arbitrary profile keys; they never enter reader output).
+- **Saved cover becomes the story cover**: Cover designer “Save cover”
+  now applies the saved Cover asset as `novel.cover`
+  (`PATCH /api/novels/:id` `coverAssetId`, validated against the
+  story’s own assets; `null` resets). Previously the asset saved but
+  the story cover never changed.
+
+Remaining required-but-incomplete: server-side audio storage only.
+Everything else below remains planned/optional as classified above.

@@ -125,3 +125,19 @@ test('API keeps graph suggestions, knowledge, drafts, and branches connected', a
 });
 
 test.after(() => { server.kill(); fs.rmSync(directory, { recursive: true, force: true }); });
+
+test('cover assets can be applied as the story cover and reset', async () => {
+  const base = '/novels/last-ember';
+  const tiny = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=';
+  const created = await request(`${base}/assets`, 'POST', { name: 'Attribution cover', type: 'Cover', url: tiny });
+  assert.equal(created.status, 201, JSON.stringify(created.data));
+  assert.ok(created.data.createdAsset?.id, 'created asset returned to the caller');
+  const applied = await request(base, 'PATCH', { coverAssetId: created.data.createdAsset.id });
+  assert.equal(applied.status, 200, JSON.stringify(applied.data));
+  assert.equal(applied.data.cover, tiny);
+  const bogus = await request(base, 'PATCH', { coverAssetId: 'asset-nope' });
+  assert.equal(bogus.status, 400);
+  const reset = await request(base, 'PATCH', { coverAssetId: null });
+  assert.equal(reset.status, 200, JSON.stringify(reset.data));
+  assert.equal(reset.data.cover, '/assets/cover.jpg');
+});

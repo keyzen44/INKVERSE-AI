@@ -99,7 +99,7 @@ const worldLayout = (value, label) => {
 
 const schemas = {
   'POST /api/novels': { title: text(160, 1), genre: text(80), description: text(3000) },
-  'PATCH /api/novels/:id': { title: text(160, 1), genre: text(80), description: text(3000) },
+  'PATCH /api/novels/:id': { title: text(160, 1), genre: text(80), description: text(3000), coverAssetId: nullable(text(80)) },
   'POST /api/novels/:id/entities': { name: text(160, 1), type: choice(ENTITY_TYPES), description: text(5000), role: text(160) },
   'PATCH /api/novels/:id/entities/:entityId': { name: text(160, 1), type: choice(ENTITY_TYPES), description: text(5000), role: text(160), quote: text(1000), profile: (value, label) => { const result = stringMap(3000)(value, label); for (const key of Object.keys(result)) if (!profileKeys.includes(key)) throw bad('profile field'); return result; }, avatar: nullable(value => value === '' ? null : image(value, 'avatar')), psychology: (value, label) => { const result = stringMap(3000)(value, label); for (const key of Object.keys(result)) if (!psychologyKeys.includes(key)) throw bad('psychology field'); return result; }, state, x: finite(0, 2000), y: finite(0, 2000) },
   'POST /api/novels/:id/relationships': { from: identifier, to: identifier, label: text(100, 1), description: text(3000), strength: integer(0, 100), fromChapter: integer(0), toChapter: integer(0) },

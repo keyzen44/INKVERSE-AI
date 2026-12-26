@@ -51,3 +51,22 @@ REMAINING_ISSUES #13.
 `npm ci` from lockfile; Node 22 (CI + Dockerfile agree); no
 postinstall codegen. Data directory is the only mutable state besides
 optional PG/S3 mirrors.
+
+---
+
+## 2026-12-26 re-verification pass addendum
+
+- **Vercel (verified via connected account): NOT CONFIGURED for
+  Inkverse AI.** The connected Vercel account contains a single
+  project, `genesis` (vite, READY production deployment), which is an
+  unrelated creative-studio marketing site — its production alias was
+  fetched and inspected; it is not this application. No Inkverse
+  project, deployment, or domain exists in the account. This replaces
+  the earlier “not verified” status with a verified negative.
+- Architectural note: Inkverse requires the Express API + persistent
+  store/storage, so deploying the static `dist` build alone would
+  leave the client without a backend. Supported production paths
+  remain the Docker/self-hosted server (`Dockerfile`, compose) until
+  an API-backed hosting arrangement is adopted deliberately.
+- This pass added a production Content-Security-Policy (see
+  SECURITY_AUDIT addendum); no deployment-config changes were needed.

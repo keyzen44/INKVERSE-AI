@@ -101,3 +101,31 @@ path or an explicit non-goal rationale.
    strand hair; cloth; skinning tier.
 5. **Ongoing:** keep REPOSITORY_AUDIT/BUG_REPORT current per cycle;
    re-run perf harness on a real GPU once available.
+
+---
+
+## Addendum — 2026-12-26 re-verification pass (Phases 1–15)
+
+The full mission was re-executed against merged `main` after PR #22
+(audit) and PR #23 (logo). Baseline re-verified before changes:
+typecheck ✅, `npm audit` 0 vulnerabilities ✅, build ✅, unit
+121/121 ✅. Every phase was spot-checked against live code/UI/routes
+with fresh evidence; no previously-fixed item had regressed.
+
+Changes landed this pass (3 new regression tests; suite 121 → 124,
+all passing; typecheck + build clean):
+1. Writing studio: AI suggestions are editable inline before accept.
+2. Per-user AI usage/cost attribution (`aiUsageByUser`, `yourUsage`).
+3. Production Content-Security-Policy header.
+4. Character editor: custom profile fields (add/edit/remove).
+5. Cover designer: “Save cover” now also sets the story cover.
+
+Corrections to earlier records: version-restore UI exists for
+chapters/worlds/designs (REMAINING_ISSUES #12 closed). Vercel is now
+**verified not configured** for Inkverse (connected account holds
+only the unrelated `genesis` project) — previously “not verified”.
+Browser UI suite (`test:ui`) remains CI-verified only (no browser in
+the sandbox); Docker build and live PG/S3/SMTP/AI endpoints remain
+operator-blocked. Section H priority 2 (CSP) is done; priorities 1
+(operator Docker/Vercel/service verification) and 3–5 stand, with
+version-restore UI removed from priority 3 (already shipped).

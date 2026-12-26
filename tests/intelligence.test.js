@@ -320,6 +320,25 @@ test('co-author + plot generate use the configured provider with project memory 
   assert.ok(seen.some(body => body.includes('Magic costs a memory')), 'generation context includes project memory');
 });
 
+test('AI usage is attributed to the acting account', async () => {
+  const { stub, port } = await startOllamaStub('Attributed passage.');
+  stubs.push(stub);
+  const server = await start({ INKVERSE_TEXT_PROVIDER: 'ollama', OLLAMA_BASE_URL: `http://127.0.0.1:${port}` });
+  const alice = await register(server, 'Alice Attr', 'alice-attribution@example.com');
+  const bob = await register(server, 'Bob Attr', 'bob-attribution@example.com');
+  const novel = await makeNovel(server, alice, 'Attribution Story');
+  await addChapter(server, alice, novel, 'One', 1, 'Kael reached the harbor as the fog lifted.');
+  const rewritten = await request(server, `/novels/${novel}/coauthor`, { method: 'POST', cookie: alice, body: { action: 'rewrite', text: 'Kael went to the harbor.' } });
+  assert.equal(rewritten.status, 200, JSON.stringify(rewritten.data));
+  const status = await request(server, '/providers/status', { cookie: alice });
+  assert.equal(status.status, 200, JSON.stringify(status.data));
+  assert.ok(status.data.yourUsage, 'caller usage recorded');
+  assert.equal(status.data.yourUsage.requests, 1);
+  assert.ok(status.data.yourUsage.inputTokens >= 42, `expected stub prompt tokens attributed, got ${status.data.yourUsage.inputTokens}`);
+  const bobStatus = await request(server, '/providers/status', { cookie: bob });
+  assert.equal(bobStatus.data.yourUsage, null, 'usage is not shared across accounts');
+});
+
 test('plot architect: versions, nodes, connections, derive skeleton, pacing analysis', async () => {
   const server = await start();
   const alice = await register(server, 'Alice', 'alice-plot@example.com');

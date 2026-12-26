@@ -126,3 +126,33 @@ reproduction evidence in `BUG_REPORT.md`):
 
 Test count 118 → 121. Untracked `artifacts/` test output (30 MB local)
 was deleted; tracked tree had no junk files.
+
+---
+
+## 2026-12-26 re-verification pass
+
+Completions (each with regression evidence in the test suite):
+- Writing studio Co-Author suggestions editable before accept
+  (`src/Writing.tsx`); accept still saves as a new revision, reject
+  leaves the manuscript untouched, prior versions remain restorable
+  from History.
+- Per-user AI usage attribution: `AsyncLocalStorage` request context
+  (`server/security.js`), sink records `aiUsageByUser`
+  (`server/index.js`), migration guard (`server/store.js`), caller’s
+  own totals at `GET /api/providers/status`. Test:
+  `tests/intelligence.test.js` “AI usage is attributed to the acting
+  account” (stub provider; cross-account isolation asserted).
+- Production CSP middleware (`server/index.js`, NODE_ENV=production
+  only). Test: `tests/security.test.js` “production responses carry a
+  Content-Security-Policy”.
+- Character custom fields in the Profile tab (`src/Characters.tsx`):
+  add/edit/remove arbitrary profile keys; saved via the existing
+  whole-profile merge; not exposed in reader output.
+- Cover designer “Save cover” now applies the asset as the story
+  cover: `POST /assets` returns `createdAsset`; `PATCH
+  /api/novels/:id` accepts `coverAssetId` (validated to the story’s
+  own assets; `null` resets to the default cover)
+  (`server/index.js`, `server/validation.js`, `src/VisualStudio.tsx`).
+  Test: `tests/api.test.js` “cover assets can be applied as the story
+  cover and reset”.
+Suite: 124/124 pass; typecheck clean; production build OK.

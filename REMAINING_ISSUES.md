@@ -37,9 +37,9 @@ Items below are **not implemented** in this cycle. They are listed so nothing is
 ## Platform / persistence
 
 11. **Server-side audio storage** — scene audio attachment is session-only (labelled in UI); persisting it needs an upload route + validation + storage lifecycle like models.
-12. **Project version history UI** — design versions snapshot server-side (existing, ≤20) but have no restore UI; worlds/scenes have `updatedAt` only. Recovery UX remains future work.
+12. **Project version history UI** — RESOLVED (verified 2026-12-26): chapter versions restore from the Writing studio History panel (last 30 versions); 3D world layout states save/restore from the World Builder (with an automatic “Before restore” backup state); character-design versions restore from the Character Studio version history (previous current is auto-snapshotted, ≤20).
 13. **Live-service verification** — server PostgreSQL, live S3/MinIO, SMTP, and AI image provider remain operator-dependent PARTIALs (PGlite/local equivalents are tested; live endpoints are not).
-14. **Vercel deployment confirmation** — PR #14 merged to `main` with Vercel enabled; no Vercel status was visible via the GitHub API at merge time, so deployment should be confirmed in the Vercel dashboard.
+14. **Vercel deployment** — VERIFIED NOT CONFIGURED (2026-12-26, via the connected Vercel account): the account’s only project is `genesis` (an unrelated marketing site; production alias inspected live). No Inkverse AI project or deployment exists. Note the app requires the Express API + data store, so a static `dist` deploy alone would not function end-to-end; Docker/self-hosted remains the supported path until an API-backed Vercel architecture is adopted.
 
 ## Performance evidence
 
@@ -65,3 +65,20 @@ SECURITY_AUDIT.md: production Content-Security-Policy (P3, needs
 browser-verified rollout). Unverified risks unchanged: live
 PostgreSQL/S3/SMTP/AI endpoints, Vercel deploy state, Docker build
 execution, real-GPU performance.
+
+---
+
+## 2026-12-26 re-verification pass addendum
+
+Full re-audit of Phases 1–15 on merged `main` (`441a81b` + this pass).
+Baseline re-run: typecheck clean, `npm audit` 0 vulnerabilities,
+build OK, unit tests 121/121 before this pass (124/124 after).
+Feature completions landed this pass (see FEATURE_GAP_REPORT
+addendum): editable co-author suggestions, per-user AI usage
+attribution, production CSP, visitable character custom fields, and
+saved covers now become the story cover. Item 12 above is resolved;
+item 14 is now verified (no Vercel project). Still open and unchanged:
+server-side audio storage, DOF/FBX/retargeting/weight-painting/node
+scripting/grouping/physics (planned), skinning/lip-sync/cloth/WebGPU
+(optional tier), Docker-build execution and live PG/S3/SMTP/AI endpoint
+verification (operator-dependent), real-GPU FPS (no GPU in sandbox).

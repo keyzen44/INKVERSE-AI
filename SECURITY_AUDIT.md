@@ -107,3 +107,30 @@ used local test servers with throwaway data.
 `tests/hardening.test.js`, full unit suite 121/121, live probes quoted
 in BUG_REPORT.md. Live PostgreSQL/S3/SMTP/AI endpoints: NOT RUN
 (operator-dependent; local equivalents tested via PGlite/local storage).
+
+---
+
+## 2026-12-26 re-verification pass addendum
+
+- **Production CSP implemented** (closing the earlier P3
+  recommendation): when `NODE_ENV=production`, every response carries
+  `default-src 'self'; script-src 'self'; style-src 'self'
+  'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:;
+  connect-src 'self'; worker-src 'self' blob:; object-src 'none';
+  base-uri 'self'; form-action 'self'; frame-ancestors 'self'`.
+  Sizing rationale: scripts/fonts/connect are same-origin only;
+  generated/uploaded imagery is served as `data:` URLs. Verified by a
+  header regression test (`tests/security.test.js`) and by the
+  production-mode browser UI suite in CI. Dev mode (Vite HMR) is
+  intentionally unaffected.
+- **Per-user AI usage attribution** added without exposing cross-user
+  data: usage is recorded per actor identity (request context via
+  `AsyncLocalStorage` in `server/security.js`); `GET
+  /api/providers/status` returns only the caller’s own totals
+  (`yourUsage`). Covered by an isolation test (second account sees
+  `null`).
+- Re-verified unchanged: timing-safe auth, hashed sessions/recovery
+  tokens, CSRF same-origin + `sec-fetch-site` guards, reader-role
+  write enforcement, journal dual-consent AI gate, hidden-character
+  exclusion from public endpoints, dev-store `fs.deny` (BUG-01),
+  `INKVERSE_TRUST_PROXY` (BUG-02). `npm audit`: 0 vulnerabilities.
