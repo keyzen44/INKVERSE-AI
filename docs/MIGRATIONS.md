@@ -1,0 +1,100 @@
+# Data migrations & backups
+
+Inkverse has two persistence layers:
+
+1. **JSON document store** (default) — `data/store.json` (or `INKVERSE_DATA_FILE`).
+   The whole application state is one document with a `schemaVersion`.
+2. **PostgreSQL** (optional, `DATABASE_URL`) — the same document in
+   `inkverse_store.data` (jsonb) **plus** a relational mirror (below) for
+   queryable, FK-checked tables. The document remains the source of truth;
+   the mirror is rebuilt inside a single transaction on every save.
+
+## JSON store schema migrations
+
+On startup, `server/store.js` migrates older documents additively (never
+destructively) and backs up the previous file to `<INKVERSE_DATA_FILE>.bak`:
+
+- **v2** — creates `accounts`, `sessions`, `passwordResets`, `journals`,
+  `reading`, `community`, `notifications`; adds `publication` to novels and
+  `revision`/`versions`/`scenes` to chapters.
+- **v3** — platform-upgrade fields (see `DATABASE_SCHEMA.md`).
+- **v4** — adds `emailVerifications` (hashed, single-use email verification
+  tokens) and `files` (upload metadata), plus `aiUsage` totals and
+  `jobState` defaults.
+
+## SQL migrations (`server/db/migrations/`)
+
+Applied idempotently on boot (tracked in `inkverse_migrations`), each in its
+own transaction. Run manually with `npm run db:migrate`.
+
+- **001_core** — `inkverse_store` (document), `users`, `sessions`,
+  `password_resets` (FK → users, cascade), `novels`, `journal_entries`,
+  `reading_progress` (PK user+novel, FK → novels).
+- **002_indexes** — lookup indexes (sessions by user/expiry, novels by
+  owner/visibility, journals, reading progress, case-insensitive user email).
+- **003_normalize** — relational mirror tables `branches`, `chapters`,
+  `characters`, `comments`, `notifications`, `files` with composite primary
+  keys, foreign keys to `novels(id) ON DELETE CASCADE`, and indexes for
+  chapter lists, character search, comment feeds and unread counts.
+
+The branch-scoped story model stays in `branches.data` (jsonb) where it
+provides genuine benefit; hot entities are additionally indexed relationally.
+
+- **004_intelligence** — Phase 1 mirrors: `ai_memories` (project memory),
+  `consistency_issues` (analyzer findings with lifecycle), `plot_versions`
+  (plot-architect versions with nodes as jsonb), all FK-cascading from
+  `novels` with status/severity indexes. The JSON store schema moved to
+  **v5** (novels gain `memories`, `consistencyIssues`, `plotVersions`
+  arrays — additive, defaults backfilled on boot).
+
+- **005_phase2** — Phase 2 mirrors: `world_scenes` (3D world scenes with
+  objects/states in jsonb), `character_designs` (per-character design +
+  versions + outfits in jsonb), `scenes3d` (cinematic scenes, with a
+  `chapter_id` column for chapter lookups), all FK-cascading from
+  `novels` with indexes. The JSON store schema moved to **v6** (novels
+  gain `worlds3d`, `scenes3d`, `characterDesigns` arrays — additive,
+  defaults backfilled on boot).
+
+- **006_phase3** — Phase 3 mirrors: `character_locks` (per-character
+  identity snapshots + verifications in jsonb), `collaboration_rooms`
+  (rooms with members/comments/suggestions in jsonb), `companion_data`
+  (per-reader companion state keyed by user+novel), `collections`
+  (community collections in jsonb). The JSON store schema moved to
+  **v7** (novels gain `characterLocks`, `rooms`; the store gains
+  `companion` and `collections` — additive, backfilled on boot).
+
+## Backup & restore
+
+```bash
+npm run db:backup -- ./backups/inkverse-2026-12-24.json   # [path optional]
+npm run db:restore -- ./backups/inkverse-2026-12-24.json
+```
+
+Backups are JSON manifests (`kind: "inkverse-backup"`, `version: 1`)
+containing the full store document. The CLI works in both modes:
+
+- **PostgreSQL mode**: exports/imports the `inkverse_store` document and
+  rebuilds the relational mirror after restore.
+- **JSON mode**: copies the store document file (with schema version check
+  on restore).
+
+Operational notes:
+
+- Stop the server (or restart it immediately after) when restoring into
+  PostgreSQL — a running instance holds its own in-memory copy and a
+  debounced save could overwrite the restored document.
+- Test restores on staging before relying on them in production.
+- The JSON store is single-process: never point multiple replicas at the
+  same file. Use external volume backups for `data/` (including `uploads/`).
+
+## Verification
+
+`tests/postgres-engine.test.js` runs migrations 001–006, the mirror sync
+(including FK cascades), transaction rollback on failure, and backup/restore
+against real PostgreSQL semantics — via PGlite (PostgreSQL compiled to WASM)
+by default, or a real server when `INKVERSE_PG_URL` is set:
+
+```bash
+npm test                                   # includes the engine tests
+INKVERSE_PG_URL=postgres://user:pass@host/db npm test
+```

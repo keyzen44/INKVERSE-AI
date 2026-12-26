@@ -1,0 +1,270 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { CONTROL_KEYS, ENTITY_TYPES, KNOWLEDGE, MODES, STYLES } from './seed.js';
+import { detectConflicts } from './engine.js';
+import { MEMORY_KINDS, PLOT_BEATS } from './memory.js';
+import { fail, safeId } from './security.js';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value) && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
+const bad = label => fail(400, `Invalid ${label}.`);
+const text = (max = 2000, min = 0) => (value, label) => { if (typeof value !== 'string' || value.trim().length < min || value.length > max || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(value)) throw bad(label); return value.trim(); };
+const integer = (min, max = 100000) => (value, label) => { if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) throw bad(label); return value; };
+const finite = (min, max) => (value, label) => { if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) throw bad(label); return value; };
+const choice = values => (value, label) => { if (!values.includes(value)) throw bad(label); return value; };
+const identifier = (value, label) => { if (!safeId(value)) throw bad(label); return value; };
+const nullable = validator => (value, label) => value === null ? null : validator(value, label);
+const list = (validator, max = 100, unique = true) => (value, label) => { if (!Array.isArray(value) || value.length > max) throw bad(label); const items = value.map((v, i) => validator(v, `${label} item ${i + 1}`)); if (unique && new Set(items).size !== items.length) throw fail(400, `Duplicate ${label} are not allowed.`); return items; };
+const boolValue = (value, label) => { if (typeof value !== 'boolean') throw bad(label); return value; };
+const object = (value, label) => { if (!plain(value) || Object.keys(value).length > 100) throw bad(label); return value; };
+const stringMap = (max = 2000) => (value, label) => { const result = object(value, label); for (const [key, item] of Object.entries(result)) { identifier(key, label); result[key] = text(max)(item, `${label} ${key}`); } return result; };
+const assetTypes = ['Cover', 'Character portrait', 'Reference'];
+const eventTypes = ['Story event', 'Historical', 'Planned', 'Flashback', 'Future'];
+const chapterStatuses = ['Draft', 'In progress', 'Complete'];
+const scoreKeys = ['trust', 'emotionalStability', 'loyalty', 'confidence', 'motivation', 'physicalCondition'];
+const profileKeys = ['nickname','age','birthday','gender','pronouns','species','occupation','background','height','build','hair','eyes','facialFeatures','clothing','voice','bodyLanguage','distinguishingMarks','strengths','weaknesses','habits','fears','motivations','values','beliefs','emotionalTriggers','communicationStyle','childhood','internalConflicts','insecurities','defenseMechanisms','contradictions','vulnerabilities','desires','regrets','family','education','relationships','events','achievements','failures','secrets','secretIdentities','hiddenRelationships','secretMotivations','unrevealedBackstories','plannedBetrayals','futureRevelations','arcs','personalityChanges','relationshipChanges','emotionalProgression','turningPoints'];
+const psychologyKeys = ['publicIdentity', 'privateIdentity', 'hiddenIdentity', 'subconsciousConflicts', 'evolution', 'coreDesire', 'externalGoal', 'internalNeed', 'greatestFear', 'deepestRegret', 'personalValues', 'moralBoundaries', 'emotionalVulnerabilities', 'defenseMechanisms', 'trustPatterns', 'communicationStyle', 'senseOfHumor', 'conflictResponse', 'stressResponse', 'decisionMaking', 'selfImage', 'publicReputation'];
+
+function image(value, label) {
+  if (typeof value !== 'string' || value.length > 3 * 1024 * 1024) throw bad(label);
+  if (value.startsWith('/assets/')) {
+    const relative = value.slice('/assets/'.length);
+    if (!/^[A-Za-z0-9_-]+\.(png|jpe?g|webp|gif)$/i.test(relative)) throw bad(label);
+    const file = path.join(root, 'public', 'assets', relative);
+    if (!fs.existsSync(file) || !fs.statSync(file).isFile()) throw fail(400, 'The local image was not found.');
+    return value;
+  }
+  const match = /^data:image\/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
+  if (!match || match[2].length % 4 !== 0) throw fail(400, 'Use a PNG, JPEG, WebP, or GIF image.');
+  const bytes = Buffer.from(match[2], 'base64');
+  if (!bytes.length || bytes.length > 2 * 1024 * 1024 || bytes.toString('base64') !== match[2]) throw fail(400, 'Images must be smaller than 2 MB and valid base64.');
+  const valid = match[1] === 'png' ? bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) : match[1] === 'jpeg' ? bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255 : match[1] === 'gif' ? ['GIF87a', 'GIF89a'].includes(bytes.subarray(0, 6).toString()) : bytes.subarray(0, 4).toString() === 'RIFF' && bytes.subarray(8, 12).toString() === 'WEBP';
+  if (!valid) throw fail(400, 'The image data does not match its file type.');
+  return value;
+}
+
+function state(value, label) {
+  const result = object(value, label);
+  for (const [key, item] of Object.entries(result)) {
+    if (scoreKeys.includes(key)) result[key] = finite(0, 100)(item, `state ${key}`);
+    else if (key === 'chapter') result[key] = integer(1)(item, 'state chapter');
+    else if (key === 'relationshipStatus') result[key] = text(200)(item, 'relationship status');
+    else if (key === 'age') result[key] = finite(0, 10000)(item, 'state age');
+    else if (key === 'abilities') result[key] = list(text(100), 50)(item, 'state abilities');
+    else if (key === 'knowledge') result[key] = list(text(200), 100, false)(item, 'state knowledge');
+    else if (key === 'relationshipTrust') { result[key] = object(item, 'relationship trust'); for (const [id, score] of Object.entries(item)) { identifier(id, 'relationship trust character'); result[key][id] = finite(0, 100)(score, 'relationship trust score'); } }
+    else throw bad('state field');
+  }
+  return result;
+}
+
+const worldObjectKinds = ['location', 'building', 'mountain', 'forest', 'river', 'ocean', 'landmark', 'custom'];
+const worldObject = (value, label) => {
+  const result = object(value, label);
+  const allowed = ['id', 'kind', 'name', 'description', 'entityId', 'chapterId', 'x', 'z', 'rotY', 'scale', 'color', 'connections', 'material'];
+  for (const key of Object.keys(result)) if (!allowed.includes(key)) throw bad('world object field');
+  const clean = {};
+  if (result.id !== undefined) clean.id = identifier(result.id, 'world object ID');
+  clean.kind = choice(worldObjectKinds)(result.kind, 'world object kind');
+  clean.name = text(160, 1)(result.name, 'world object name');
+  if (result.description !== undefined) clean.description = text(3000)(result.description, 'world object description');
+  if (result.entityId !== undefined) clean.entityId = nullable(identifier)(result.entityId, 'linked entity ID');
+  if (result.chapterId !== undefined) clean.chapterId = nullable(identifier)(result.chapterId, 'linked chapter ID');
+  for (const key of ['x', 'z']) if (result[key] !== undefined) clean[key] = finite(-40, 40)(result[key], `world object ${key}`);
+  if (result.rotY !== undefined) clean.rotY = finite(-360, 360)(result.rotY, 'world object rotation');
+  if (result.scale !== undefined) clean.scale = finite(0.3, 4)(result.scale, 'world object scale');
+  if (result.color !== undefined) clean.color = result.color === null ? null : text(30)(result.color, 'world object colour');
+  if (result.material !== undefined) clean.material = choice(['matte', 'satin', 'glossy', 'metallic'])(result.material, 'world object material');
+  if (result.connections !== undefined) clean.connections = list(identifier, 120)(result.connections, 'world object connections');
+  return clean;
+};
+const terrainField = (value, label) => {
+  const s = text(8000)(value, label);
+  if (s === '') return s;
+  if (!/^-?\d{1,3}(,-?\d{1,3})*$/.test(s) || s.split(',').length !== 1089) throw bad(label);
+  return s;
+};
+const paintField = (value, label) => {
+  const s = text(1089)(value, label);
+  if (s !== '' && !/^[0-4]{1089}$/.test(s)) throw bad(label);
+  return s;
+};
+const worldLayout = (value, label) => {
+  const items = list(worldObject, 120, false)(value, label);
+  const ids = items.map(item => item.id).filter(Boolean);
+  if (new Set(ids).size !== ids.length) throw fail(400, 'Duplicate world object IDs are not allowed.');
+  return items;
+};
+
+const schemas = {
+  'POST /api/novels': { title: text(160, 1), genre: text(80), description: text(3000) },
+  'PATCH /api/novels/:id': { title: text(160, 1), genre: text(80), description: text(3000), coverAssetId: nullable(text(80)) },
+  'POST /api/novels/:id/entities': { name: text(160, 1), type: choice(ENTITY_TYPES), description: text(5000), role: text(160) },
+  'PATCH /api/novels/:id/entities/:entityId': { name: text(160, 1), type: choice(ENTITY_TYPES), description: text(5000), role: text(160), quote: text(1000), profile: (value, label) => { const result = stringMap(3000)(value, label); for (const key of Object.keys(result)) if (!profileKeys.includes(key)) throw bad('profile field'); return result; }, avatar: nullable(value => value === '' ? null : image(value, 'avatar')), psychology: (value, label) => { const result = stringMap(3000)(value, label); for (const key of Object.keys(result)) if (!psychologyKeys.includes(key)) throw bad('psychology field'); return result; }, state, x: finite(0, 2000), y: finite(0, 2000) },
+  'POST /api/novels/:id/relationships': { from: identifier, to: identifier, label: text(100, 1), description: text(3000), strength: integer(0, 100), fromChapter: integer(0), toChapter: integer(0) },
+  'PATCH /api/novels/:id/relationships/:relationshipId': { label: text(100, 1), description: text(3000), status: choice(['approved', 'suggested', 'rejected']), strength: integer(0, 100), fromChapter: integer(0), toChapter: integer(0) },
+  'POST /api/novels/:id/characters/:characterId/state': { chapter: integer(1), state },
+  'POST /api/novels/:id/secrets': { title: text(160, 1), description: text(5000), plannedChapter: integer(1), consequences: text(3000), entityId: nullable(identifier) },
+  'PATCH /api/novels/:id/secrets/:secretId': { title: text(160, 1), description: text(5000), plannedChapter: integer(1), actualChapter: nullable(integer(1)), consequences: text(3000), notes: text(5000), characterId: identifier, knowledge: choice(KNOWLEDGE), knowledgeMap: (value, label) => { const result = object(value, label); for (const [id, status] of Object.entries(result)) { identifier(id, 'knowledge character'); choice(KNOWLEDGE)(status, 'knowledge state'); } return result; }, chapter: integer(1) },
+  'POST /api/novels/:id/chapters': { title: text(160, 1), number: integer(1), content: text(200000), status: choice(chapterStatuses) },
+  'PATCH /api/novels/:id/chapters/:chapterId': { title: text(160, 1), content: text(200000), status: choice(chapterStatuses), expectedRevision: integer(1) },
+  'POST /api/novels/:id/generate': { prompt: text(10000, 1), input: text(10000, 1), style: choice(STYLES), customStyle: text(2000), mode: text(80), creativity: finite(0, 100), perspective: text(80), tense: text(40), tone: text(80), genre: text(80), language: text(80), targetWords: integer(25, 3000), model: text(100), controls: (value, label) => { const result = object(value, label); for (const [key, item] of Object.entries(result)) { if (!CONTROL_KEYS.includes(key)) throw bad(`control ${key}`); result[key] = finite(0, 100)(item, `control ${key}`); } return result; } },
+'POST /api/novels/:id/generate/stream': { prompt: text(10000, 1), input: text(10000, 1), style: choice(STYLES), customStyle: text(2000), mode: text(80), creativity: finite(0, 100), perspective: text(80), tense: text(40), tone: text(80), genre: text(80), language: text(80), targetWords: integer(25, 3000), model: text(100), controls: (value, label) => { const result = object(value, label); for (const [key, item] of Object.entries(result)) { if (!CONTROL_KEYS.includes(key)) throw bad(`control ${key}`); result[key] = finite(0, 100)(item, `control ${key}`); } return result; } },
+  'POST /api/novels/:id/visuals/generate': { kind: choice(['manga','cover','portrait']), prompt: text(3000, 1), style: text(100), genre: text(80), size: choice(['1024x1024','1024x1536','1536x1024']) },
+  'POST /api/novels/:id/chat': { characterId: identifier, message: text(5000, 1), mode: choice(MODES) },
+  'POST /api/novels/:id/chat/:messageId/notes': { characterId: identifier },
+  'POST /api/novels/:id/chat/:messageId/canon': { characterId: identifier, chapter: integer(1) },
+  'POST /api/novels/:id/branches': { name: text(160, 1), description: text(3000), forkChapter: integer(0) },
+  'POST /api/novels/:id/branches/:branchId/merge': { targetId: identifier, ideas: list(text(3000, 1), 100) },
+  'POST /api/novels/:id/events': { title: text(160, 1), chapter: integer(0), date: text(160), description: text(5000), entityIds: list(identifier, 100), type: choice(eventTypes) },
+  'PATCH /api/novels/:id/events/:eventId': { title: text(160, 1), chapter: integer(0), date: text(160), description: text(5000), entityIds: list(identifier, 100), type: choice(eventTypes) },
+  'POST /api/novels/:id/memory': { text: text(5000, 1), chapter: integer(0), type: text(80), classification: choice(['CANON','DRAFT','AI SUGGESTION','SECRET','RETCONNED']) },
+  'PATCH /api/novels/:id/memory/:memoryId': { text: text(5000, 1), chapter: integer(0), type: text(80), classification: choice(['CANON','DRAFT','AI SUGGESTION','SECRET','RETCONNED']) },
+  'POST /api/novels/:id/conflicts/:conflictId/resolve': { note: text(5000) },
+  'POST /api/novels/:id/assets': { name: text(160, 1), type: choice(assetTypes), url: image, entityId: nullable(identifier) },
+  'PATCH /api/novels/:id/assets/:assetId': { name: text(160, 1), type: choice(assetTypes), entityId: nullable(value => value === '' ? null : identifier(value, 'entity ID')) },
+  'POST /api/novels/:id/memories': { kind: choice(MEMORY_KINDS), title: text(200, 1), body: text(8000, 1), importance: integer(1, 5), pinned: boolValue, chapterId: nullable(identifier), branchId: identifier },
+  'PATCH /api/novels/:id/memories/:memoryId': { title: text(200, 1), body: text(8000, 1), kind: choice(MEMORY_KINDS), importance: integer(1, 5), pinned: boolValue, chapterId: nullable(identifier), status: choice(['active', 'suggested', 'dismissed']) },
+  'POST /api/novels/:id/memories/suggest': {},
+  'POST /api/novels/:id/consistency/analyze': {},
+  'PATCH /api/novels/:id/consistency/:issueId': { status: choice(['open', 'ignored', 'resolved']), suggestion: text(3000), note: text(3000) },
+  'POST /api/novels/:id/consistency/:issueId/accept-fix': {},
+  'POST /api/novels/:id/coauthor': { action: choice(['continue', 'rewrite', 'improve-dialogue', 'fix-grammar', 'adjust-tone', 'expand', 'summarise', 'alternative-description', 'plot-suggestion', 'character-dialogue', 'deepen-emotion', 'custom']), text: text(50000), instruction: text(2000), tone: text(80), characterId: identifier, chapterId: identifier, model: text(100) },
+  'POST /api/novels/:id/plot': { name: text(160, 1), branchId: identifier },
+  'PATCH /api/novels/:id/plot/:versionId': { name: text(160, 1) },
+  'POST /api/novels/:id/plot/:versionId/nodes': { beat: choice(PLOT_BEATS), title: text(160, 1), summary: text(3000), chapterId: nullable(identifier), connectsTo: list(identifier, 50), x: finite(0, 4000), y: finite(0, 4000) },
+  'PATCH /api/novels/:id/plot/:versionId/nodes/:nodeId': { beat: choice(PLOT_BEATS), title: text(160, 1), summary: text(3000), chapterId: nullable(identifier), connectsTo: list(identifier, 50), order: integer(0, 1000), x: finite(0, 4000), y: finite(0, 4000) },
+  'POST /api/novels/:id/plot/:versionId/nodes/:nodeId/connect': { targetNodeId: identifier },
+  'POST /api/novels/:id/plot/:versionId/nodes/:nodeId/disconnect': { targetNodeId: identifier },
+  'POST /api/novels/:id/plot/:versionId/derive': {},
+  'POST /api/novels/:id/plot/generate': { name: text(160), premise: text(3000), model: text(100) },
+  'POST /api/novels/:id/worlds3d': { name: text(160, 1), description: text(3000) },
+  'PATCH /api/novels/:id/worlds3d/:worldId': { name: text(160, 1), description: text(3000), sky: choice(['dusk', 'day', 'night', 'dawn']), fog: boolValue, grid: boolValue, mountainCount: integer(0, 60), forestCount: integer(0, 80), waterLevel: integer(0, 100), terrain: terrainField, terrainPaint: paintField, timeOfDay: finite(0, 24), dayCycle: boolValue, weather: choice(['none', 'rain', 'snow']), wind: finite(0, 2), clouds: boolValue, seed: integer(0, 2147483647), vegetation: object },
+  'POST /api/novels/:id/worlds3d/:worldId/objects': { kind: choice(['location', 'building', 'mountain', 'forest', 'river', 'ocean', 'landmark', 'custom', 'character']), name: text(160, 1), description: text(3000), entityId: nullable(identifier), chapterId: nullable(identifier), x: finite(-40, 40), z: finite(-40, 40), rotY: finite(-360, 360), scale: finite(0.3, 4), color: text(30), material: choice(['matte', 'satin', 'glossy', 'metallic']) },
+  'PATCH /api/novels/:id/worlds3d/:worldId/objects/:objectId': { kind: choice(['location', 'building', 'mountain', 'forest', 'river', 'ocean', 'landmark', 'custom']), name: text(160, 1), description: text(3000), entityId: nullable(identifier), chapterId: nullable(identifier), x: finite(-40, 40), z: finite(-40, 40), rotY: finite(-360, 360), scale: finite(0.3, 4), color: text(30), material: choice(['matte', 'satin', 'glossy', 'metallic']) },
+  'POST /api/novels/:id/worlds3d/:worldId/objects/:objectId/connect': { targetObjectId: identifier },
+  'PUT /api/novels/:id/worlds3d/:worldId/layout': { objects: worldLayout, sky: choice(['dusk', 'day', 'night', 'dawn']), fog: boolValue, grid: boolValue, mountainCount: integer(0, 60), forestCount: integer(0, 80), waterLevel: integer(0, 100), terrain: terrainField, terrainPaint: paintField, timeOfDay: finite(0, 24), dayCycle: boolValue, weather: choice(['none', 'rain', 'snow']), wind: finite(0, 2), clouds: boolValue },
+  'POST /api/novels/:id/worlds3d/:worldId/objects/:objectId/disconnect': { targetObjectId: identifier },
+  'POST /api/novels/:id/worlds3d/:worldId/states': { name: text(160) },
+  'POST /api/novels/:id/worlds3d/:worldId/states/:stateId/restore': {},
+  'PUT /api/novels/:id/characters/:characterId/design': { label: text(120), height: finite(1.1, 2.4), build: integer(1, 5), skinTone: text(30), eyeColor: text(30), hairStyle: choice(['bald', 'buzz', 'short', 'bob', 'curly', 'layered', 'long', 'hime', 'ponytail', 'twintails', 'braid', 'bun', 'mohawk']), hairColor: text(30), outfitTop: text(40), outfitBottom: text(40), outfitColor: text(30), accentColor: text(30), pose: choice(['stand', 'heroic', 'relaxed', 'action', 'seated', 'a-pose', 't-pose']), expression: choice(['neutral', 'smile', 'happy', 'serious', 'fierce', 'angry', 'sad', 'surprised', 'confused', 'nervous']), accessories: list(choice(['glasses', 'hat', 'earring', 'earrings', 'necklace', 'cloak', 'sword', 'headphones', 'gloves', 'belt', 'bracelet']), 12), lighting: choice(['studio', 'warm', 'noir', 'daylight', 'moonlit']), headScale: finite(0.8, 1.3), breadth: finite(0.8, 1.3), materialFinish: choice(['matte', 'satin', 'glossy', 'metallic']), poseJoints: object, ikTarget: nullable(object), noseSize: finite(0.7, 1.4), earSize: finite(0.7, 1.4), jawWidth: finite(0.7, 1.4), chinLength: finite(0.7, 1.4), eyeScale: finite(0.7, 1.4), armLength: finite(0.85, 1.15), legLength: finite(0.85, 1.15), muscle: finite(0, 1), roughness: finite(0, 1), metalness: finite(0, 1), skeletonPose: object, eyeSpacing: finite(0.8, 1.25), eyeShape: choice(['round', 'almond', 'narrow', 'anime']), browThickness: finite(0.6, 1.6), lipFullness: finite(0.7, 1.5), cheekFullness: finite(0.8, 1.3), blush: finite(0, 1), expressionIntensity: finite(0, 1), handScale: finite(0.8, 1.3), hairLength: finite(0.5, 1.8), hairHighlight: text(30), bangs: boolValue, bottomColor: text(30), shoeColor: text(30), shoeStyle: choice(['sneakers', 'boots', 'platform', 'formal', 'flats']), backdrop: text(30), gloveColor: text(30), construction: choice(['sphere', 'box']), figureStyle: choice(['blocky', 'realistic']), mouthTopology: choice(['a', 'b', 'c', 'd']), noseTopology: choice(['a', 'b', 'c', 'd']), buildType: choice(['neutral', 'lean', 'athletic', 'feminine', 'curvy', 'heavy']), hipScale: finite(0.8, 1.35), age: integer(0, 120), styleShader: choice(['flat', 'toon', 'soft']), styleOutline: boolValue, subdivisionLevel: integer(0, 3), version: integer(0, 10), meta: object, head: object, body: object, eyes: object, hair: object, style: object, outfit: list(object, 16), palette: list(object, 16) },
+  'POST /api/novels/:id/characters/:characterId/design/outfits': { name: text(120, 1), params: object },
+  'POST /api/novels/:id/characters/:characterId/design/outfits/:outfitId/apply': {},
+  'POST /api/novels/:id/scenes3d': { name: text(160, 1), chapterId: nullable(identifier), mangaProjectId: nullable(identifier), panelId: nullable(identifier), templateId: text(60), lighting: choice(['stage', 'warm', 'noir', 'daylight', 'moonlit', 'dusk']), camera: object, characters: list(object, 12), objects: list(object, 30), dialogue: list(object, 40), transition: text(40), shots: list(object, 12), lightingRig: object, propTracks: list(object, 30), particles: object, worldId: nullable(identifier) },
+  'PATCH /api/novels/:id/scenes3d/:sceneId': { name: text(160, 1), chapterId: nullable(identifier), mangaProjectId: nullable(identifier), panelId: nullable(identifier), lighting: choice(['stage', 'warm', 'noir', 'daylight', 'moonlit', 'dusk']), camera: object, characters: list(object, 12), objects: list(object, 30), dialogue: list(object, 40), transition: text(40), shots: list(object, 12), lightingRig: object, propTracks: list(object, 30), particles: object, worldId: nullable(identifier) },
+  'POST /api/novels/:id/scenes3d/from-template': { templateId: text(60, 1), name: text(160), characterIds: list(identifier, 12), chapterId: nullable(identifier) },
+  'POST /api/novels/:id/character-presets': { name: text(120, 1), params: object },
+  'DELETE /api/novels/:id/character-presets/:presetId': {},
+  'POST /api/novels/:id/assets3d': { name: text(160, 1), category: choice(['character', 'world', 'prop', 'effect', 'material']), material: object, kind: text(20), prefab: object, tags: list(text(30), 8, false) },
+  'POST /api/novels/:id/assets3d/model': {},
+  'POST /api/novels/:id/assets3d/:assetId/thumbnail': { thumbnail: text(300000, 1) },
+  'POST /api/novels/:id/assets3d/:assetId/apply-character': { characterId: identifier },
+  'DELETE /api/novels/:id/assets3d/:assetId': {},
+
+  // Phase 3 — character consistency lock
+  'PUT /api/novels/:id/character-locks/:entityId': { notes: text(2000), outfitLocked: boolValue },
+  'POST /api/novels/:id/character-locks/:entityId/verify': { chapterId: nullable(identifier), mangaProjectId: nullable(identifier), sceneId: nullable(identifier) },
+  // Phase 3 — animatic
+  'PATCH /api/novels/:id/animatic/settings': { defaultTransition: choice(['cut', 'fade', 'dissolve', 'wipe']), musicLabel: text(200), speed: finite(0.5, 2) },
+  // Phase 3 — collaborative rooms (novelId in body; routes live outside /api/novels)
+  'POST /api/rooms': { novelId: identifier, branchId: identifier, name: text(160, 1), chapterId: nullable(identifier) },
+  'POST /api/rooms/:roomId/presence': { chapterId: nullable(identifier), cursorStart: nullable(integer(0, 10000000)) },
+  'POST /api/rooms/:roomId/invites': { email: text(200, 1), role: choice(['admin', 'editor', 'contributor', 'viewer']), expiresHours: integer(1, 720) },
+  'POST /api/rooms/:roomId/invites/accept': { token: text(300, 1) },
+  'POST /api/rooms/accept-invite': { token: text(300, 1) },
+  'PATCH /api/rooms/:roomId/members/:userId': { role: choice(['admin', 'editor', 'contributor', 'viewer']) },
+  'POST /api/rooms/:roomId/comments': { text: text(3000, 1), chapterId: nullable(identifier) },
+  'PATCH /api/rooms/:roomId/comments/:commentId': { resolved: boolValue, text: text(3000, 1) },
+  'POST /api/rooms/:roomId/suggestions': { chapterId: identifier, originalText: text(4000, 1), suggestedText: text(4000, 1) },
+  'PATCH /api/rooms/:roomId/suggestions/:suggestionId': { status: choice(['accepted', 'rejected']) },
+  'PATCH /api/rooms/:roomId': { name: text(160, 1), chapterId: nullable(identifier) },
+  // Phase 3 — reading companion (spoiler-safe; identity enforced in handler)
+  'PUT /api/reader/:id/companion/progress': { chapterId: identifier, token: nullable(text(200)) },
+  'PUT /api/reader/:id/companion/level': { level: choice(['simple', 'standard', 'detailed', 'off']), token: nullable(text(200)) },
+  'POST /api/reader/:id/companion/marks': { chapterId: identifier, label: text(200), excerpt: text(500), token: nullable(text(200)) },
+  'PATCH /api/reader/:id/companion/marks/:markId': { label: text(200), excerpt: text(500), token: nullable(text(200)) },
+  'POST /api/reader/:id/companion/highlights': { chapterId: identifier, text: text(1000, 1), note: text(1000), token: nullable(text(200)) },
+  'PATCH /api/reader/:id/companion/highlights/:highlightId': { text: text(1000, 1), note: text(1000), token: nullable(text(200)) },
+  'POST /api/reader/:id/companion/notes': { chapterId: nullable(identifier), text: text(4000, 1), token: nullable(text(200)) },
+  'PATCH /api/reader/:id/companion/notes/:noteId': { text: text(4000, 1), token: nullable(text(200)) },
+  'POST /api/reader/:id/companion/questions': { text: text(500, 1), chapterId: nullable(identifier), token: nullable(text(200)) },
+  // Phase 3 — community collections
+  'POST /api/collections': { name: text(120, 1) },
+  'PATCH /api/collections/:collectionId': { name: text(120, 1) },
+  'POST /api/collections/:collectionId/items': { novelId: identifier },
+  // Phase 3 — monetisation (disabled by default; see server/monetization.js)
+  'PATCH /api/novels/:id/monetization/settings': { supportIntent: boolValue, message: text(500) },
+  'POST /api/novels/:id/monetization/checkout-intent': { amountCents: integer(50, 1000000) },
+  'POST /api/novels/:id/graph/reset': {},
+};
+const required = {
+  'POST /api/novels': ['title'], 'POST /api/novels/:id/entities': ['name', 'type'], 'POST /api/novels/:id/relationships': ['from', 'to', 'label'], 'POST /api/novels/:id/secrets': ['title'], 'POST /api/novels/:id/chapters': ['title'], 'POST /api/novels/:id/chat': ['characterId', 'message'], 'POST /api/novels/:id/chat/:messageId/notes': ['characterId'], 'POST /api/novels/:id/chat/:messageId/canon': ['characterId'], 'POST /api/novels/:id/branches': ['name'], 'POST /api/novels/:id/branches/:branchId/merge': ['ideas'], 'POST /api/novels/:id/events': ['title'], 'POST /api/novels/:id/memory': ['text'], 'POST /api/novels/:id/assets': ['name', 'url'], 'POST /api/novels/:id/memories': ['title', 'body'], 'POST /api/novels/:id/plot': ['name'], 'POST /api/novels/:id/plot/:versionId/nodes': ['title'], 'POST /api/novels/:id/plot/:versionId/nodes/:nodeId/connect': ['targetNodeId'], 'POST /api/novels/:id/plot/:versionId/nodes/:nodeId/disconnect': ['targetNodeId'], 'POST /api/novels/:id/coauthor': ['action'], 'POST /api/novels/:id/worlds3d': ['name'], 'POST /api/novels/:id/worlds3d/:worldId/objects': ['name'], 'PUT /api/novels/:id/worlds3d/:worldId/layout': ['objects'], 'POST /api/novels/:id/worlds3d/:worldId/objects/:objectId/connect': ['targetObjectId'], 'POST /api/novels/:id/worlds3d/:worldId/objects/:objectId/disconnect': ['targetObjectId'], 'POST /api/novels/:id/characters/:characterId/design/outfits': ['name', 'params'], 'POST /api/novels/:id/scenes3d/from-template': ['templateId'],
+  'POST /api/rooms': ['novelId', 'name'],
+  'POST /api/rooms/:roomId/invites': ['email'],
+  'POST /api/rooms/:roomId/invites/accept': ['token'],
+  'POST /api/rooms/accept-invite': ['token'],
+  'POST /api/rooms/:roomId/comments': ['text'],
+  'POST /api/rooms/:roomId/suggestions': ['chapterId', 'originalText', 'suggestedText'],
+  'PUT /api/reader/:id/companion/progress': ['chapterId'],
+  'PUT /api/reader/:id/companion/level': ['level'],
+  'POST /api/reader/:id/companion/marks': ['chapterId'],
+  'POST /api/reader/:id/companion/highlights': ['chapterId', 'text'],
+  'POST /api/reader/:id/companion/notes': ['text'],
+  'POST /api/reader/:id/companion/questions': ['text'],
+  'POST /api/collections': ['name'],
+  'POST /api/collections/:collectionId/items': ['novelId'],
+};
+const getBranch = (novel, id) => { const branch = novel.branches.find(b => b.id === id); if (!branch) throw fail(404, 'Branch not found.'); return branch; };
+const entity = (data, id, label = 'Entity', character = false) => { const found = data.entities.find(e => e.id === id); if (!found) throw fail(404, `${label} not found.`); if (character && found.type !== 'Character') throw fail(400, 'This entity is not a character.'); return found; };
+
+export function validateRequest(req, store) {
+  const key = `${req.method} ${req.route.path}`;
+  const body = req.body ?? {};
+  const modelUpload = key === 'POST /api/novels/:id/characters/:characterId/design/model' || key === 'POST /api/novels/:id/assets3d/model';
+  if (!modelUpload && req.body !== undefined && !plain(req.body)) throw fail(400, 'The request body must be a JSON object.');
+  for (const [name, value] of Object.entries(req.params)) identifier(value, name === 'id' ? 'story ID' : name.replace(/Id$/, ' ID'));
+  if (body.branchId !== undefined) identifier(body.branchId, 'branch ID');
+  if (req.query.branchId !== undefined) identifier(req.query.branchId, 'branch ID');
+  if (body.branchId && req.query.branchId && body.branchId !== req.query.branchId) throw fail(400, 'Conflicting branch IDs.');
+  const novel = req.params.id ? store.novel(req.params.id) : null;
+  const current = novel ? getBranch(novel, body.branchId || req.query.branchId || novel.activeBranchId || novel.mainBranchId) : null;
+  if (current) req.inkverseBranchId = current.id;
+  if (modelUpload) return; // raw model bytes: identifiers/branch checked above, payload validated by the upload handler
+  if (novel && req.params.branchId) getBranch(novel, req.params.branchId);
+  if (novel && body.targetId !== undefined) { identifier(body.targetId, 'target branch ID'); getBranch(novel, body.targetId); }
+  if (key === 'GET /api/novels/:id/compare') {
+    for (const name of ['left', 'right']) if (req.query[name] !== undefined) { identifier(req.query[name], `${name} branch ID`); getBranch(novel, req.query[name]); }
+    if (req.query.left && req.query.right && req.query.left === req.query.right) throw fail(400, 'Choose two different branches to compare.');
+    if (!req.query.right && !novel.branches.some(b => b.id !== (req.query.left || novel.mainBranchId))) throw fail(400, 'A second branch is required to compare.');
+  }
+  if (req.method === 'GET') return;
+  const schema = schemas[key] || {};
+  const allowed = new Set([...Object.keys(schema), ...(novel ? ['branchId'] : [])]);
+  for (const field of Object.keys(body)) if (!allowed.has(field)) throw fail(400, 'Unknown request field.');
+  for (const field of required[key] || []) if (body[field] === undefined) throw fail(400, `Missing ${field}.`);
+  for (const [field, validator] of Object.entries(schema)) if (body[field] !== undefined) body[field] = validator(body[field], field);
+  if ((key === 'POST /api/novels/:id/generate' || key === 'POST /api/novels/:id/generate/stream') && !body.prompt && !body.input) throw fail(400, 'Add a rough scene idea before generating.');
+  if (key === 'POST /api/novels/:id/visuals/generate' && (!body.kind || !body.prompt)) throw fail(400, 'Choose a visual type and enter a prompt.');
+  if (key === 'PATCH /api/novels/:id/entities/:entityId' && body.type !== undefined) { const existing = entity(current.data, req.params.entityId); if (existing.type !== body.type) throw fail(400, 'An entity type cannot be changed.'); }
+  if (key === 'PATCH /api/novels/:id/entities/:entityId' && (body.psychology || body.state || body.profile) && entity(current.data, req.params.entityId).type !== 'Character') throw fail(400, 'Only characters have psychology and state.');
+  if (key === 'POST /api/novels/:id/relationships') { entity(current.data, body.from, 'Source entity'); entity(current.data, body.to, 'Target entity'); }
+  if (['POST /api/novels/:id/events', 'PATCH /api/novels/:id/events/:eventId'].includes(key) && body.entityIds) for (const id of body.entityIds) entity(current.data, id);
+  if (['POST /api/novels/:id/secrets', 'POST /api/novels/:id/assets', 'PATCH /api/novels/:id/assets/:assetId'].includes(key) && body.entityId) entity(current.data, body.entityId);
+  if (['POST /api/novels/:id/chat', 'POST /api/novels/:id/chat/:messageId/notes', 'POST /api/novels/:id/chat/:messageId/canon'].includes(key)) entity(current.data, body.characterId, 'Character', true);
+  if (key === 'POST /api/novels/:id/characters/:characterId/state') entity(current.data, req.params.characterId, 'Character', true);
+  if (key === 'PATCH /api/novels/:id/secrets/:secretId') {
+    if ((body.characterId !== undefined) !== (body.knowledge !== undefined)) throw fail(400, 'Provide both characterId and knowledge.');
+    if (body.characterId) entity(current.data, body.characterId, 'Character', true);
+    if (body.knowledgeMap) for (const id of Object.keys(body.knowledgeMap)) entity(current.data, id, 'Character', true);
+  }
+  const stateValue = body.state;
+  if (stateValue?.relationshipTrust) for (const id of Object.keys(stateValue.relationshipTrust)) entity(current.data, id, 'Character', true);
+  if (key === 'POST /api/novels/:id/branches' && novel.branches.some(b => b.name.toLowerCase() === body.name.toLowerCase())) throw fail(409, 'A branch with this name already exists.');
+  if (key === 'POST /api/novels/:id/branches' && body.forkChapter > 0 && (current.data.chapters.length ? !current.data.chapters.some(c => c.number === body.forkChapter) : body.forkChapter !== 1)) throw fail(400, 'Fork chapter does not exist in this branch.');
+  if (key === 'POST /api/novels/:id/chapters' && body.number !== undefined && current.data.chapters.some(c => c.number === body.number)) throw fail(400, 'A chapter with this number already exists.');
+  if (key === 'POST /api/novels/:id/conflicts/:conflictId/resolve') {
+    if (!detectConflicts(current.data).some(issue => issue.id === req.params.conflictId) && !(current.data.dismissedConflicts || []).includes(req.params.conflictId)) throw fail(404, 'Conflict not found.');
+  }
+  req.body = body;
+}
