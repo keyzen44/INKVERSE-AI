@@ -125,6 +125,7 @@ try {
   const statsAfter = await page.locator('.dash-stat strong').first().innerText();
   assert.equal(statsAfter, '1', 'story total updates');
   await page.screenshot({ path: 'artifacts/dashboard-populated.png', fullPage: false, animations: 'disabled' });
+  await page.screenshot({ path: 'artifacts/dashboard-full.png', fullPage: true, animations: 'disabled' });
 
   // Continue-writing action opens the writing studio.
   await page.locator('.dash-continue').click();
@@ -176,6 +177,7 @@ try {
   const columns = await page.evaluate(() => getComputedStyle(document.querySelector('.dash-grid')).gridTemplateColumns.split(' ').length);
   assert.equal(columns, 1, 'panels stack into one column on mobile');
   await page.screenshot({ path: 'artifacts/dashboard-mobile.png', fullPage: false, animations: 'disabled' });
+  await page.screenshot({ path: 'artifacts/dashboard-mobile-full.png', fullPage: true, animations: 'disabled' });
   await page.setViewportSize({ width: 768, height: 1024 });
   await page.waitForTimeout(200);
   await noOverflow('dashboard (768px)');

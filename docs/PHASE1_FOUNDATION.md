@@ -211,8 +211,9 @@ dashboard visibility booleans.
   now shows the signed-in name and preference instead of the literal
   "Storyteller", and the avatar opens account settings.
 
-Screenshots produced by the suite: `artifacts/dashboard-empty.png`,
-`artifacts/dashboard-populated.png`, `artifacts/dashboard-mobile.png`.
+Screenshots produced by the suite (`npm run test:dashboard`, git-ignored):
+`artifacts/dashboard-empty.png`, `dashboard-populated.png`, `dashboard-full.png`
+(full page with seeded demo stories), `dashboard-mobile.png`, `dashboard-mobile-full.png`.
 
 ## 9. Testing
 
