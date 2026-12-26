@@ -82,3 +82,21 @@ server-side audio storage, DOF/FBX/retargeting/weight-painting/node
 scripting/grouping/physics (planned), skinning/lip-sync/cloth/WebGPU
 (optional tier), Docker-build execution and live PG/S3/SMTP/AI endpoint
 verification (operator-dependent), real-GPU FPS (no GPU in sandbox).
+
+---
+
+## 2026-12-26 addendum — manga reading/export backlog cleared
+
+- **Manga reader / publishing / chapter export** — SHIPPED this pass (see
+  CHANGELOG 2026-12-26 and `docs/ACCEPTANCE_CHECKLIST.md` §4–5). Not a
+  remaining item any more: published manga is readable page-by-page or as
+  a continuous webtoon with zoom, direction, bookmarks and per-reader
+  progress; chapters export as PNG/JPEG pages (ZIP), PDF or webtoon strip.
+- Still open, unchanged: audiobook/TTS narration, chapter translation
+  workflow, interactive branch choice for readers, live co-editing,
+  client-side journal encryption, DOF/FBX/retargeting/weight painting,
+  WebGPU, skinned/cloth rigs, server-side scene-audio persistence, and
+  the operator-blocked verification list (Docker build, live
+  PG/S3/SMTP/AI, real-GPU FPS, Vercel).
+- `src/Publishing.tsx` now lists manga chapters next to prose chapters so
+  authors publish illustrated work from the same place.

@@ -12,12 +12,13 @@
     "seed:originals": "node scripts/seed-originals.mjs",
     "validate:originals": "node scripts/seed-originals.mjs --validate",
     "test:originals:ui": "node scripts/originals-qa.mjs",
-    "test:ui": "node scripts/smoke.mjs && node scripts/design-qa.mjs after --axe && node scripts/interactions.mjs",
+    "test:ui": "node scripts/smoke.mjs && node scripts/manga-ui.mjs && node scripts/design-qa.mjs after --axe && node scripts/interactions.mjs",
     "test:design": "node scripts/design-qa.mjs after --axe",
     "db:migrate": "node server/db/migrate.js",
     "db:backup": "node server/db/backup.js backup",
     "db:restore": "node server/db/backup.js restore",
-    "test:interactions": "node scripts/interactions.mjs"
+    "test:interactions": "node scripts/interactions.mjs",
+    "test:manga:ui": "node scripts/manga-ui.mjs"
   },
   "dependencies": {
     "@fontsource/inter": "^5.2.6",

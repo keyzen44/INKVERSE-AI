@@ -98,3 +98,23 @@ Completions landed this pass:
 
 Remaining required-but-incomplete: server-side audio storage only.
 Everything else below remains planned/optional as classified above.
+
+## 2026-12-26 addendum — manga publishing, reader and exports shipped
+
+The largest gap in the previous passes — manga existed only as authoring
+surface — is closed. Evidence: `server/manga.js` (publication +
+`publishedMangaProjects`/`publicManga` projections, bubble kinds, size and
+slot fields), `server/reader.js` (public manga list/detail/progress,
+`/api/reader-manga-library`, `format=manga|novel` discovery, manga-only
+stories readable), `src/MangaReader.tsx`, `src/VisualStudio.tsx`
+(publish/unpublish, saved-storyboard picker, PNG/JPEG/PDF/webtoon export),
+`src/Publishing.tsx` (manga chapters beside prose chapters),
+`tests/manga-reader.test.js` (10 checks) and `scripts/manga-ui.mjs`
+(real-browser flow in `npm run test:ui`).
+
+Still absent and unchanged by this pass: audiobook/TTS narration, a
+dedicated chapter-translation workflow, reader-facing interactive branch
+choice, real-time collaborative text editing, client-side journal
+encryption, WebGPU renderer, skinned/cloth rigs, DOF/FBX/retargeting.
+Operator-blocked verifications (first Docker build, live PG/S3/SMTP/AI
+endpoints, real-GPU FPS, Vercel deploy) are unchanged.

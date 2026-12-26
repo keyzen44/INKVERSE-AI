@@ -26,7 +26,7 @@ export class Store {
     if (schema < 5) { this.data.schemaVersion = 5; migrated = true; }
     if (schema < 6) { this.data.schemaVersion = 6; migrated = true; }
     if (schema < 7) { this.data.schemaVersion = 7; migrated = true; }
-    for (const key of ['accounts', 'sessions', 'passwordResets', 'emailVerifications', 'files', 'journals', 'reading', 'community', 'notifications', 'collections']) if (!Array.isArray(this.data[key])) { this.data[key] = []; migrated = true; }
+    for (const key of ['accounts', 'sessions', 'passwordResets', 'emailVerifications', 'files', 'journals', 'reading', 'mangaReading', 'community', 'notifications', 'collections']) if (!Array.isArray(this.data[key])) { this.data[key] = []; migrated = true; }
     if (!this.data.aiUsage || typeof this.data.aiUsage !== 'object' || Array.isArray(this.data.aiUsage)) { this.data.aiUsage = {}; migrated = true; }
     if (!this.data.aiUsageByUser || typeof this.data.aiUsageByUser !== 'object' || Array.isArray(this.data.aiUsageByUser)) { this.data.aiUsageByUser = {}; migrated = true; }
     if (!this.data.companion || typeof this.data.companion !== 'object' || Array.isArray(this.data.companion)) { this.data.companion = {}; migrated = true; }
@@ -36,6 +36,10 @@ export class Store {
       for (const branch of novel.branches || []) if (branch.data?.entities) {
         migrated = initializePositions(branch.data) || migrated;
         if (!Array.isArray(branch.data.mangaProjects)) { branch.data.mangaProjects = []; migrated = true; }
+        for (const project of branch.data.mangaProjects) {
+          if (!project.publication || typeof project.publication !== 'object') { project.publication = { published: false, publishedAt: null, synopsis: '' }; migrated = true; }
+          if (!project.readingDirection) { project.readingDirection = project.layout === 'webtoon' ? 'vertical' : 'rtl'; migrated = true; }
+        }
         for (const chapter of branch.data.chapters || []) {
           if (!chapter.revision) { chapter.revision = 1; migrated = true; }
           if (!chapter.versions) { chapter.versions = []; migrated = true; }
