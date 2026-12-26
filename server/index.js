@@ -41,6 +41,16 @@ setUsageSink(({ provider, model, inputTokens, outputTokens, estimatedCostUsd }) 
 server.requestTimeout = 30000;
 server.headersTimeout = 15000;
 app.disable('x-powered-by');
+// Behind a reverse proxy, req.ip (rate-limit keys) must reflect the real
+// client. Opt-in via INKVERSE_TRUST_PROXY (hop count, 'true', or a comma
+// list of trusted proxy IPs) — never enable blindly: X-Forwarded-For is
+// spoofable when no trusted proxy sanitizes it.
+const trustProxy = process.env.INKVERSE_TRUST_PROXY?.trim();
+if (trustProxy) {
+  if (/^\d+$/.test(trustProxy)) app.set('trust proxy', Number(trustProxy));
+  else if (trustProxy === 'true') app.set('trust proxy', true);
+  else app.set('trust proxy', trustProxy.split(',').map(v => v.trim()).filter(Boolean));
+}
 app.use(requestLogger());
 app.use(securityMiddleware(security, store));
 app.use('/api', (req, _res, next) => { const modelUpload = req.method === 'POST' && ((req.originalUrl || '').split('?')[0].endsWith('/design/model') || (req.originalUrl || '').split('?')[0].endsWith('/assets3d/model')); if (!modelUpload && ['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method) && req.headers['content-type'] && (req.headers['transfer-encoding'] || Number(req.headers['content-length'] || 0) > 0) && !req.is('application/json')) return next(fail(415, 'Use application/json for request bodies.')); next(); });
@@ -73,7 +83,9 @@ app.get('/api/health', (_req, res) => res.json({ ok: true, provider: textProvide
 app.get('/api/health/ready', async (_req, res) => { const checks = { store: 'ok', database: postgresEnabled() ? 'postgres' : 'json' }; try { if (store.postgres) await Promise.race([store.postgres.ping(), new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 2000))]); } catch { checks.database = 'unavailable'; return res.status(503).json({ ok: false, checks }); } res.json({ ok: true, checks }); });
 app.get('/api/providers/status', (req, res) => { if (!req.inkverseAuth?.admin && !req.inkverseAuth?.user) return res.status(401).json({ error: 'Sign in to view provider status.' }); res.json({ ...providerStatus(), persistedUsage: store.data.aiUsage || {}, database: postgresEnabled() ? 'postgres' : 'json', storage: storageConfig().provider }); });
 app.get('/api/jobs/status', (req, res) => { if (!req.inkverseAuth?.admin && !req.inkverseAuth?.user) return res.status(401).json({ error: 'Sign in to view job status.' }); res.json(jobsStatus(store, jobTimer?.every)); });
-app.post('/api/providers/test', async (req, res) => { if (!req.inkverseAuth?.admin && !req.inkverseAuth?.user) return res.status(401).json({ error: 'Sign in to test providers.' }); res.json(await providerConnectionTest()); });
+const providerTestHits = new Map();
+const providerTestAllowed = req => { const key = req.inkverseAuth?.user?.id || req.inkverseAuth?.identity || req.ip || 'local'; const now = Date.now(); const hits = (providerTestHits.get(key) || []).filter(t => now - t < 60000); if (hits.length >= 10) return false; hits.push(now); providerTestHits.set(key, hits); return true; };
+app.post('/api/providers/test', async (req, res) => { if (!req.inkverseAuth?.admin && !req.inkverseAuth?.user) return res.status(401).json({ error: 'Sign in to test providers.' }); if (!providerTestAllowed(req)) return res.status(429).json({ error: 'Too many provider tests. Please wait a minute.' }); res.json(await providerConnectionTest()); });
 app.get('/api/options', (_req, res) => res.json({ entityTypes: ENTITY_TYPES, knowledge: KNOWLEDGE, styles: STYLES, modes: MODES }));
 app.get('/api/novels', (req, res) => res.json(store.data.novels.filter(n => !n.platformManaged && (req.inkverseAuth.admin || req.inkverseAuth.projects.includes(n.id))).map(n => ({ id: n.id, title: n.title, genre: n.genre, cover: n.cover, updated: n.updated, branchCount: n.branches.filter(b => b.status !== 'archived').length }))));
 app.post('/api/novels', route((req, res) => { const title = required(req.body.title, 'Give your story a title.'); const novel = makeNovel(title, req.body.genre || 'Fantasy'); if (req.inkverseAuth?.user) novel.ownerId = req.inkverseAuth.user.id; if (req.body.description) novel.description = req.body.description; store.data.novels.push(novel); store.save(); res.status(201).json(snapshot(novel, novel.branches[0])); }));
@@ -136,7 +148,7 @@ if (process.env.NODE_ENV === 'production') {
   app.get('*', (_req, res) => res.sendFile(path.join(root, 'dist/index.html')));
 } else {
   const { createServer } = await import('vite');
-  const vite = await createServer({ root, server: { middlewareMode: true, hmr: { server }, host: '0.0.0.0', allowedHosts: true }, appType: 'spa' });
+  const vite = await createServer({ root, server: { middlewareMode: true, hmr: { server }, host: '0.0.0.0', allowedHosts: true, fs: { deny: ['**/data/**', path.resolve(store.file).replace(/\\/g, '/'), `${path.resolve(store.file).replace(/\\/g, '/')}.bak`] } }, appType: 'spa' });
   app.use(vite.middlewares);
 }
 app.use(safeError);
