@@ -33,6 +33,11 @@ Status key: ✅ shipped · 🟡 partial (labelled in UI) · ❌ not implemented 
 | Mouth/nose topology presets a–d (soft/defined/stylized-minimal/anime-simple) | ✅ geometry variants |
 | Topology inspector: Shaded/Wireframe/+Wire/Edge-flow modes, feature-loop highlight, subdivision preview 0–3, computed mesh stats (verts/tris/quads/quad ratio/warnings) | ✅ |
 | Shader styles: Flat low-poly / Toon + outline / Soft realistic | ✅ |
+| Realistic figure style (7.5-head proportions, neck, two-segment limbs w/ knees, hands+fingers, layered eyes/lids, sculpted nose/lips) — default for new designs | ✅ pivot rig, not skinned (see REMAINING_ISSUES) |
+| Blocky (legacy) figure style — original primitive builder preserved behind the toggle | ✅ |
+| Procedural PBR materials (canvas bump textures: skin/fabric/leather; sheen/clearcoat/metal/rubber factories) | ✅ no binary assets |
+| Studio scene: gradient backdrop + vignette, fading floor, RoomEnvironment IBL, magenta rim, 34° lens, High-profile bloom composer | ✅ DOF deferred |
+| Render quality select (Auto/Low/Medium/High/Ultra via perf3d profiles) | ✅ |
 | Build types (neutral/lean/athletic/curvy/heavy), shoulder + hip width, age | ✅ |
 | Turnaround renderer: orthographic 5 views, A/T-pose shoot, transparent PNGs + strip | ✅ |
 | Reference sheet generator: Portrait-tall/Landscape templates, hero+face studies+eye crop+callouts+spec/palette, PNG 1×/2×/4×, PDF, spec JSON v2 | ✅ |

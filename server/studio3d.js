@@ -126,6 +126,7 @@ export function cleanDesignParams(input) {
   if (src.skeletonPose !== undefined) out.skeletonPose = cleanSkeletonPose(src.skeletonPose);
   // Character topology pipeline (v2, additive)
   if (HEAD_CONSTRUCTIONS.includes(src.construction)) out.construction = src.construction;
+  if (['blocky', 'realistic'].includes(src.figureStyle)) out.figureStyle = src.figureStyle;
   if (TOPOLOGY_PRESETS.includes(src.mouthTopology)) out.mouthTopology = src.mouthTopology;
   if (TOPOLOGY_PRESETS.includes(src.noseTopology)) out.noseTopology = src.noseTopology;
   if (BUILD_TYPES.includes(src.buildType)) out.buildType = src.buildType;
@@ -145,7 +146,7 @@ export const DESIGN_DEFAULTS = {
   noseSize: 1, earSize: 1, jawWidth: 1, chinLength: 1, eyeScale: 1, armLength: 1, legLength: 1, muscle: 0, roughness: 0.75, metalness: 0, skeletonPose: {},
   eyeSpacing: 1, eyeShape: 'round', browThickness: 1, lipFullness: 1, cheekFullness: 1, expressionIntensity: 1, handScale: 1,
   hairLength: 1, hairHighlight: '', bangs: false, bottomColor: '', shoeColor: '#23252c', shoeStyle: 'flats', backdrop: '', gloveColor: '#1c1e24',
-  construction: 'sphere', mouthTopology: 'a', noseTopology: 'a', buildType: 'neutral', hipScale: 1, age: 0,
+  construction: 'sphere', figureStyle: 'realistic', mouthTopology: 'a', noseTopology: 'a', buildType: 'neutral', hipScale: 1, age: 0,
   styleShader: 'flat', styleOutline: false, subdivisionLevel: 0,
 };
 
@@ -498,7 +499,7 @@ export function attachStudio3d(app, store, storage = createStorage()) {
     });
   }));
 
-  const DESIGN_KEYS = ['height', 'build', 'skinTone', 'eyeColor', 'hairStyle', 'hairColor', 'outfitTop', 'outfitBottom', 'outfitColor', 'accentColor', 'pose', 'expression', 'accessories', 'lighting', 'headScale', 'breadth', 'materialFinish', 'poseJoints', 'ikTarget', 'noseSize', 'earSize', 'jawWidth', 'chinLength', 'eyeScale', 'armLength', 'legLength', 'muscle', 'roughness', 'metalness', 'skeletonPose', 'eyeSpacing', 'eyeShape', 'browThickness', 'lipFullness', 'cheekFullness', 'expressionIntensity', 'handScale', 'hairLength', 'hairHighlight', 'bangs', 'bottomColor', 'shoeColor', 'shoeStyle', 'backdrop', 'gloveColor', 'construction', 'mouthTopology', 'noseTopology', 'buildType', 'hipScale', 'age', 'styleShader', 'styleOutline', 'subdivisionLevel'];
+  const DESIGN_KEYS = ['height', 'build', 'skinTone', 'eyeColor', 'hairStyle', 'hairColor', 'outfitTop', 'outfitBottom', 'outfitColor', 'accentColor', 'pose', 'expression', 'accessories', 'lighting', 'headScale', 'breadth', 'materialFinish', 'poseJoints', 'ikTarget', 'noseSize', 'earSize', 'jawWidth', 'chinLength', 'eyeScale', 'armLength', 'legLength', 'muscle', 'roughness', 'metalness', 'skeletonPose', 'eyeSpacing', 'eyeShape', 'browThickness', 'lipFullness', 'cheekFullness', 'expressionIntensity', 'handScale', 'hairLength', 'hairHighlight', 'bangs', 'bottomColor', 'shoeColor', 'shoeStyle', 'backdrop', 'gloveColor', 'construction', 'figureStyle', 'mouthTopology', 'noseTopology', 'buildType', 'hipScale', 'age', 'styleShader', 'styleOutline', 'subdivisionLevel'];
   app.put('/api/novels/:id/characters/:characterId/design', route((req, res) => {
     const { novel, branch } = branchOf(store, req);
     const character = findCharacter(branch.data, req.params.characterId);

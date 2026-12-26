@@ -541,6 +541,32 @@ try {
   const previewOk = await page.waitForFunction(() => document.body.innerText.includes('evo-prop.glb · GLB'), null, { timeout: 20000 }).then(() => true).catch(() => false);
   check('asset preview loads the model in a viewport', previewOk);
 
+  // Realism upgrade: figure-style toggle + render quality wiring.
+  await page.evaluate(() => { window.location.hash = 'characters3d'; });
+  await page.getByRole('heading', { name: '3D character creator' }).waitFor({ timeout: 20000 });
+  const fsPressed = async () => page.locator('[aria-label="Figure style"] button[aria-pressed="true"]').first().innerText().catch(() => '');
+  check('figure style toggle exists', await page.locator('[aria-label="Figure style"]').count() === 1);
+  check('figure style defaults to Realistic', (await fsPressed()).includes('Realistic'));
+  await page.locator('[aria-label="Figure style"] button', { hasText: 'Blocky' }).click();
+  await page.waitForTimeout(900);
+  check('figure style switches to Blocky (legacy)', (await fsPressed()).includes('Blocky'));
+  check('blocky legacy figure still builds', /rig · \d+/.test(await page.locator('body').innerText()));
+  await page.locator('[aria-label="Figure style"] button', { hasText: 'Realistic' }).focus();
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(900);
+  check('figure style is keyboard-operable and switches back', (await fsPressed()).includes('Realistic'));
+  const rq = page.locator('select[aria-label="Render quality"]');
+  check('render quality select exists', await rq.count() === 1);
+  await rq.selectOption('high');
+  await page.waitForTimeout(1500);
+  check('render quality high applies', (await rq.inputValue().catch(() => '')) === 'high');
+  const canvasBytes = await page.locator('.scene-viewport canvas').first().screenshot().then(b => b.length).catch(() => 0);
+  check('viewport renders after quality change', canvasBytes > 8000, String(canvasBytes));
+  await page.reload();
+  await page.getByRole('heading', { name: '3D character creator' }).waitFor({ timeout: 20000 });
+  check('render quality persists across reload', (await page.locator('select[aria-label="Render quality"]').inputValue().catch(() => '')) === 'high');
+  await page.locator('select[aria-label="Render quality"]').selectOption('auto');
+
   await page.screenshot({ path: 'artifacts/graph-focus.png' });
   check('no page errors', errors.length === 0, errors.join('; ').slice(0, 200));
 } finally {

@@ -7,7 +7,7 @@ import { api, getApiToken } from './api';
 import { useApp } from './context';
 import { Badge, Button, Field, PageHeading } from './ui';
 import { FALLBACK_DESIGN, buildFigure, type DesignParams } from './figure3d';
-import { profileBudget, watchContextLoss, watchVisibility } from './perf3d';
+import { profileBudget, effectiveProfile, getProfileSetting, setProfileSetting, watchContextLoss, watchVisibility } from './perf3d';
 import { createStudioRenderer, disposeObjectTree } from './sceneKit';
 import PerfHud, { usePerfHudSetting } from './PerfHud';
 
@@ -116,6 +116,7 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
   const [charAiSuggestion, setCharAiSuggestion] = useState<{ patch: any; summary: string } | null>(null);
   const [aiExtra, setAiExtra] = useState<{ names: string[]; traits: string[]; personality: string; backstory: string; appearance: string } | null>(null);
   // Topology inspector / turnaround / reference sheet state
+  const [renderQuality, setRenderQuality] = useState<string>(() => getProfileSetting());
   const [viewMode, setViewMode] = useState<'shaded' | 'wireframe' | 'overlay' | 'flow'>('shaded');
   const [loopHighlight, setLoopHighlight] = useState(false);
   const [figureTick, setFigureTick] = useState(0);
@@ -319,7 +320,7 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
   const baseJointRotRef = useRef<Map<string, { x: number; y: number; z: number }>>(new Map());
   const motionTimeRef = useRef(0);
   const camTweenRef = useRef(0);
-  const baseFigureRef = useRef({ y: 0, rx: 0 });
+  const baseFigureRef = useRef({ y: 0, rx: 0, rz: 0 });
   const undoStackRef = useRef<DesignParams[]>([]);
   const redoStackRef = useRef<DesignParams[]>([]);
   const lastHistoryPushRef = useRef(0);
@@ -354,7 +355,7 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
       base.set(name, { x: joint.rotation.x, y: joint.rotation.y, z: joint.rotation.z });
     }
     baseJointRotRef.current = base;
-    baseFigureRef.current = { y: figure.position.y, rx: figure.rotation.x };
+    baseFigureRef.current = { y: figure.position.y, rx: figure.rotation.x, rz: figure.rotation.z };
     setRigInfo(`Procedural rig · ${Object.keys(joints).length} joints (shoulders, elbows, hips, head)`);
     refs.renderOnce?.();
   }, []);
@@ -377,38 +378,107 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
       mount.appendChild(renderer.domElement);
       const unwatchContext = watchContextLoss(renderer.domElement, mount);
       const scene = new THREE.Scene();
-      scene.background = new THREE.Color('#232733');
-      const camera = new THREE.PerspectiveCamera(42, mount.clientWidth / mount.clientHeight, 0.1, 100);
-      camera.position.set(1.55, 1.12, 2.3);
+      // Studio backdrop: soft radial purple gradient (keeps the moody identity,
+      // replaces the flat clear colour with an intentional cyclorama feel).
+      const bgCanvas = document.createElement('canvas');
+      bgCanvas.width = 512; bgCanvas.height = 512;
+      const bgCtx = bgCanvas.getContext('2d')!;
+      const bgGrad = bgCtx.createRadialGradient(256, 205, 60, 256, 256, 420);
+      bgGrad.addColorStop(0, '#574c80');
+      bgGrad.addColorStop(0.55, '#383150');
+      bgGrad.addColorStop(1, '#211c33');
+      bgCtx.fillStyle = bgGrad;
+      bgCtx.fillRect(0, 0, 512, 512);
+      const bgTex = new THREE.CanvasTexture(bgCanvas);
+      bgTex.colorSpace = THREE.SRGBColorSpace;
+      scene.background = bgTex;
+      // Image-based lighting from a procedural room environment (no HDRI assets):
+      // believable PBR reflections/ambient separation for skin, fabric, metal.
+      try {
+        const { RoomEnvironment } = await import('three/addons/environments/RoomEnvironment.js');
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+        scene.environmentIntensity = 0.5;
+        pmrem.dispose();
+      } catch { /* environment is an enhancement; the light rig still carries the scene */ }
+      // ~40mm-equivalent lens (FOV 34): less distortion at close range; the
+      // position is pushed back by tan(21deg)/tan(17deg) ~= 1.2555 to keep framing.
+      const camera = new THREE.PerspectiveCamera(34, mount.clientWidth / mount.clientHeight, 0.1, 100);
+      camera.position.set(1.945, 1.163, 2.887);
       const controls = new OrbitControls(camera, renderer.domElement);
       controls.addEventListener('start', () => cancelAnimationFrame(camTweenRef.current));
       controls.enableDamping = true;
       controls.target.set(0, 0.95, 0);
       controls.minDistance = 1.2; controls.maxDistance = 9;
-      const key = new THREE.DirectionalLight(0xffffff, 1.7);
+      const key = new THREE.DirectionalLight(0xffffff, 1.5);
       key.position.set(3, 5, 4);
       key.castShadow = budget.shadows;
-      if (budget.shadows) { key.shadow.mapSize.set(budget.pixelRatioCap > 1.5 ? 1024 : 512, budget.pixelRatioCap > 1.5 ? 1024 : 512); key.shadow.camera.near = 0.1; key.shadow.camera.far = 12; key.shadow.bias = -0.0002; }
-      const fill = new THREE.DirectionalLight(0xcfe0ff, 0.7);
+      if (budget.shadows) { key.shadow.mapSize.set(budget.pixelRatioCap > 1.5 ? 1024 : 512, budget.pixelRatioCap > 1.5 ? 1024 : 512); key.shadow.camera.near = 0.1; key.shadow.camera.far = 12; key.shadow.bias = -0.0002; key.shadow.normalBias = 0.02; }
+      const fill = new THREE.DirectionalLight(0xcfe0ff, 0.45);
       fill.position.set(-4, 2, 3);
-      const rim = new THREE.DirectionalLight(0xffe2b8, 0.9);
-      rim.position.set(-2, 3, -4);
-      scene.add(key, fill, rim, new THREE.HemisphereLight(0xdfe8ff, 0x2c2620, 0.55));
-      const ground = new THREE.Mesh(new THREE.CircleGeometry(2.4, 40), new THREE.MeshStandardMaterial({ color: '#2e3442', roughness: 1 }));
+      const rim = new THREE.DirectionalLight(0xc084fc, 1.15);
+      rim.position.set(-2.5, 3.2, -4.5);
+      scene.add(key, fill, rim, new THREE.HemisphereLight(0xdfe8ff, 0x2c2620, 0.25));
+      const floorCanvas = document.createElement('canvas');
+      floorCanvas.width = 256; floorCanvas.height = 256;
+      const floorCtx = floorCanvas.getContext('2d')!;
+      const floorGrad = floorCtx.createRadialGradient(128, 128, 10, 128, 128, 128);
+      floorGrad.addColorStop(0, '#ffffff');
+      floorGrad.addColorStop(0.62, '#9a9a9a');
+      floorGrad.addColorStop(1, '#000000');
+      floorCtx.fillStyle = floorGrad;
+      floorCtx.fillRect(0, 0, 256, 256);
+      const floorAlpha = new THREE.CanvasTexture(floorCanvas);
+      const ground = new THREE.Mesh(new THREE.CircleGeometry(3.4, 48), new THREE.MeshStandardMaterial({ color: '#373152', roughness: 0.72, metalness: 0.05, alphaMap: floorAlpha, transparent: true, envMapIntensity: 0.55 }));
       ground.rotation.x = -Math.PI / 2;
       ground.position.y = -0.01;
       ground.receiveShadow = budget.shadows;
       scene.add(ground);
       const figureGroup = new THREE.Group();
       scene.add(figureGroup);
-      sceneRef.current = { THREE, scene, camera, renderer, controls, key, fill, rim, figureGroup, ground, renderOnce: () => { controls.update(); renderer.render(scene, camera); } };
+      let composer: any = null;
+      let postEnabled = false;
+      const renderFrame = () => { if (postEnabled && composer) composer.render(); else renderer.render(scene, camera); };
+      sceneRef.current = { THREE, scene, camera, renderer, controls, key, fill, rim, figureGroup, ground, renderFrame,
+        renderOnce: () => { controls.update(); renderer.render(scene, camera); },
+        setRenderQuality: (profile: string) => {
+          const b = profileBudget(profile as any);
+          renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, b.pixelRatioCap));
+          renderer.setSize(mount.clientWidth, mount.clientHeight);
+          const shadowsChanged = renderer.shadowMap.enabled !== b.shadows || key.castShadow !== b.shadows;
+          renderer.shadowMap.enabled = b.shadows;
+          key.castShadow = b.shadows;
+          ground.receiveShadow = b.shadows;
+          scene.traverse((node: any) => { if (node.isMesh && node !== ground) { node.castShadow = b.shadows; node.receiveShadow = b.shadows; if (shadowsChanged && node.material) node.material.needsUpdate = true; } });
+          if (composer) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(mount.clientWidth, mount.clientHeight); }
+          postEnabled = (profile === 'high' || profile === 'ultra') && !!composer;
+          renderFrame();
+        } };
       setSceneReady(true);
       rebuildFigure();
       let raf = 0;
       const clock = new THREE.Clock();
       let viewportVisible = true;
       const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      const renderOnce = () => { controls.update(); renderer.render(scene, camera); };
+      // Post-processing: composer created once, enabled on High/Ultra profiles:
+      // target (AA resolve) + subtle bloom. Captures never use this path.
+      try {
+          const [{ EffectComposer }, { RenderPass }, { UnrealBloomPass }, { OutputPass }] = await Promise.all([
+            import('three/addons/postprocessing/EffectComposer.js'),
+            import('three/addons/postprocessing/RenderPass.js'),
+            import('three/addons/postprocessing/UnrealBloomPass.js'),
+            import('three/addons/postprocessing/OutputPass.js'),
+          ]);
+          const drawSize = renderer.getDrawingBufferSize(new THREE.Vector2());
+          const composerTarget = new THREE.WebGLRenderTarget(drawSize.x, drawSize.y, { samples: 4, type: THREE.HalfFloatType });
+          composer = new EffectComposer(renderer, composerTarget);
+          composer.addPass(new RenderPass(scene, camera));
+          composer.addPass(new UnrealBloomPass(new THREE.Vector2(drawSize.x, drawSize.y), 0.22, 0.65, 0.85));
+          composer.addPass(new OutputPass());
+          composer.setSize(mount.clientWidth, mount.clientHeight);
+          postEnabled = ['high', 'ultra'].includes(effectiveProfile());
+        } catch { composer = null; postEnabled = false; }
+      const renderOnce = () => { controls.update(); renderFrame(); };
       let elapsed = 0;
       const loop = () => {
         if (!viewportVisible) { raf = 0; return; }
@@ -432,19 +502,29 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
             const b = base.get(name);
             if (b) { joint.rotation.x = b.x; joint.rotation.y = b.y; joint.rotation.z = b.z; }
           }
-          if (figureRef.current) { figureRef.current.position.y = baseFigureRef.current.y; figureRef.current.rotation.x = baseFigureRef.current.rx; }
+          if (figureRef.current) { figureRef.current.position.y = baseFigureRef.current.y; figureRef.current.rotation.x = baseFigureRef.current.rx; figureRef.current.rotation.z = baseFigureRef.current.rz ?? 0; }
           if (faceParts) {
             faceParts.eyes?.forEach((eye: any, i: number) => { if (eye) eye.scale.y = faceParts.eyeBaseY?.[i] ?? eye.scale.y; });
             if (faceParts.mouth) faceParts.mouth.scale.set(1, 1, 1);
+            faceParts.eyelids?.forEach((lid: any) => { if (lid) lid.rotation.x = -0.09; });
           }
           if (motion !== 'none') {
             motionTimeRef.current += delta * animSpeedRef.current;
             const t = motionTimeRef.current;
             const H = Number(paramsRef.current.height) || 1.75;
             if (motion === 'idle') {
-              if (joints.shoulderL) joints.shoulderL.rotation.z += Math.sin(t * 1.4) * 0.04;
-              if (joints.shoulderR) joints.shoulderR.rotation.z -= Math.sin(t * 1.4) * 0.04;
-              if (joints.head) joints.head.rotation.y += Math.sin(t * 0.6) * 0.09;
+              const breath = Math.sin(t * 1.4);
+              if (joints.shoulderL) joints.shoulderL.rotation.z += breath * 0.035;
+              if (joints.shoulderR) joints.shoulderR.rotation.z -= breath * 0.035;
+              if (joints.head) {
+                joints.head.rotation.y += Math.sin(t * 0.6) * 0.09;
+                joints.head.rotation.x += breath * 0.015;
+                joints.head.rotation.z += Math.sin(t * 0.45) * 0.02;
+              }
+              if (figureRef.current) {
+                figureRef.current.position.y = baseFigureRef.current.y + breath * 0.0035 * H;
+                figureRef.current.rotation.z = (baseFigureRef.current.rz ?? 0) + Math.sin(t * 0.5) * 0.008;
+              }
             } else if (motion === 'wave') {
               if (joints.shoulderR) joints.shoulderR.rotation.z += 2.05 + Math.sin(t * 5) * 0.16;
               if (joints.elbowR) joints.elbowR.rotation.x = -0.25 + Math.sin(t * 5) * 0.4;
@@ -453,6 +533,8 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
               const swing = Math.sin(t * freq);
               if (joints.legL) joints.legL.rotation.x += swing * amp;
               if (joints.legR) joints.legR.rotation.x -= swing * amp;
+              if (joints.kneeL) joints.kneeL.rotation.x += Math.max(0, Math.sin(t * freq - 0.9)) * (motion === 'run' ? 1.0 : 0.65);
+              if (joints.kneeR) joints.kneeR.rotation.x += Math.max(0, Math.sin(t * freq + Math.PI - 0.9)) * (motion === 'run' ? 1.0 : 0.65);
               if (joints.shoulderL) joints.shoulderL.rotation.x -= swing * amp * 0.75;
               if (joints.shoulderR) joints.shoulderR.rotation.x += swing * amp * 0.75;
               if (motion === 'run') {
@@ -463,6 +545,8 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
             } else if (motion === 'sit') {
               if (joints.legL) joints.legL.rotation.x += -1.35;
               if (joints.legR) joints.legR.rotation.x += -1.35;
+              if (joints.kneeL) joints.kneeL.rotation.x += 1.35;
+              if (joints.kneeR) joints.kneeR.rotation.x += 1.35;
               if (figureRef.current) figureRef.current.position.y = baseFigureRef.current.y - H * 0.34;
               if (joints.shoulderL) joints.shoulderL.rotation.x += -0.45;
               if (joints.shoulderR) joints.shoulderR.rotation.x += -0.45;
@@ -494,13 +578,13 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
             // Blinking overlays calm clips (eye base scale captured at build).
             if (faceParts?.eyes && ['idle', 'talk', 'think', 'look', 'sit'].includes(motion)) {
               const blinkScale = (t % 3.4) < 0.12 ? 0.12 : 1;
-              faceParts.eyes.forEach((eye: any, i: number) => { if (eye) eye.scale.y = (faceParts.eyeBaseY?.[i] ?? 1) * blinkScale; });
+              if (faceParts.eyelids) { faceParts.eyelids.forEach((lid: any) => { if (lid) lid.rotation.x = -0.09 + (1 - blinkScale) * 1.05; }); faceParts.eyes?.forEach((eye: any, i: number) => { if (eye) eye.scale.y = (faceParts.eyeBaseY?.[i] ?? 1) * (0.8 + 0.2 * blinkScale); }); } else { faceParts.eyes.forEach((eye: any, i: number) => { if (eye) eye.scale.y = (faceParts.eyeBaseY?.[i] ?? 1) * blinkScale; }); }
             }
           }
         }
         if (!reducedMotion && turntableRef.current && figureRef.current && motion !== 'turn') figureRef.current.rotation.y += delta * 0.48;
         controls.update();
-        renderer.render(scene, camera);
+        renderFrame();
       };
       if (reducedMotion) {
         controls.enableDamping = false;
@@ -516,6 +600,7 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
       const resize = () => {
         if (!mount.clientWidth || !mount.clientHeight) return;
         renderer.setSize(mount.clientWidth, mount.clientHeight);
+        composer?.setSize(mount.clientWidth, mount.clientHeight);
         camera.aspect = mount.clientWidth / mount.clientHeight;
         camera.updateProjectionMatrix();
         if (reducedMotion) renderOnce();
@@ -563,9 +648,16 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
     camTweenRef.current = requestAnimationFrame(step);
   };
 
+  const applyRenderQuality = (value: string) => {
+    setProfileSetting(value as any);
+    setRenderQuality(value);
+    const eff = value === 'auto' ? effectiveProfile() : value;
+    (sceneRef.current as any)?.setRenderQuality?.(eff);
+  };
+
   const resetCamera = () => {
     const H = Number(paramsRef.current.height) || 1.75;
-    tweenCamera([H * 0.89, H * 0.64, H * 1.31], [0, H * 0.54, 0]);
+    tweenCamera([H * 1.117, H * 0.666, H * 1.645], [0, H * 0.54, 0]); // 1.2555x distance for the 34deg lens
   };
 
   const setCameraView = (name: string) => {
@@ -580,7 +672,11 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
       top: { pos: [0.01, 5.2, 0.01], tgt: [0, ty, 0] },
     };
     const v = views[name] || views.threequarter;
-    tweenCamera(v.pos, v.tgt);
+    const sComp = 1.2555; // tan(21deg)/tan(17deg): keep preset framing on the 34deg lens
+    tweenCamera(
+      [v.tgt[0] + (v.pos[0] - v.tgt[0]) * sComp, v.tgt[1] + (v.pos[1] - v.tgt[1]) * sComp, v.tgt[2] + (v.pos[2] - v.tgt[2]) * sComp],
+      v.tgt,
+    );
   };
 
   // Real GLB/glTF models (Phase B): preview + persist to the character
@@ -1181,7 +1277,8 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
     const prevAspect = refs.camera.aspect;
     refs.camera.aspect = w / h;
     refs.camera.updateProjectionMatrix();
-    refs.camera.position.set(pos[0], pos[1], pos[2]);
+    const csComp = 1.2555; // keep capture framing identical on the 34deg lens
+    refs.camera.position.set(tgt[0] + (pos[0] - tgt[0]) * csComp, tgt[1] + (pos[1] - tgt[1]) * csComp, tgt[2] + (pos[2] - tgt[2]) * csComp);
     refs.controls.target.set(tgt[0], tgt[1], tgt[2]);
     const prev = applyCaptureBackdrop(bg, shadow);
     const out = withCaptureSize(w, h, pr, () => withCleanCapture(() => { refs.renderOnce?.(); return copyWebglCanvas(); }));
@@ -1512,6 +1609,7 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
             <Field label="Eye shape"><select value={params.eyeShape || 'round'} onChange={e => set({ eyeShape: e.target.value })} aria-label="Eye shape">{EYE_SHAPES.map(x => <option key={x} value={x}>{titleCase(x)}</option>)}</select></Field>
             <Field label={`Brow thickness · ${Number(params.browThickness || 1).toFixed(2)}×`}><input type="range" min={0.6} max={1.6} step={0.01} value={params.browThickness || 1} aria-label="Brow thickness" onChange={e => set({ browThickness: Number(e.target.value) })} /></Field>
             <Field label={`Lip fullness · ${Number(params.lipFullness || 1).toFixed(2)}×`}><input type="range" min={0.7} max={1.5} step={0.01} value={params.lipFullness || 1} aria-label="Lip fullness" onChange={e => set({ lipFullness: Number(e.target.value) })} /></Field>
+            <Field label="Figure style"><span className="chip-row" role="group" aria-label="Figure style">{['realistic', 'blocky'].map(x => <button key={x} type="button" className={`chip ${(params.figureStyle || 'realistic') === x ? 'chip-active' : ''}`} aria-pressed={(params.figureStyle || 'realistic') === x} onClick={() => set({ figureStyle: x })}>{x === 'realistic' ? 'Realistic' : 'Blocky (legacy)'}</button>)}</span></Field>
             <Field label="Head construction"><select value={params.construction || 'sphere'} onChange={e => set({ construction: e.target.value })} aria-label="Head construction"><option value="sphere">Sphere base</option><option value="box">Box-subdivision base</option></select></Field>
             <Field label="Mouth topology"><select value={params.mouthTopology || 'a'} onChange={e => set({ mouthTopology: e.target.value })} aria-label="Mouth topology">{TOPOLOGY_OPTIONS.map(x => <option key={x.id} value={x.id}>{x.label}</option>)}</select></Field>
             <Field label="Nose topology"><select value={params.noseTopology || 'a'} onChange={e => set({ noseTopology: e.target.value })} aria-label="Nose topology">{TOPOLOGY_OPTIONS.map(x => <option key={x.id} value={x.id}>{x.label}</option>)}</select></Field>
@@ -1578,6 +1676,7 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
               {(design?.outfits || []).length === 0 && <p className="muted small">No saved outfits yet. Set the outfit fields, name it, and save.</p>}
             </div>
             <Field label="Preview lighting"><select value={params.lighting} onChange={e => set({ lighting: e.target.value })}>{LIGHTINGS.map(x => <option key={x} value={x}>{titleCase(x)}</option>)}</select></Field>
+            <Field label="Render quality"><select value={renderQuality} onChange={e => applyRenderQuality(e.target.value)} aria-label="Render quality"><option value="auto">Auto</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option></select></Field>
           </section>
 
           <section className="card char-sec-scroll" id="char-sec-accessories">

@@ -89,6 +89,45 @@ Text and image providers are selected through a modular adapter (`server/provide
 - Shared story model: all tools operate on the same branch-scoped entities, relationships, secrets, chapters, timeline, and memory.
 - Optional OpenAI-compatible provider behind the server; local engine fallback.
 
+## Character creator: clothing, materials, poses
+
+The 3D Character Creator builds its figure procedurally in
+`src/figure3d.ts` (`buildFigure`). Two builders share one rig contract:
+**Realistic** (default) — 7.5-head proportions, lathe torso, two-segment
+limbs with elbow/knee pivots, layered eyes with pivoting eyelids, spiky
+hair clumps — and **Blocky (legacy)**, the original primitive figure,
+preserved unchanged behind the Figure style toggle. Existing saved
+designs load either way: `figureStyle` is an additive field
+(`server/validation.js` + `server/studio3d.js` defaults; realistic for
+new designs, absent on old saves falls back client-side too).
+
+- **Adding clothing:** pieces are separate meshes/slots built in
+  `buildFigure` (top, bottom, shoes, belt, pouches; accessories in
+  `addAccessories`). Colours come from design fields (`outfitColor`,
+  `bottomColor`, `accentColor`, `shoeColor`, …) so the existing UI keeps
+  working. Add a garment as a new branch keyed by `outfitTop` /
+  `outfitBottom` / `shoeStyle` in both builders so the toggle stays
+  consistent.
+- **Materials:** `src/materialTextures.ts` holds the procedural PBR
+  factories (skin sheen SSS approximation, fabric weave bump, leather
+  grain, hair sheen, clearcoat plastic, metal, rubber). Textures are
+  generated on canvas and cached — the repo commits no binary assets.
+  The realistic builder uses these factories; blocky/toon keep the
+  legacy `mat()` finish path.
+- **Poses & motion:** static presets live in `applyPose` (relaxed
+  contrapposto default; a-pose/t-pose for turnarounds; heroic, action,
+  seated, …). Looping motion is applied per frame in
+  `src/CharacterStudio.tsx` from the pivots the builder exposes via
+  `figure.userData.joints` (knees included on the realistic rig) and
+  `figure.userData.faceParts` (eyes, eyelids, brows, mouth — blink and
+  talk already consume them). Register new joints in `userData.joints`
+  and they are auto-based every frame.
+- **Render quality:** the Render quality select drives the shared
+  `src/perf3d.ts` profiles (Auto/Low/Medium/High/Ultra). High/Ultra also
+  enable the multisampled EffectComposer + subtle bloom in the live
+  viewport; reference-sheet and turnaround captures always render
+  directly through the plain renderer.
+
 ## Access control
 
 Local development remains open by default. For a shared or public deployment, set `INKVERSE_API_TOKEN` to a workspace administrator token, or set `INKVERSE_PROJECT_TOKENS` to a JSON object mapping project IDs to one token or an array of tokens. For example: `{"last-ember":"project-token"}`. Project tokens can read and modify only their listed project; creating projects requires the administrator token. The browser asks for the token when needed and keeps it in session storage, not in URLs. Health and static option metadata remain public; all story data and writes are protected when authentication is configured.

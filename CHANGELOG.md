@@ -5,6 +5,40 @@ The platform shipped in three phases on top of the original writing studio;
 each phase landed behind the full test suite (server tests, typecheck,
 production build, Playwright UI checks).
 
+## 2026-12-25 — Realism upgrade for the Character Creator
+
+- **Realistic figure builder** (`docs/realism-upgrade-plan.md`; before/after
+  shots in `docs/realism/`): ~7.5-head proportions, neck + trapezius,
+  lathe-profile torso (waist/chest/shoulder slope), two-segment arms and
+  legs with elbow/knee joint volumes, hands with five curled fingers,
+  layered eyes (eyeball, limbal ring, iris, pupil, catchlight), pivoting
+  eyelids, sculpted nose, full lips, detailed ears, cheekbones.
+  Contrapposto `relaxed` pose is the new default stance.
+- **Spiky hair:** vertex-lifted swept-back cap with tousled spike clumps
+  (the signature black spiky style), plus realistic variants for
+  buzz/mohawk/ponytail/twintails/braid/bun/long/layered/bob/curly.
+- **PBR clothing & accessories:** sleeveless top, pants with knee wrinkle
+  rings + hems, leather belt with metal buckle + loops, hip pouches with
+  flaps/straps, chunky sneakers (rounded soles, toe caps, laces, tongue),
+  padded headphones (glossy band, foam cushions, yokes). Every piece stays
+  a separate colour slot so existing customization keeps working.
+- **Procedural materials** (`src/materialTextures.ts`): canvas-generated
+  weave/skin-pore/leather-grain bump maps + seven PBR factories (skin
+  sheen SSS approximation, fabric, leather, hair sheen, clearcoat
+  plastic, metal, rubber). No binary assets.
+- **Figure style toggle:** Realistic (new default) / Blocky legacy
+  builder (untouched). Existing saves load unchanged — `figureStyle` is
+  an additive schema field defaulting to realistic.
+- **Studio scene polish:** purple radial-gradient backdrop + CSS
+  vignette, soft fading studio floor, RoomEnvironment image-based
+  lighting, magenta rim light, 34° lens with distance-compensated camera
+  presets, and a multisampled EffectComposer with subtle bloom on
+  High/Ultra profiles only (captures always render direct).
+- **Render quality select** wired to the existing perf3d profiles
+  (Auto/Low/Medium/High/Ultra): pixel-ratio cap, shadows, post chain.
+- **Motion:** idle gains breathing, weight-shift sway and head drift;
+  blinking drives the new eyelid pivots; walk/run/sit bend the knees.
+
 ## 2026-12-25 — Topology pipeline + reference sheets for the Character Creator
 
 - **Parametric base mesh:** head construction selector (sphere lat/long

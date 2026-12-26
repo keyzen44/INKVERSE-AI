@@ -894,6 +894,7 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px
 .studio3d-side { display: grid; gap: 18px; }
 .scene-viewport { width: 100%; height: 480px; border-radius: 12px; overflow: hidden; background: #141926; touch-action: none; }
 .scene-viewport canvas { display: block; }
+.scene-viewport::after { content: ''; position: absolute; inset: 0; z-index: 2; pointer-events: none; background: radial-gradient(ellipse at 50% 42%, transparent 52%, rgba(9, 7, 18, 0.38) 82%, rgba(6, 4, 14, 0.62) 100%); }
 .scene-frame { position: relative; }
 .aspect-bar { position: absolute; left: 0; right: 0; background: #000; z-index: 3; pointer-events: none; }
 .aspect-bar-top { top: 0; } .aspect-bar-bottom { bottom: 0; }
