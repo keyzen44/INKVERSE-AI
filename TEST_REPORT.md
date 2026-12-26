@@ -54,3 +54,18 @@ Regression method for BUG-01: live curl probe reproduced HTTP 200 with
 store contents pre-fix and 403 post-fix; BUG-02/05 covered by
 server-spawning tests in `tests/security.test.js` (red logic traced
 pre-fix, green after).
+
+---
+
+## 2026-12-26 re-verification pass addendum
+
+Executed this pass: `npm run typecheck` ✅ clean · `npm test`
+✅ **124/124 pass** (121 carried + 3 new: per-user AI attribution in
+`tests/intelligence.test.js`, production CSP header in
+`tests/security.test.js`, cover apply/reset in `tests/api.test.js`)
+· `npm run build` ✅ · `npm audit` ✅ 0 vulnerabilities ·
+production-boot smoke (CSP header on `/`, `/api/health` OK, new UI
+strings present in bundle) ✅. `npm run test:ui` NOT RUN locally (no
+browser binary in sandbox; download hosts not allowlisted) — covered
+by CI on both OSes. Lint NOT RUN (none configured). Docker build /
+live-service endpoints / real-GPU FPS remain BLOCKED as before.

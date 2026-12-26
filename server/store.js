@@ -28,6 +28,7 @@ export class Store {
     if (schema < 7) { this.data.schemaVersion = 7; migrated = true; }
     for (const key of ['accounts', 'sessions', 'passwordResets', 'emailVerifications', 'files', 'journals', 'reading', 'community', 'notifications', 'collections']) if (!Array.isArray(this.data[key])) { this.data[key] = []; migrated = true; }
     if (!this.data.aiUsage || typeof this.data.aiUsage !== 'object' || Array.isArray(this.data.aiUsage)) { this.data.aiUsage = {}; migrated = true; }
+    if (!this.data.aiUsageByUser || typeof this.data.aiUsageByUser !== 'object' || Array.isArray(this.data.aiUsageByUser)) { this.data.aiUsageByUser = {}; migrated = true; }
     if (!this.data.companion || typeof this.data.companion !== 'object' || Array.isArray(this.data.companion)) { this.data.companion = {}; migrated = true; }
     for (const novel of this.data.novels || []) {
       if (!novel.publication) { novel.publication = { visibility: 'private', chapters: {}, warnings: [] }; migrated = true; }

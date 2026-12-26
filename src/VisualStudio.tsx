@@ -123,9 +123,12 @@ export default function VisualStudio({ kind }: { kind: 'manga' | 'cover' }) {
     try {
       let url = image;
       if (image.length > 2700000) { const canvas = document.createElement('canvas'); canvas.width = 1024; canvas.height = 1536; const ctx = canvas.getContext('2d')!; drawCover(ctx, await loadImage(image), 1024, 1536); url = canvas.toDataURL('image/jpeg', .85); }
-      await mutate('/assets', 'POST', { name: title || 'Generated cover', type: 'Cover', url });
+      const saved = await api<any>(`/novels/${story.id}/assets`, { method: 'POST', body: JSON.stringify({ branchId: story.branchId, name: title || 'Generated cover', type: 'Cover', url }) });
+      const assetId = saved?.createdAsset?.id;
+      if (assetId) await api(`/novels/${story.id}`, { method: 'PATCH', body: JSON.stringify({ coverAssetId: assetId }) });
       try { await api('/files', { method: 'POST', body: JSON.stringify({ name: `${title || 'cover'}.png`, dataUrl: url }) }); } catch { /* asset copy already saved; file storage is the durable mirror when configured */ }
-      toast('Cover saved to Assets.');
+      await refresh();
+      toast(assetId ? 'Cover saved to Assets and set as your story cover.' : 'Cover saved to Assets.');
     } catch (e: any) { toast(e.message, 'error'); }
   };
 

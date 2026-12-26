@@ -212,3 +212,16 @@ test('deleting an account removes its file records and stored blobs', async () =
 });
 
 test.after(async () => { for (const provider of providers) if (provider.listening) await new Promise(resolve => provider.close(resolve)); for (const server of servers) { if (server.child.exitCode === null && server.child.signalCode === null) { server.child.kill(); await new Promise(resolve => server.child.once('exit', resolve)); } fs.rmSync(server.directory, { recursive: true, force: true }); } });
+
+test('production responses carry a Content-Security-Policy', async () => {
+  const server = await start({}, data);
+  const health = await fetch(`${server.base}/health`);
+  assert.equal(health.status, 200);
+  const csp = health.headers.get('content-security-policy') || '';
+  assert.ok(csp.includes("default-src 'self'"), csp);
+  assert.ok(csp.includes("object-src 'none'"), csp);
+  assert.ok(csp.includes("img-src 'self' data: blob:"), csp);
+  assert.ok(csp.includes("'wasm-unsafe-eval'"), csp);
+  assert.ok(csp.includes("connect-src 'self' blob: data:"), csp);
+  assert.ok(csp.includes("media-src 'self' data: blob:"), csp);
+});

@@ -1,6 +1,9 @@
 import crypto from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { CONTROL_KEYS } from './seed.js';
 import { accountAccess } from './accounts.js';
+
+export const requestContext = new AsyncLocalStorage();
 
 export const fail = (status, message) => Object.assign(new Error(message), { status, expose: true });
 const digest = value => crypto.createHash('sha256').update(value).digest();
@@ -47,7 +50,7 @@ export function sameOrigin(req, origin, configured = []) {
 }
 
 export function securityMiddleware(config, store) {
-  return (req, res, next) => {
+  return (req, res, next) => requestContext.run({ identity: 'local' }, () => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'same-origin');
     if (!req.path.startsWith('/api')) return next();
@@ -66,6 +69,7 @@ export function securityMiddleware(config, store) {
     const projects = Object.entries(config.projects).filter(([, tokens]) => (Array.isArray(tokens) ? tokens : [tokens]).some(value => equal(value, token))).map(([id]) => id);
     const account = config.accounts && store ? accountAccess(store, req) : null;
     req.inkverseAuth = { admin: !config.required || Boolean(admin), projects: account ? account.projects : projects, identity: account?.identity || (config.required && token ? digest(token).toString('hex').slice(0, 16) : 'local'), user: account?.user || null };
+    const activeContext = requestContext.getStore(); if (activeContext) activeContext.identity = req.inkverseAuth.identity;
     if (normalized === '/api/account' && req.method === 'GET') return next();
     if (normalized === '/api/account/logout' && req.method === 'POST') return next();
     if (config.required && !admin && !projects.length && !account) { res.setHeader('WWW-Authenticate', 'Bearer'); return next(fail(401, 'A valid bearer token is required.')); }
@@ -75,7 +79,7 @@ export function securityMiddleware(config, store) {
     if (normalized === '/api/novels' && req.method === 'POST' && !req.inkverseAuth.admin && !account) return next(fail(403, 'Creating stories requires workspace access.'));
     if (account?.user.role === 'reader' && normalized.startsWith('/api/novels') && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next(fail(403, 'Enable the Writer role in account settings to edit stories.'));
     next();
-  };
+    });
 }
 
 const positive = (value, fallback, max = 1000000) => { const parsed = Number(value); return Number.isInteger(parsed) && parsed > 0 && parsed <= max ? parsed : fallback; };
