@@ -1,0 +1,101 @@
+# Blueprint acceptance checklist — 42 criteria, evidence-bound
+
+This maps §18 of the product blueprint (“Final Product Acceptance
+Checklist”) onto the code that implements each item, the test that
+proves it, and the honest status. Statuses are **Done**, **Partial**
+(ships, with a documented limit) or **Not built**.
+
+Last verified: 2026-12-26, branch `arena/973128f2-inkverse-ai`.
+Gates re-run for this table: `npm run typecheck`, `npm run build`,
+`npm test` (135/135), `npm run test:ui` (smoke + manga reader/studio +
+design/axe + 104 interaction checks).
+
+---
+
+## 1. Platform and accounts — 5/5 Done
+
+| # | Criterion | Status | Evidence |
+|---|---|---|---|
+| 1.1 | User can register and log in | Done | `server/accounts.js`, `src/Account.tsx`; `tests/phase3.test.js`, `tests/security.test.js` |
+| 1.2 | User can choose Writer, Reader or Both | Done | `roles` selector at signup (`src/Account.tsx`), defaulted and validated server-side in `server/accounts.js` |
+| 1.3 | User can switch roles later | Done | `PATCH /api/account` updates `role`; a Reader-role account is blocked from write routes in `server/security.js` (`Enable the Writer role…`) |
+| 1.4 | Dashboard shows relevant features for each role | Done | Role-aware navigation and reader surfaces (`src/App.tsx`, `src/Reader.tsx`); reader-only accounts still reach Discover, library and the journal |
+| 1.5 | Website works on desktop, tablet and mobile | Done (emulated viewports) | `npm run test:design` captures 14 routes at 1440/1280/1024/768/390/360 px, dark + light, asserting no horizontal overflow, no clipped controls, no broken images and axe WCAG A/AA clean (120 scans). No physical-device pass is claimed. |
+
+## 2. AI writing — 7/7 Done
+
+| # | Criterion | Status | Evidence |
+|---|---|---|---|
+| 2.1 | Rough notes convert into readable narration | Done | `src/Writing.tsx` → `POST /api/novels/:id/generate` (`Rough Notes to Story`); local deterministic fallback is labelled, provider output is used when configured |
+| 2.2 | AI generates natural dialogue | Done | `Dialogue Generation` mode in `server/engine.js`; mode list surfaces in the writing studio |
+| 2.3 | AI can expand scenes without losing original meaning | Done | `Scene Expansion`, `Environmental Description`, `Emotional Detail Enhancement`, `Pacing Improvement` modes; original text is preserved next to the draft |
+| 2.4 | AI can continue a chapter using story context | Done | `Continue Story` / `Chapter Generation` with layered memory retrieval (`server/memory.js`, `/memory-context`, `/writing-context`) |
+| 2.5 | Original and generated text can be compared | Done | Side-by-side “Original / AI suggestion · editable” panes, with the draft editable before approval (`src/Writing.tsx`) |
+| 2.6 | Users can undo and restore edits | Done | Chapter revision history + restore (`GET /novels/:id/chapters/:chapterId` versions, `POST …/restore`), `src/StateHistory.tsx` |
+| 2.7 | Different writing styles are supported | Done | 16 styles (`server/seed.js` `STYLES`) plus perspective/tense/tone and eight numeric controls |
+
+## 3. Characters and world — 6/6 Done
+
+| # | Criterion | Status | Evidence |
+|---|---|---|---|
+| 3.1 | Detailed character profiles | Done | `src/CharacterStudio.tsx`, `server/characters.js` (identity, physical, psychology, history, development, custom fields) |
+| 3.2 | Hidden information has access restrictions | Done | `character_secrets`-style records + `server/knowledge.js` redaction; hidden fields are excluded from reader projections by construction (`publicCharacters`) and covered by `tests/hardening.test.js` |
+| 3.3 | Character relationships can be tracked | Done | `POST/PATCH /novels/:id/relationships`, relationship network view (`src/RelationshipNet.tsx`), family tree route |
+| 3.4 | Character development can be tracked | Done | Chapter-linked state snapshots (`POST …/characters/:characterId/state`) and arcs in the profile |
+| 3.5 | World lore and timeline are stored | Done | World bible + 3D world builder (`src/WorldBuilder.tsx`, `server/studio3d.js`), timeline events (`/novels/:id/events`), 3D timeline view |
+| 3.6 | AI can retrieve relevant character and world details | Done | Layered project/character/world/timeline/chapter memory (`server/memory.js`, `GET /novels/:id/writing-context`), used by generation prompts |
+
+## 4. Manga and images — 6/6 Done (this cycle closed the export + reading gap)
+
+| # | Criterion | Status | Evidence |
+|---|---|---|---|
+| 4.1 | Novel scenes can be converted to storyboards | Done | `POST /novels/:id/manga/storyboard` (`server/manga.js` `buildStoryboard`) from a chapter or scene, with panel count control |
+| 4.2 | Character reference images can be reused | Done | Character reference sheets/outfit locks (`server/consistency-lock.js`, `src/ConsistencyLock.tsx`); panel prompts carry the approved appearance lock and drift is verifiable |
+| 4.3 | Users can edit panels and dialogues | Done | Panel PATCH (prompt, camera, expression, pose, background, image), bubble **type** (speech/thought/narration/SFX), **position**, **panel emphasis**, reorder, regenerate — `src/VisualStudio.tsx` |
+| 4.4 | Cover generation works | Done | Cover designer (`src/VisualStudio.tsx` cover mode) with composited typography, front + full wrap, saved as the story cover |
+| 4.5 | Images can be downloaded | Done | Cover PNG/wrap export, panel PNGs, page sheets, webtoon strip |
+| 4.6 | Manga can be exported as a complete chapter | Done (new) | `src/VisualStudio.tsx` `exportManga()` composes every panel into 1024×1536 pages: **PNG pages (ZIP when >1)**, **JPEG pages**, **chapter PDF** (`pdf-lib`), **webtoon strip**; verified in `scripts/manga-ui.mjs` |
+
+## 5. Reader and publishing — 6/6 Done (this cycle added the manga reader)
+
+| # | Criterion | Status | Evidence |
+|---|---|---|---|
+| 5.1 | Public novels are discoverable | Done | `GET /api/reader` (search, genre, sort, pagination, **new `format=manga|novel` filter**) |
+| 5.2 | Private novels cannot be accessed by other users | Done | `visible()` gate in `server/reader.js`; private/unlisted are 404 without the preview token; `tests/platform.test.js`, `tests/manga-reader.test.js` |
+| 5.3 | Readers can bookmark and follow authors | Done | `POST /api/reader/:id/community` (`like`/`follow`/`rating`/`review`/`comment`), `POST /api/reader/:id/library` bookmarks, author profiles |
+| 5.4 | Reading progress is saved | Done | Text: `POST /api/reader/:id/library`; **manga (new)**: `POST /api/reader/:id/manga/:projectId/progress`, surfaced in Reader Dashboard → “Continue manga” (`GET /api/reader-manga-library`) |
+| 5.5 | Writers can publish individual chapters | Done | `PATCH /novels/:id/publication` (private/unlisted/public, per-chapter `published`, scheduled `publishAt`, preview token) |
+| 5.6 | Readers can access manga and novels | Done (new) | Manga publishing (`PATCH /novels/:id/manga/:projectId/publication`), public routes `GET /api/reader/:id/manga[/:projectId]`, and `src/MangaReader.tsx`: page-by-page or continuous scroll, zoom, RTL/LTR/vertical, keyboard paging, fullscreen, bubbles rendered as text. Manga-only stories (no published prose) are readable. |
+
+## 6. Journal and security — 6/6 Done
+
+| # | Criterion | Status | Evidence |
+|---|---|---|---|
+| 6.1 | Journal entries are private by default | Done | `server/journal.js`; entries are a separate collection with no publication path |
+| 6.2 | Journal access is checked on the backend | Done | Owner-scoped lookups (`/api/journal/:id`) — never frontend-only; `tests/platform.test.js`, `tests/upgrade.test.js` |
+| 6.3 | AI journal processing is optional | Done | `POST /api/journal/:id/reflect` requires explicit dual consent (`tests/intelligence.test.js`) |
+| 6.4 | Users can export and delete journal entries | Done | `GET /api/journal/:id/export`, `DELETE /api/journal/:id`, account-deletion purge |
+| 6.5 | Sensitive data is protected | Done (limits noted) | HTTPS assumed at the edge, `Cache-Control: no-store`, CSP, timing-safe tokens, atomic store + PostgreSQL storage; **no client-side end-to-end encryption** — documented as opt-in future work |
+| 6.6 | Public publishing never includes journal entries automatically | Done | Publication acts only on `branch.data.chapters`; journal and drafts are separate records |
+
+## 7. Open-source and reliability — 6/6 Done
+
+| # | Criterion | Status | Evidence |
+|---|---|---|---|
+| 7.1 | Application can be installed using Docker | Done (config verified, build not run in sandbox) | `Dockerfile`, `compose.yaml`, `.dockerignore`; operator must run the first build (no daemon here) |
+| 7.2 | AI providers can be changed | Done | `server/providers.js` (OpenAI-compatible / Ollama / ComfyUI / local engine), `POST /api/providers/test`, provider manager UI |
+| 7.3 | Application works without proprietary AI APIs | Done | Local deterministic engine + deterministic storyboard/cover composition; `tests/intelligence.test.js`, `tests/upgrade.test.js` |
+| 7.4 | Database backups and migrations work | Done | `npm run db:migrate|db:backup|db:restore`, additive `migrateData()` guards, `docs/MIGRATIONS.md`, PostgreSQL document + mirror |
+| 7.5 | Automated tests cover important features | Done | 135 server/integration tests + Playwright smoke (routes, hero WebGL), manga reader/studio QA, design/axe scans, 104 interaction checks; CI runs on Linux and Windows |
+| 7.6 | Documentation explains installation and configuration | Done | `README.md`, `docs/DEPLOYMENT.md`, `docs/API.md`, `AI_PROVIDERS.md`, `ARCHITECTURE.md`, `DATABASE_SCHEMA.md` |
+
+---
+
+## What is still honestly absent (not part of the 42, tracked as backlog)
+
+- **Audiobook / TTS narration** — no speech provider wired (blueprint §13 “AI Voice Narration”, Medium priority).
+- **Story translation** — generation language can be set per request, but there is no dedicated translate-a-chapter workflow.
+- **Interactive (choose-your-path) reader mode** — alternate story *branches* exist for authors; readers cannot pick a branch yet.
+- **Real-time multiplayer editing** — Writer Rooms cover comments/suggestions with presence, not concurrent text CRDT.
+- **Client-side journal encryption**, **WebGPU renderer**, **skinned/cloth character rigs**, **DOF/FBX retargeting** — see `REMAINING_ISSUES.md` for the full honest list and rationale.
+- **Operator-blocked verifications** — first `docker build`, live PostgreSQL/S3/SMTP/AI endpoints, real-GPU frame rates and Vercel deployment (no project exists in the connected account).

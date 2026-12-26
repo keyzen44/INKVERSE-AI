@@ -12,6 +12,13 @@ const projectsOf = branch => { branch.data.mangaProjects ||= []; return branch.d
 
 export const MANGA_STYLES = ['Japanese manga', 'Anime', 'Manhwa', 'Webtoon', 'Western comics', 'Black and white', 'Grayscale', 'Full colour'];
 export const MANGA_LAYOUTS = ['page', 'webtoon'];
+/** Reading direction for published manga (blueprint E2/E3). */
+export const MANGA_DIRECTIONS = ['rtl', 'ltr', 'vertical'];
+/** Bubble kinds a panel can carry next to its artwork (blueprint E3). */
+export const MANGA_BUBBLE_KINDS = ['speech', 'thought', 'narration', 'sfx'];
+/** Panel emphasis inside a composed page (blueprint E3 panel size). */
+export const MANGA_PANEL_SIZES = ['auto', 'wide', 'tall', 'full'];
+export const MANGA_BUBBLE_SLOTS = ['auto', 'left', 'right', 'top', 'bottom'];
 const CAMERAS = ['Wide establishing shot', 'Medium shot', 'Close-up', 'Over-the-shoulder shot', 'Low angle shot', 'Overhead shot', 'Extreme close-up', 'Two-shot'];
 const EXPRESSIONS = ['tense and determined', 'quietly afraid', 'resolute', 'shocked', 'sorrowful', 'hopeful', 'angry', 'guarded'];
 const POSES = ['standing alert, mid-motion', 'turning toward the sound', 'reaching out a hand', 'kneeling beside the threshold', 'stepping back from the doorway', 'arms folded, refusing to yield'];
@@ -55,7 +62,7 @@ function extractSpeech(source, characters) {
     const before = source.slice(Math.max(0, match.index - 160), match.index);
     const mentioned = mentionedCharacters(before, characters);
     const speaker = attributed?.name || mentioned.at(-1)?.name || characters[0]?.name || 'Unknown';
-    speech.push({ speaker, text: match[1].trim() });
+    speech.push({ speaker, text: match[1].trim(), kind: 'speech' });
   }
   return speech;
 }
@@ -118,6 +125,8 @@ export function buildStoryboard(data, options = {}) {
       background,
       speech,
       characters: panelCharacters,
+      size: 'auto',
+      bubbleSlot: 'auto',
       image: '',
       regenCount: 0,
     };
@@ -132,9 +141,54 @@ export function buildStoryboard(data, options = {}) {
     title: `${chapter?.title || 'Scene'} — storyboard`,
     style,
     layout,
+    readingDirection: layout === 'webtoon' ? 'vertical' : 'rtl',
+    publication: { published: false, publishedAt: null, synopsis: '' },
     created: new Date().toISOString(),
     updated: new Date().toISOString(),
     panels,
+  };
+}
+
+/**
+ * Published manga projects of a story's main storyline. A project is
+ * readable only when the author explicitly published it and it carries at
+ * least one generated panel image (empty storyboards are never exposed).
+ */
+export function publishedMangaProjects(novel) {
+  const main = (novel?.branches || []).find(b => b.id === novel.mainBranchId) || (novel?.branches || [])[0];
+  return (main?.data?.mangaProjects || []).filter(p => p.publication?.published === true && (p.panels || []).some(panel => typeof panel.image === 'string' && panel.image.length > 0));
+}
+
+/**
+ * Reader-facing projection of a manga project. Internal authoring fields
+ * (image prompts, chapter source prose, character appearance locks) are
+ * never sent to readers; only the artwork, editable bubbles and layout are.
+ */
+export function publicManga(project, { full = false } = {}) {
+  const panels = (project.panels || []).filter(panel => typeof panel.image === 'string' && panel.image.length > 0);
+  const summary = {
+    id: project.id,
+    title: project.title,
+    synopsis: project.publication?.synopsis || '',
+    style: project.style,
+    layout: project.layout,
+    readingDirection: project.readingDirection || (project.layout === 'webtoon' ? 'vertical' : 'rtl'),
+    chapterNumber: project.chapterNumber || null,
+    panels: panels.length,
+    publishedAt: project.publication?.publishedAt || null,
+    cover: panels[0]?.image || '',
+  };
+  if (!full) return summary;
+  return {
+    ...summary,
+    panelList: panels.map((panel, index) => ({
+      id: panel.id,
+      order: index + 1,
+      image: panel.image,
+      speech: (panel.speech || []).map(bubble => ({ speaker: bubble.speaker || '', text: bubble.text || '', kind: bubble.kind || 'speech' })),
+      size: panel.size || 'auto',
+      bubbleSlot: panel.bubbleSlot || 'auto',
+    })),
   };
 }
 
@@ -158,7 +212,8 @@ export function regeneratePanel(panel) {
 function validateSpeech(value) {
   if (value === undefined) return undefined;
   if (!Array.isArray(value) || value.length > 6 || value.some(v => !v || typeof v !== 'object' || !text(v.speaker || '', 80) || !text(v.text || '', 500) || !String(v.text).trim())) throw fail(400, 'Speech bubbles need a speaker and text (max 500 characters each).');
-  return value.map(v => ({ speaker: String(v.speaker || 'Unknown').trim().slice(0, 80), text: String(v.text).trim().slice(0, 500) }));
+  if (value.some(v => v.kind !== undefined && !MANGA_BUBBLE_KINDS.includes(v.kind))) throw fail(400, `Bubble type must be one of: ${MANGA_BUBBLE_KINDS.join(', ')}.`);
+  return value.map(v => ({ speaker: String(v.speaker || 'Unknown').trim().slice(0, 80), text: String(v.text).trim().slice(0, 500), kind: v.kind || 'speech' }));
 }
 
 export function attachManga(app, store) {
@@ -189,6 +244,8 @@ export function attachManga(app, store) {
       if (b[key] !== undefined) { if (!text(b[key], 2000)) throw fail(400, `Invalid panel ${key}.`); panel[key] = b[key]; }
     }
     if (b.image !== undefined) { if (!text(b.image, 4500000)) throw fail(400, 'Invalid panel image.'); panel.image = b.image; }
+    if (b.size !== undefined) { if (!MANGA_PANEL_SIZES.includes(b.size)) throw fail(400, 'Choose a supported panel size.'); panel.size = b.size; }
+    if (b.bubbleSlot !== undefined) { if (!MANGA_BUBBLE_SLOTS.includes(b.bubbleSlot)) throw fail(400, 'Choose a supported bubble position.'); panel.bubbleSlot = b.bubbleSlot; }
     const speech = validateSpeech(b.speech);
     if (speech) panel.speech = speech;
     project.updated = new Date().toISOString();
@@ -222,6 +279,40 @@ export function attachManga(app, store) {
     project.updated = new Date().toISOString();
     touch(store, novel);
     res.json({ project });
+  }));
+  app.patch('/api/novels/:id/manga/:projectId', route((req, res) => {
+    const { novel, branch } = branchOf(store, req);
+    const project = find(projectsOf(branch), req.params.projectId, 'Manga project');
+    const b = req.body || {};
+    if (b.title !== undefined) { if (!text(b.title, 120) || !b.title.trim()) throw fail(400, 'Give the manga a title of up to 120 characters.'); project.title = b.title.trim(); }
+    if (b.style !== undefined) { if (!MANGA_STYLES.includes(b.style)) throw fail(400, 'Choose a supported manga style.'); project.style = b.style; }
+    if (b.layout !== undefined) { if (!MANGA_LAYOUTS.includes(b.layout)) throw fail(400, 'Choose the page or webtoon layout.'); project.layout = b.layout; }
+    if (b.readingDirection !== undefined) { if (!MANGA_DIRECTIONS.includes(b.readingDirection)) throw fail(400, 'Choose right-to-left, left-to-right, or vertical reading.'); project.readingDirection = b.readingDirection; }
+    if (b.synopsis !== undefined) { if (!text(b.synopsis, 2000)) throw fail(400, 'Invalid synopsis.'); project.publication ||= {}; project.publication.synopsis = b.synopsis; }
+    project.updated = new Date().toISOString();
+    touch(store, novel);
+    res.json({ project });
+  }));
+  app.patch('/api/novels/:id/manga/:projectId/publication', route((req, res) => {
+    const { novel, branch } = branchOf(store, req);
+    const project = find(projectsOf(branch), req.params.projectId, 'Manga project');
+    const b = req.body || {};
+    if (typeof b.published !== 'boolean') throw fail(400, 'Choose whether this manga chapter is published.');
+    if (b.synopsis !== undefined && !text(b.synopsis, 2000)) throw fail(400, 'Invalid synopsis.');
+    if (b.readingDirection !== undefined && !MANGA_DIRECTIONS.includes(b.readingDirection)) throw fail(400, 'Choose right-to-left, left-to-right, or vertical reading.');
+    if (b.published === true) {
+      if (!(project.panels || []).some(panel => typeof panel.image === 'string' && panel.image.length > 0)) throw fail(400, 'Generate at least one panel image before publishing this manga chapter.');
+      const story = novel.publication || {};
+      if (!['public', 'unlisted'].includes(story.visibility)) throw fail(400, 'Publish the story itself (public or unlisted) before publishing its manga.');
+    }
+    project.publication ||= { published: false, publishedAt: null, synopsis: '' };
+    project.publication.published = b.published;
+    if (b.synopsis !== undefined) project.publication.synopsis = b.synopsis;
+    if (b.readingDirection !== undefined) project.readingDirection = b.readingDirection;
+    if (b.published && !project.publication.publishedAt) project.publication.publishedAt = new Date().toISOString();
+    project.updated = new Date().toISOString();
+    touch(store, novel);
+    res.json({ project, publication: project.publication, readerPreview: publicManga(project) });
   }));
   app.delete('/api/novels/:id/manga/:projectId', route((req, res) => {
     const { novel, branch } = branchOf(store, req);

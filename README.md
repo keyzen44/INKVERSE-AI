@@ -21,6 +21,8 @@ npm start
 
 # Isolated Playwright workflows and responsive accessibility checks
 npm run test:ui
+# Manga publishing + public manga reader flow only
+npm run test:manga:ui
 # Run just the responsive design checks (also available with -- --light-only)
 npm run test:design
 ```
@@ -54,6 +56,8 @@ npm run test:ui
 - **Writing studio:** eight-stage pipeline, 15 writing modes plus custom direction, eight adjustable controls, structured scene plans, continuity checks, and writer-approved drafts.
 - **Branches:** isolated timelines, states, secrets, chapters, and memory; compare, merge selected ideas, archive/restore, and promote with an archived backup of the original.
 - **World bible and visuals:** connected locations, objects, organizations, rules, abilities, mysteries, plot threads, and image assets.
+- **Manga studio and reader:** convert a chapter into a storyboard, generate panel artwork with character appearance locks, compose speech/thought/narration/SFX bubbles separately from the art, publish the chapter, and read it page-by-page or as a continuous webtoon with zoom, direction, bookmarks and per-reader progress. Export as PNG/JPEG pages (ZIP), chapter PDF or a webtoon strip.
+- **Reading experience:** discover by genre/format, follow authors, bookmark, take spoiler-safe notes and highlights, and tune typography (size, typeface, line spacing, theme).
 
 The included **The Last Ember** project is fictional sample data. Create a new story from the workspace switcher to start with an empty graph. Data is persisted atomically to `data/store.json`; set `INKVERSE_DATA_FILE` to use another path. The data directory is ignored by Git. Export a complete story from Workspace settings.
 

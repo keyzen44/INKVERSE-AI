@@ -5,6 +5,53 @@ The platform shipped in three phases on top of the original writing studio;
 each phase landed behind the full test suite (server tests, typecheck,
 production build, Playwright UI checks).
 
+## 2026-12-26 — Manga publishing, public manga reader, chapter exports
+
+Closes the largest remaining blueprint gap (modules E5/H3 and acceptance
+criteria “Manga can be exported as a complete chapter” and “Readers can
+access manga and novels”) — manga existed only as an authoring surface.
+
+- **Manga publishing** (`server/manga.js`): projects carry
+  `publication { published, publishedAt, synopsis }` and a
+  `readingDirection`; `PATCH /api/novels/:id/manga/:projectId/publication`
+  refuses to publish without generated artwork or before the story itself
+  is public/unlisted, and unpublishing keeps the studio copy.
+  `PATCH …/manga/:projectId` edits title/style/layout/direction/synopsis.
+- **Public manga API** (`server/reader.js`): `GET /api/reader/:id/manga`
+  and `/…/manga/:projectId` return a reader projection that omits image
+  prompts, chapter source prose and character appearance locks; progress
+  and bookmarks live per reader (`POST …/manga/:projectId/progress`,
+  `GET /api/reader-manga-library`). Manga-only stories (no published
+  prose) are now readable, and discovery accepts `format=manga|novel`.
+- **Manga reader** (`src/MangaReader.tsx`, `src/reader.css`): page-by-page
+  and continuous-scroll modes, zoom (80–200 %), RTL/LTR/vertical
+  direction with direction-aware keyboard paging, fullscreen, live
+  progress, bookmarking, and speech/thought/narration/SFX bubbles drawn
+  as text over the artwork. Reachable from the story page, Discover
+  (Manga badge/filter) and Reader Dashboard → “Continue manga”.
+- **Chapter exports** (`src/VisualStudio.tsx`): the studio now composes
+  every panel into 1024×1536 pages with 1/2/3/4/6/9-panel grids (or a
+  webtoon strip) and exports PNG pages (ZIP when multi-page), JPEG pages,
+  a chapter **PDF** via `pdf-lib`, or a single webtoon PNG. Bubble type,
+  bubble position and panel emphasis are stored per panel and rendered
+  during composition, so exported text never inherits image spelling.
+- **Reader typography**: typeface (serif/sans/mono/system) and line
+  spacing controls alongside the existing font size and theme, persisted
+  locally.
+- **Discover**: format filter, “Manga available” badge, chapter-count
+  pluralisation fix.
+- **Store/migrations**: `mangaReading` collection plus additive
+  `publication`/`readingDirection` defaults for older manga projects.
+- **Tests**: `tests/manga-reader.test.js` (10 checks: publish guards,
+  ownership, leak-free projections, progress/bookmark validation,
+  unpublish, private-story isolation, manga-only stories) and
+  `scripts/manga-ui.mjs` (real-browser discovery → reader → dashboard →
+  studio publish/export flow, wired into `npm run test:ui`).
+  Suite 125 → 135 server tests; typecheck, build, smoke, design/axe
+  (120 scans) and 104 interaction checks all green.
+- **Docs**: new `docs/ACCEPTANCE_CHECKLIST.md` maps all 42 blueprint
+  acceptance criteria to code, tests and honest status.
+
 ## 2026-12-25 — Realism upgrade for the Character Creator
 
 - **Realistic figure builder** (`docs/realism-upgrade-plan.md`; before/after
