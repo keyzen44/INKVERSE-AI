@@ -47,7 +47,13 @@ page.setDefaultTimeout(15000);
 const errors = [];
 page.on('pageerror', error => errors.push(error.message));
 page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); if (isActionableWarning(message)) errors.push(message.text()); });
-page.on('response', response => { if (process.env.INKVERSE_MANGA_DEBUG && /manga|progress/.test(response.url())) console.log('HTTP', response.status(), response.url().replace(base, '')); });
+const networkLog = [];
+page.on('response', async response => {
+  if (!/\/manga|\/progress|reader-manga-library/.test(response.url())) return;
+  const entry = `${response.status()} ${response.request().method()} ${response.url().replace(base, '')}`;
+  networkLog.push(entry);
+  if (response.status() >= 400) networkLog.push(`  ↳ ${(await response.text().catch(() => '')).slice(0, 200)}`);
+});
 
 const noOverflow = async label => {
   const result = await page.evaluate(() => ({ width: innerWidth, document: document.documentElement.scrollWidth, offenders: [...document.querySelectorAll('body *')].filter(element => element.getBoundingClientRect().right > innerWidth + 2).slice(0, 6).map(element => `${element.tagName}.${element.className}`) }));
@@ -102,7 +108,12 @@ try {
   // Progress saved by the reader surfaces in the reader dashboard and resumes in place.
   await page.goto(`${base}/#reader`, { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: 'Reader Dashboard', exact: true }).click();
-  await page.getByRole('heading', { name: 'Continue manga', exact: true }).waitFor().catch(async error => { console.log('Dashboard headings:', await page.locator('h2').allTextContents()); throw error; });
+  await page.getByRole('heading', { name: 'Continue manga', exact: true }).waitFor().catch(async error => {
+    console.log('Dashboard headings:', await page.locator('h2').allTextContents());
+    console.log('Manga API traffic:', networkLog);
+    console.log('Library state:', JSON.stringify(await api('/reader-manga-library')));
+    throw error;
+  });
   await page.screenshot({ path: 'artifacts/manga-dashboard.png' });
   await page.getByRole('button', { name: 'Resume manga', exact: true }).first().click();
   await page.locator('.manga-reader-shell').waitFor();
