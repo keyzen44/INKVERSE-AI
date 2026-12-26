@@ -103,3 +103,26 @@ documented in `DESIGN_IMPROVEMENTS.md`, referenced by new surfaces
   sits beneath a reachable canvas instead of before it.
 - `Vercel` deployment status of this branch's PR to be confirmed post-merge
   via the Vercel dashboard.
+
+---
+
+## 2026-12-26 — Repository audit fixes (companion: BUG_REPORT.md)
+
+Five confirmed defects fixed with regression tests (detail and
+reproduction evidence in `BUG_REPORT.md`):
+
+- **BUG-01 (P2):** dev-mode Vite middleware no longer serves the data
+  store (`fs.deny` for `data/**` + the configured store file). Verified
+  live: 403 on both `/data/store.json` and `/@fs/...` paths; app and
+  source modules unaffected.
+- **BUG-02 (P2):** `INKVERSE_TRUST_PROXY` support so rate limits key on
+  the real client behind reverse proxies (was one shared proxy-IP bucket).
+- **BUG-03 (P3):** unlisted preview tokens compared in constant time.
+- **BUG-04 (P3):** `POST /api/providers/test` rate-limited (10/min).
+- **BUG-05 (P3):** account deletion now purges the user's stored blobs,
+  not just file records.
+- **Perf:** realistic hair geometry merged into a single draw call
+  (visuals verified unchanged by re-capture).
+
+Test count 118 → 121. Untracked `artifacts/` test output (30 MB local)
+was deleted; tracked tree had no junk files.

@@ -142,4 +142,73 @@ test('provider requests omit unknown secret facts and reject unsafe provider out
   } finally { process.env.OPENAI_API_KEY = oldKey; process.env.OPENAI_BASE_URL = oldBase; await new Promise(resolve => provider.close(resolve)); }
 });
 
+test('development server does not serve the data store over HTTP', async () => {
+  const marker = 'AUDIT_SECRET_MARKER_98765';
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'inkverse-dev-'));
+  const file = path.join(directory, 'store.json');
+  fs.writeFileSync(file, JSON.stringify({ novels: [story('dev-probe')], marker }));
+  const port = await freePort();
+  const child = spawn(process.execPath, ['server/index.js'], { cwd: process.cwd(), env: { ...process.env, PORT: String(port), NODE_ENV: 'development', OPENAI_API_KEY: '', INKVERSE_DATA_FILE: file, INKVERSE_API_TOKEN: '', INKVERSE_PROJECT_TOKENS: '', INKVERSE_REQUIRE_AUTH: '', INKVERSE_PUBLIC: '', INKVERSE_JOBS: 'off' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  let logs = '';
+  child.stdout.on('data', chunk => { logs += chunk; }); child.stderr.on('data', chunk => { logs += chunk; });
+  const origin = `http://127.0.0.1:${port}`;
+  try {
+    // Cold Vite starts are slow on CI runners; poll health with a generous budget.
+    const deadline = Date.now() + 90000;
+    let up = false;
+    while (Date.now() < deadline && !up) {
+      try { const r = await fetch(`${origin}/api/health`, { signal: AbortSignal.timeout(5000) }); up = r.ok; } catch { /* not up yet */ }
+      if (!up) await new Promise(resolve => setTimeout(resolve, 500));
+      if (child.exitCode !== null) break;
+    }
+    assert.ok(up, `development server did not become ready: ${logs.slice(-500)}`);
+    const fsPath = `/${file.split(path.sep).join('/')}`;
+    const viaFs = await fetch(`${origin}/@fs${fsPath}`, { signal: AbortSignal.timeout(30000) });
+    const text = await viaFs.text();
+    assert.ok(!text.includes(marker), `data store served over HTTP (status ${viaFs.status})`);
+    // NB: assert on content, not status — in a fresh checkout there is no
+    // local data/store.json and Vite's SPA fallback answers 200 HTML.
+    const direct = await fetch(`${origin}/data/store.json`, { signal: AbortSignal.timeout(30000) });
+    assert.ok(!(await direct.text()).includes(marker));
+  } finally {
+    if (child.exitCode === null) { child.kill(); await new Promise(resolve => child.once('exit', resolve)); }
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('trust proxy keys account rate limits by the forwarded client ip', async () => {
+  const server = await start({ INKVERSE_AUTH_MODE: 'accounts', INKVERSE_TRUST_PROXY: '1' }, { novels: [], accounts: [], sessions: [], passwordResets: [], emailVerifications: [] });
+  const registered = await request(server, '/account/register', { method: 'POST', body: { email: 'proxy-rate@example.com', name: 'Proxy Rate', password: 'correct-horse-42' } });
+  assert.equal(registered.status, 201);
+  const login = { method: 'POST', body: { email: 'proxy-rate@example.com', password: 'wrong-password-42' } };
+  let last;
+  for (let i = 0; i < 31; i++) last = await request(server, '/account/login', { ...login, headers: { 'X-Forwarded-For': '203.0.113.7' } });
+  assert.equal(last.status, 429);
+  const other = await request(server, '/account/login', { ...login, headers: { 'X-Forwarded-For': '203.0.113.8' } });
+  assert.equal(other.status, 401);
+});
+
+test('deleting an account removes its file records and stored blobs', async () => {
+  const uploadDir = fs.mkdtempSync(path.join(os.tmpdir(), 'inkverse-uploads-'));
+  const server = await start({ INKVERSE_AUTH_MODE: 'accounts', INKVERSE_UPLOAD_DIR: uploadDir }, { novels: [], accounts: [], sessions: [], passwordResets: [], emailVerifications: [], files: [] });
+  const registered = await request(server, '/account/register', { method: 'POST', body: { email: 'cleanup@example.com', name: 'Clean Up', password: 'correct-horse-42' } });
+  assert.equal(registered.status, 201);
+  const cookie = registered.headers.get('set-cookie')?.split(';')[0];
+  assert.ok(cookie?.startsWith('inkverse_session='));
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=';
+  const uploaded = await request(server, '/files', { method: 'POST', headers: { Cookie: cookie }, body: { name: 'dot.png', dataUrl: png } });
+  assert.equal(uploaded.status, 201);
+  const stored = JSON.parse(fs.readFileSync(server.file, 'utf8'));
+  assert.equal(stored.files.length, 1);
+  const blobPath = path.join(uploadDir, stored.files[0].storageKey);
+  assert.ok(fs.existsSync(blobPath));
+  const deleted = await request(server, '/account', { method: 'DELETE', headers: { Cookie: cookie }, body: { password: 'correct-horse-42' } });
+  assert.equal(deleted.status, 200);
+  assert.ok(!fs.existsSync(blobPath));
+  const after = JSON.parse(fs.readFileSync(server.file, 'utf8'));
+  assert.equal(after.files.length, 0);
+  assert.equal(after.accounts.length, 0);
+  fs.rmSync(uploadDir, { recursive: true, force: true });
+});
+
 test.after(async () => { for (const provider of providers) if (provider.listening) await new Promise(resolve => provider.close(resolve)); for (const server of servers) { if (server.child.exitCode === null && server.child.signalCode === null) { server.child.kill(); await new Promise(resolve => server.child.once('exit', resolve)); } fs.rmSync(server.directory, { recursive: true, force: true }); } });

@@ -8,7 +8,9 @@ const user = (store, req) => accountSession(store, req) || req.inkverseAuth?.use
 const identity = (store, req) => user(store, req)?.id || (process.env.INKVERSE_AUTH_MODE === 'accounts' ? null : 'local');
 const now = () => Date.now();
 const published = chapter => chapter && chapter.published === true && (!chapter.publishAt || Date.parse(chapter.publishAt) <= now());
-const visible = (novel, token) => { const p = novel.publication || {}; return p.visibility === 'public' || (p.visibility === 'unlisted' && token && p.previewToken && token === p.previewToken); };
+const digestOf = value => crypto.createHash('sha256').update(String(value)).digest();
+const tokenEqual = (a, b) => typeof a === 'string' && typeof b === 'string' && a.length > 0 && b.length > 0 && crypto.timingSafeEqual(digestOf(a), digestOf(b));
+const visible = (novel, token) => { const p = novel.publication || {}; return p.visibility === 'public' || (p.visibility === 'unlisted' && tokenEqual(token, p.previewToken)); };
 const publicChapters = novel => { const main = novel.branches.find(b => b.id === novel.mainBranchId); return (main?.data.chapters || []).filter(c => published(novel.publication?.chapters?.[c.id])).map(c => ({ id: c.id, number: c.number, title: c.title, content: c.content, updated: c.updated, wordCount: c.content?.trim().split(/\s+/u).filter(Boolean).length || 0 })); };
 const genres = novel => [...new Set([novel.genre, ...(novel.genres || [])].filter(Boolean))];
 const matchesGenre = (novel, value) => !value || genres(novel).some(genre => genre.toLowerCase() === value.toLowerCase() || genre.toLowerCase().split(/\s*\/\s*/).some(part => part === value.toLowerCase()));

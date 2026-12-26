@@ -37,3 +37,32 @@ New code follows the existing disposal discipline (`disposeObjectTree` on rebuil
 ## Not measured / not claimed
 
 Real-GPU FPS, integrated-vs-discrete GPU behaviour, mobile thermal throttling, and texture-memory usage remain unverified (SwiftShader sandbox only; no CI FPS assertions by design).
+
+---
+
+## 2026-12-26 — Audit-cycle measurements (SwiftShader harness, fresh runs)
+
+`node scripts/perf-profile.mjs` (software GL — relative floors only):
+
+| Surface | Canvas-ready | FPS |
+|---|---|---|
+| Landing hero (incl. app boot) | 2621 ms | 60.7 |
+| Story graph (3D) | 665 ms | 44.7 |
+| Character studio | 795–915 ms | 14.7–17.3 (see note) |
+| World builder | 505–600 ms | 28.7–32 |
+| Timeline ribbon (3D) | 518 ms | 36.7 |
+| Writing autosave settle | 1250 ms | debounce 1200 ms + round trip, as designed |
+
+**Studio FPS note (OBS-01 in BUG_REPORT.md):** the harness samples
+shortly after first render, so the studio number includes one-time
+shader compilation for the realistic figure's physical materials +
+PMREM environment — very slow on software GL. A controlled A/B probe in
+one session measured sustained rAF: Realistic 7.0 fps on the first
+(compile) sample, then Blocky 60.7 and Realistic 60.7 after warmup.
+Sustained throughput is unchanged; the harness figure is
+compile-bound, not a regression. Static hair was additionally merged
+into one draw call this cycle (visuals unchanged).
+
+Bundle (gzip, from the harness/build): initial JS 67.8 kB · three-core
+106.2 kB · three-renderer 93.6 kB · GLTFLoader 14.1 kB lazy ·
+DRACOLoader 3.1 kB lazy. Real-GPU numbers remain unverified (sandbox).

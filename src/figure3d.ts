@@ -13,6 +13,7 @@
  */
 
 import { skinMaterial, fabricMaterial, leatherMaterial, hairMaterial, plasticMaterial, metalMaterial, rubberMaterial } from './materialTextures';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export interface DesignParams {
   height: number; build: number; skinTone: string; eyeColor: string;
@@ -873,6 +874,7 @@ function addHair(THREE: any, head: any, d: DesignParams, headR: number, hair: an
     let seed = 987654321;
     const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
     const hpOn = (d.accessories || []).includes('headphones');
+    const hairParts: any[] = []; // static hair geometry, merged into one mesh below
     const style = d.hairStyle;
     const capThetaR = style === 'buzz' ? 0.4 : style === 'mohawk' ? 0.3 : style === 'long' || style === 'bob' ? 0.58 : 0.52;
     const capGeo = new THREE.SphereGeometry(headR * 1.04, 22, 16, 0, Math.PI * 2, 0, Math.PI * capThetaR);
@@ -892,7 +894,7 @@ function addHair(THREE: any, head: any, d: DesignParams, headR: number, hair: an
     capR.position.y = headR * 0.14;
     capR.scale.set(1.02, 1.12, 1.02);
     capR.rotation.x = -0.1;
-    head.add(capR);
+    hairParts.push(capR);
     if (d.hairHighlight) {
       const hi = new THREE.Mesh(new THREE.SphereGeometry(headR * 1.065, 18, 12, 0, Math.PI * 2, 0, Math.PI * capThetaR * 0.55), mat(THREE, d.hairHighlight, true, d.materialFinish as string));
       hi.position.y = headR * 0.16;
@@ -910,7 +912,7 @@ function addHair(THREE: any, head: any, d: DesignParams, headR: number, hair: an
       m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
       m.rotateX((rnd() - 0.5) * 0.45);
       m.rotateZ((rnd() - 0.5) * 0.45);
-      head.add(m);
+      hairParts.push(m);
       return m;
     };
     const surfPoint = (dir: any) => new THREE.Vector3(dir.x * headR * 1.0, headR * 0.14 + dir.y * headR * 1.14, dir.z * headR * 1.0);
@@ -945,7 +947,7 @@ function addHair(THREE: any, head: any, d: DesignParams, headR: number, hair: an
         sb.position.set(side * headR * 0.94, headR * 0.3, headR * 0.4);
         sb.rotation.x = Math.PI + 0.35;
         sb.rotation.z = side * 0.2;
-        head.add(sb);
+        hairParts.push(sb);
       }
     }
     if (style === 'curly') {
@@ -957,31 +959,31 @@ function addHair(THREE: any, head: any, d: DesignParams, headR: number, hair: an
         const puff = new THREE.Mesh(new THREE.SphereGeometry(headR * (0.15 + rnd() * 0.07), 10, 8), hair);
         puff.position.copy(surfPoint(dir)).addScaledVector(dir, headR * 0.02);
         puff.scale.set(1, 0.85, 1);
-        head.add(puff);
+        hairParts.push(puff);
       }
     }
     if (style === 'long' || style === 'layered') {
       const bridgeFall = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.92, 14, 10), hair);
       bridgeFall.scale.set(1.02, 1.05, 0.8);
       bridgeFall.position.set(0, -headR * 0.22, -headR * 0.42);
-      head.add(bridgeFall);
+      hairParts.push(bridgeFall);
       const fall = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.95, 16, 12), hair);
       fall.scale.set(0.98, 1.3 * lenR, 0.5);
       fall.position.set(0, -headR * (0.3 + 0.42 * lenR), -headR * 0.44);
       fall.rotation.x = 0.12;
-      head.add(fall);
+      hairParts.push(fall);
     }
     if (style === 'bob') {
       for (const side of [-1, 1]) {
         const panel = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.55, 12, 10), hair);
         panel.scale.set(0.45, 1.35, 1.0);
         panel.position.set(side * headR * 0.88, -headR * 0.3, headR * 0.05);
-        head.add(panel);
+        hairParts.push(panel);
       }
       const backBob = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.95, 14, 10), hair);
       backBob.scale.set(1.05, 1.15, 0.85);
       backBob.position.set(0, -headR * 0.25, -headR * 0.35);
-      head.add(backBob);
+      hairParts.push(backBob);
     }
     const tailRun = (from: any, to: any, r0: number, r1: number, n: number) => {
       for (let i = 0; i < n; i++) {
@@ -989,7 +991,7 @@ function addHair(THREE: any, head: any, d: DesignParams, headR: number, hair: an
         const seg = new THREE.Mesh(new THREE.SphereGeometry(headR * (r0 + (r1 - r0) * t), 10, 8), hair);
         seg.position.lerpVectors(from, to, t);
         seg.position.z -= Math.sin(t * Math.PI) * headR * 0.12;
-        head.add(seg);
+        hairParts.push(seg);
       }
     };
     if (style === 'ponytail') {
@@ -1017,17 +1019,25 @@ function addHair(THREE: any, head: any, d: DesignParams, headR: number, hair: an
         const seg = new THREE.Mesh(new THREE.SphereGeometry(headR * (0.27 - t * 0.11), 10, 8), hair);
         seg.position.set((i % 2 ? 1 : -1) * headR * 0.06, headR * (0.45 - t * 1.8 * lenR), -headR * (0.92 + t * 0.25));
         seg.scale.set(1, 1.15, 1);
-        head.add(seg);
+        hairParts.push(seg);
       }
     }
     if (style === 'bun') {
       const bun = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.4, 14, 10), hair);
       bun.position.set(0, headR * 1.0, -headR * 0.48);
-      head.add(bun);
+      hairParts.push(bun);
       const tieB = new THREE.Mesh(new THREE.TorusGeometry(headR * 0.3, headR * 0.05, 6, 16), mat(THREE, d.accentColor || '#c9a45c', false));
       tieB.position.set(0, headR * 0.82, -headR * 0.42);
       tieB.rotation.x = 1.1;
       head.add(tieB);
+    }
+    if (hairParts.length) {
+      // One draw call for all static hair (spikes/cap/fall/tails share the hair
+      // material); if a future geometry ever fails to merge, fall back to parts.
+      const geos = hairParts.map(m => { m.updateMatrix(); return m.geometry.clone().applyMatrix4(m.matrix); });
+      const mergedHair = mergeGeometries(geos, false);
+      if (mergedHair) head.add(new THREE.Mesh(mergedHair, hair));
+      else hairParts.forEach(m => head.add(m));
     }
     return;
   }
