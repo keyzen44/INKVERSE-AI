@@ -77,7 +77,9 @@ export function securityMiddleware(config, store) {
     const project = projectId(req);
     if (project && !req.inkverseAuth.admin && !req.inkverseAuth.projects.includes(project)) return next(fail(404, 'Story not found.'));
     if (normalized === '/api/novels' && req.method === 'POST' && !req.inkverseAuth.admin && !account) return next(fail(403, 'Creating stories requires workspace access.'));
-    if (account?.user.role === 'reader' && normalized.startsWith('/api/novels') && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next(fail(403, 'Enable the Writer role in account settings to edit stories.'));
+    // Writer/Reader/Both is a *preference*, not a permission: it never gates
+    // access. Authorisation is ownership-based (project tokens above, plus
+    // canAccessNovel/visible() checks inside each module).
     next();
     });
 }

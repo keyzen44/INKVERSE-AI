@@ -129,8 +129,11 @@ try {
   await page.goto(`${base}/#assets`, { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: 'Manga studio', exact: true }).click();
   await page.getByLabel('Open a storyboard').selectOption(project.id);
-  await page.getByText(/Published/).first().waitFor();
-  assert.equal(await page.getByRole('button', { name: 'Unpublish' }).count(), 1, 'a published chapter offers Unpublish');
+  // Wait for the control itself: the static help copy also contains "Published",
+  // so waiting for that text would race the freshly loaded publish state.
+  const unpublish = page.getByRole('button', { name: /^unpublish$/i });
+  await unpublish.first().waitFor({ timeout: 15000 });
+  assert.equal(await unpublish.count(), 1, 'a published chapter offers Unpublish');
   const formats = await page.getByLabel('Export format').locator('option').allTextContents();
   assert.deepEqual(formats, ['PNG pages (multi-page → ZIP)', 'JPEG pages (multi-page → ZIP)', 'Chapter PDF', 'Webtoon strip']);
   assert.ok(await page.getByLabel('Bubble type').count() === 1);

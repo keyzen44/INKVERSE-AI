@@ -13,7 +13,8 @@ Status legend — evidence is a file, route, test or QA harness, never a promise
 | **M** Missing | Not built |
 | **R** Redundant | Two or more implementations of one concept |
 
-Totals: **F 46 · P 22 · B 0 · M 14 · R 5**. Verification: typecheck PASS, 135/135 tests,
+Totals across the 122 feature rows below (recounted in Phase 1 — the Phase 0 summary was a rougher estimate):
+**F 77 · P 23 · B 1 · M 20 · R 1**. The single **B** is the journal public-publishing violation (row 8.4), still open.. Verification: typecheck PASS, 135/135 tests,
 build PASS, 104/104 interaction checks, 120 axe scans 0 violations — see
 [`docs/PROJECT_AUDIT.md`](./PROJECT_AUDIT.md) §2.
 
@@ -29,13 +30,13 @@ table needs correcting in light of this audit.
 |---|---|---|---|
 | 1.1 | Register / log in / logout, session cookies | F | `server/accounts.js`, `src/Account.tsx`, `tests/phase3.test.js` |
 | 1.2 | Roles: Writer / Reader / Both, chosen at signup | F | role select at signup; validated server-side |
-| 1.3 | Role switch later, with server-side enforcement | F | `PATCH /api/account`; reader role blocked from writer routes in `server/security.js` |
+| 1.3 | Role switch later (preference, never a permission) | F | `PATCH /api/account`; the role gate was **removed** in Phase 1 — ownership decides access (`tests/foundation.test.js`) |
 | 1.4 | Role-aware navigation and dashboards | F | `src/App.tsx`, `src/Overview.tsx`, `src/Reader.tsx` |
 | 1.5 | Password reset + email verification flows | F | `recover`/`reset`/`verify` routes, hashed single-use tokens |
 | 1.6 | Dark-default theme with light mode | F | `theme` persisted, toggle in the top bar |
 | 1.7 | Global ⌘K search across the workspace | F | `Modals.tsx` search modal, indexed entities |
 | 1.8 | Toast feedback + continuity badge | F | `App.tsx` toast, conflict bell opens the conflicts modal |
-| 1.9 | Notification inbox for reader-side events | M | `server/jobs.js` creates follower notifications on scheduled publish; no UI lists them (the bell is continuity conflicts, not a notification centre) |
+| 1.9 | Notification inbox for reader-side events | P | Phase 1 surfaces unread counts + the latest four on the dashboard with mark-all-read (`GET /api/dashboard`, `PATCH /api/notifications/read-all`); no dedicated notification centre page yet, and the workspace bell still opens continuity conflicts |
 | 1.10 | Responsive layouts at 6 viewports | F (with 2 nits) | 112 layout checks; `.knowledge-table` overflow and 360px 3D labels—see audit R1/R2 |
 | 1.11 | Accessibility (WCAG A/AA) | F | 120 axe scans, 0 violations; skip links, `aria-live`, reduced-motion |
 | 1.12 | Mobile-native app | M | Web only; blueprint never asked for native |
@@ -190,7 +191,7 @@ table needs correcting in light of this audit.
 | # | Requirement | Status | Evidence |
 |---|---|---|---|
 | 12.1 | Real backend + DB persistence (no mock data) | F | Express + PostgreSQL document store + 24 tables |
-| 12.2 | Migrations for every schema change | F | `server/db/migrations/001…006`, `docs/MIGRATIONS.md` |
+| 12.2 | Migrations for every schema change | F | `server/db/migrations/001…007` (007 = Phase 1 foundation), `docs/MIGRATIONS.md`, verified through PGlite |
 | 12.3 | AuthZ + per-user data isolation with tests | F | `tests/platform.test.js`, `tests/security.test.js`, `tests/hardening.test.js` |
 | 12.4 | Automated tests for new functionality | F | 135 tests + 4 browser harnesses |
 | 12.5 | Coverage measurement / gate | **M** | no coverage tooling |
@@ -199,7 +200,7 @@ table needs correcting in light of this audit.
 | 12.8 | Vercel deployment target | **M** | no `vercel.json`/`.vercel`; blueprint's deployment section is unsupported by the repo |
 | 12.9 | Open-source stack + AGPL-3.0 + no API-key exposure | F | 14 runtime deps all permissive; AGPL-3.0 `LICENSE`; keys env-only, never returned to the client |
 | 12.10 | Documentation for every major implementation | P | `docs/` is strong but drifted: 25 root reports duplicate it, `.env.example` omits half the env surface |
-| 12.11 | Modular, reusable code | **P** | 14 shared primitives, but 8 single-line JSX files and 6 four-figure components (audit H1/H2) |
+| 12.11 | Modular, reusable code | P (improving) | Phase 1 adds `src/modules/*` domain modules + `registry.ts` driving navigation; 8 single-line JSX files and 6 four-figure components remain (audit H1/H2) |
 | 12.12 | 3D identity preserved | F | three.js lazy chunks, `figure3d` rig, perf HUD |
 | 12.13 | Loading / empty / error / success states | F | `EmptyState`, skeleton CSS, `ErrorBoundary`, toasts, per-route error copy |
 | 12.14 | No fake or non-functional buttons | F | no empty handlers, no `href="#"`; disabled/absence explained in copy |

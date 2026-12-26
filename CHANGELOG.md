@@ -5,6 +5,53 @@ The platform shipped in three phases on top of the original writing studio;
 each phase landed behind the full test suite (server tests, typecheck,
 production build, Playwright UI checks).
 
+## 2026-12-26 — Phase 1: application foundation
+
+Multi-user foundation on top of the existing studio, without replacing any
+working surface (all earlier suites still pass).
+
+- **Personalised dashboard** (`src/Dashboard.tsx`, `src/dashboard.css`,
+  `GET /api/dashboard`): greeting, workspace totals, daily-goal ring, continue
+  writing, recently opened stories, character and world projects, reading
+  history, saved stories, private-journal streak, notifications with
+  mark-all-read, four quick creation actions, loading/empty/error/guest states.
+  Reachable at `#dashboard`, after sign-in, and from the sidebar.
+- **Domain modules** (`src/modules/**` + `registry.ts`): typed API clients for
+  auth, profile, home, reader, writer, characters, world, manga, AI, journal,
+  publishing and notifications; the shell navigation is now derived from the
+  registry instead of an inline list.
+- **Roles are preferences, not permissions**: removed the reader-role write
+  gate in `server/security.js`; access is ownership-based (404 for another
+  account's story). New tests assert a Reader can write their own story and
+  still cannot touch someone else's.
+- **Profile + preferences API**: `GET/PATCH /api/profile` (pen name, bio,
+  pronouns, website, avatar) and `GET/PATCH /api/preferences` (theme, reading,
+  writing goal/autosave, seven dashboard toggles) with strict validation,
+  persisted server-side and mirrored into the reader's local keys once per
+  change.
+- **Sessions**: active-session list with per-device revoke
+  (`src/modules/auth/SessionsPanel.tsx`), alongside the existing logout-all and
+  password-reset invalidation.
+- **Activity feed**: `GET/POST/DELETE /api/activity` powers "continue writing"
+  and "recently opened", with ownership checks, five-minute de-duplication and a
+  120-event cap.
+- **Database**: migration `007_foundation.sql` adds `profiles`,
+  `user_preferences`, `activity_events`, `story_scenes`, `worlds` and
+  `story_assets` with FK cascades and indexes; the mirror now also populates
+  `users`, `sessions` and `journal_entries`. JSON store schema → **v8**
+  (`activity`). Verified against real PostgreSQL semantics (PGlite), including
+  cascades.
+- **Tests**: `tests/foundation.test.js` (9), a PostgreSQL mirror test, and
+  `scripts/dashboard-ui.mjs` (browser: create story, continue writing, role
+  switch, preferences persistence, responsive 390/768, axe 0 violations).
+  Suite total 145/145; `npm run test:ui` includes the dashboard suite.
+- **Docs**: `docs/PHASE1_FOUNDATION.md`; API, migrations, acceptance checklist,
+  feature checklist and the Phase 0 audit updated to match the new contract.
+
+Still open from the Phase 0 audit: the journal `public` option and
+`GET /api/reader/journals/:id` (privacy decision), journal encryption, semantic
+memory, AI settings page, coverage/linter.
+
 ## 2026-12-26 — Manga publishing, public manga reader, chapter exports
 
 Closes the largest remaining blueprint gap (modules E5/H3 and acceptance

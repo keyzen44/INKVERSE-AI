@@ -4,6 +4,14 @@
 while producing this document.**
 Branch: `arena/973128f2-inkverse-ai` · Audited commit: `40f8e3a` · Date: 2026-12-26.
 
+> **Phase 1 delta (2026-12-26).** This audit is the Phase 0 snapshot. Phase 1
+> then shipped the application foundation — dashboard, domain modules, profile
+> and preferences API, session management, migration 007 — and removed the
+> reader-role write gate that §7 (M1/C1 context) and the old `platform` test
+> referenced, because roles are preferences rather than permissions. Findings
+> C1 (public journal route), H4 (journal encryption) and M1 remain open. See
+> [`docs/PHASE1_FOUNDATION.md`](./PHASE1_FOUNDATION.md) for the delta.
+
 Companion documents:
 
 - [`docs/FEATURE_CHECKLIST.md`](./FEATURE_CHECKLIST.md) — every feature classified.

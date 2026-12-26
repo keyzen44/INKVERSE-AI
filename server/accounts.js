@@ -14,7 +14,7 @@ const email = value => { if (typeof value !== 'string' || value.length > 254 || 
 const password = value => { if (typeof value !== 'string' || value.length < 10 || value.length > 128 || !value.trim()) throw fail(400, 'Use a password between 10 and 128 characters.'); return value; };
 const name = value => { if (typeof value !== 'string' || !value.trim() || value.trim().length > 80) throw fail(400, 'Enter a name between 1 and 80 characters.'); return value.trim(); };
 const role = value => { if (!roles.includes(value)) throw fail(400, 'Choose Writer, Reader, or Both.'); return value; };
-const publicUser = user => ({ id: user.id, name: user.name, penName: user.penName || '', email: user.email, role: user.role, bio: user.bio || '', verified: user.verified !== false, created: user.created });
+const publicUser = user => ({ id: user.id, name: user.name, penName: user.penName || '', email: user.email, role: user.role, bio: user.bio || '', pronouns: user.pronouns || '', website: user.website || '', avatarUrl: user.avatarUrl || '', verified: user.verified !== false, created: user.created });
 const cookie = (req, key) => (req.headers.cookie || '').split(';').map(v => v.trim()).find(v => v.startsWith(`${key}=`))?.slice(key.length + 1);
 const secure = req => process.env.INKVERSE_COOKIE_SECURE === 'true' || req.secure || req.get('x-forwarded-proto') === 'https';
 const setCookie = (req, res, value) => res.cookie(cookieName, value, { httpOnly: true, sameSite: 'lax', secure: secure(req), path: '/', maxAge: value ? 7 * 86400000 : 0 });
@@ -60,7 +60,7 @@ export function attachAccounts(app, store) {
   app.get('/api/account', handle((req, res) => res.json({ user: req.inkverseAuth?.user ? publicUser(req.inkverseAuth.user) : null })));
   app.post('/api/account/register', handle(async (req, res) => {
     enabled(); limit(req);
-    const address = email(req.body?.email); const display = name(req.body?.name); const pass = password(req.body?.password); const selectedRole = role(req.body?.role || 'writer');
+    const address = email(req.body?.email); const display = name(req.body?.name); const pass = password(req.body?.password); const selectedRole = role(req.body?.role || 'both');
     if (store.data.accounts.some(user => user.email === address)) throw fail(409, 'An account with this email already exists.');
     const credentials = await makePassword(pass); if (store.data.accounts.some(user => user.email === address)) throw fail(409, 'An account with this email already exists.');
     const penRaw = req.body?.penName; if (penRaw !== undefined && (typeof penRaw !== 'string' || penRaw.length > 80)) throw fail(400, 'Pen name must be 80 characters or fewer.');

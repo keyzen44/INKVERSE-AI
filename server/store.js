@@ -26,7 +26,8 @@ export class Store {
     if (schema < 5) { this.data.schemaVersion = 5; migrated = true; }
     if (schema < 6) { this.data.schemaVersion = 6; migrated = true; }
     if (schema < 7) { this.data.schemaVersion = 7; migrated = true; }
-    for (const key of ['accounts', 'sessions', 'passwordResets', 'emailVerifications', 'files', 'journals', 'reading', 'mangaReading', 'community', 'notifications', 'collections']) if (!Array.isArray(this.data[key])) { this.data[key] = []; migrated = true; }
+    if (schema < 8) { this.data.schemaVersion = 8; migrated = true; }
+    for (const key of ['accounts', 'sessions', 'passwordResets', 'emailVerifications', 'files', 'journals', 'reading', 'mangaReading', 'community', 'notifications', 'collections', 'activity']) if (!Array.isArray(this.data[key])) { this.data[key] = []; migrated = true; }
     if (!this.data.aiUsage || typeof this.data.aiUsage !== 'object' || Array.isArray(this.data.aiUsage)) { this.data.aiUsage = {}; migrated = true; }
     if (!this.data.aiUsageByUser || typeof this.data.aiUsageByUser !== 'object' || Array.isArray(this.data.aiUsageByUser)) { this.data.aiUsageByUser = {}; migrated = true; }
     if (!this.data.companion || typeof this.data.companion !== 'object' || Array.isArray(this.data.companion)) { this.data.companion = {}; migrated = true; }

@@ -14,6 +14,37 @@ All endpoints are under `/api`. JSON request bodies use `Content-Type: applicati
 - `POST /account/recover` — `email`; sends a recovery email when SMTP is configured.
 - `POST /account/reset` — `token`, `password`.
 
+## Dashboard, profile and preferences (Phase 1)
+
+All of these require an identity: a session cookie in accounts mode, or the
+single local workspace in local mode (401 otherwise).
+
+- `GET /dashboard` — personalised payload: greeting, workspace totals,
+  `continueWriting`, `recentStories`, `characters`, `worlds`, `reading`
+  (history + saved), `journal` (count/streak/latest), `notifications` (unread +
+  latest four), resolved `preferences`, `recentActivity` and `empty` flags.
+  Only the caller's own stories are included; reading history is limited to
+  stories that are public or owned.
+- `GET /activity?limit=` / `POST /activity` / `DELETE /activity` — recent
+  "opened" feed. `POST` takes `{kind: story|chapter|character|world|journal|reader|manga,
+  refId, novelId?, chapterId?, label?}`, rejects a novel you do not own (404),
+  collapses repeats of the same item within five minutes and keeps the newest
+  120 events per user.
+- `GET /profile` — `{user, profile, preferences}`.
+- `PATCH /profile` — `name`, `penName`, `bio`, `pronouns`, `website`, `avatarUrl`;
+  URLs must be `http(s)`. Unknown fields are rejected (400).
+- `GET /preferences` — defaults merged with saved values.
+- `PATCH /preferences` — partial update by group (`theme`, `reader`, `writing`,
+  `dashboard`). Unknown groups/keys and out-of-range values are rejected.
+- `GET /account/sessions` — `{sessions:[{hashPrefix, current, created, expires}]}`.
+- `POST /account/sessions/revoke` — `{hashPrefix}`; 404 when it is not yours.
+- `POST /account/logout-all` — revokes every session for the caller.
+
+Roles (`writer` / `reader` / `both`) are **preferences**: they are accepted by
+`POST /account/register` and `PATCH /account`, but no route grants or denies
+access based on them. Story access is decided by ownership, which returns 404
+for another account's story.
+
 ## Stories and writing
 
 - `GET /novels`, `POST /novels`, `GET/PATCH/DELETE /novels/:id`.

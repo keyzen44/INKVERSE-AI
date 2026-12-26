@@ -2,6 +2,13 @@
 
 An interconnected creative workspace for fictional worldbuilding, character psychology, knowledge-aware writing, and alternative storylines.
 
+Inkverse AI runs as a multi-user application: register an account, choose a
+Writer / Reader / Both **preference** (changeable at any time — it never limits
+what you can do), and land on a dashboard with continue-writing, recent stories,
+characters, worlds, reading history, saved stories, your private journal and
+notifications. Access to each story is decided by ownership, not by the
+preference. See [`docs/PHASE1_FOUNDATION.md`](docs/PHASE1_FOUNDATION.md).
+
 ## Run locally
 
 Requires Node.js 22 or newer.
@@ -21,6 +28,8 @@ npm start
 
 # Isolated Playwright workflows and responsive accessibility checks
 npm run test:ui
+# Dashboard, auth preferences and responsive home page only
+npm run test:dashboard
 # Manga publishing + public manga reader flow only
 npm run test:manga:ui
 # Run just the responsive design checks (also available with -- --light-only)

@@ -12,6 +12,7 @@ import { initializePositions, resetPositions } from './graph.js';
 import { attachAccounts } from './accounts.js';
 import { attachStudio } from './studio.js';
 import { attachJournal } from './journal.js';
+import { attachFoundation } from './foundation.js';
 import { attachReader } from './reader.js';
 import { generateVisual } from './visuals.js';
 import { attachManga } from './manga.js';
@@ -57,6 +58,7 @@ if (process.env.NODE_ENV === 'production') app.use((_req, res, next) => { res.se
 app.use('/api', (req, _res, next) => { const modelUpload = req.method === 'POST' && ((req.originalUrl || '').split('?')[0].endsWith('/design/model') || (req.originalUrl || '').split('?')[0].endsWith('/assets3d/model')); if (!modelUpload && ['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method) && req.headers['content-type'] && (req.headers['transfer-encoding'] || Number(req.headers['content-length'] || 0) > 0) && !req.is('application/json')) return next(fail(415, 'Use application/json for request bodies.')); next(); });
 app.use(express.json({ limit: '3mb' }));
 attachAccounts(app, store);
+attachFoundation(app, store);
 attachStudio(app, store);
 attachJournal(app, store);
 attachReader(app, store);

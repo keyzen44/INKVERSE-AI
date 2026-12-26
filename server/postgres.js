@@ -66,6 +66,33 @@ async function withTransaction(pool, fn) {
 export async function syncRelationalMirror(pool, data) {
   const novels = Array.isArray(data?.novels) ? data.novels : [];
   return withTransaction(pool, async (query) => {
+    // Identity first: every user-facing table below has a FK to users(id).
+    const accountIds = [];
+    for (const user of data?.accounts || []) {
+      accountIds.push(user.id);
+      await query(
+        `INSERT INTO users (id, email, name, pen_name, password_salt, password_hash, role, bio, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::timestamptz, now()), now())
+         ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, name = EXCLUDED.name, pen_name = EXCLUDED.pen_name,
+           password_salt = EXCLUDED.password_salt, password_hash = EXCLUDED.password_hash, role = EXCLUDED.role,
+           bio = EXCLUDED.bio, updated_at = now()`,
+        [user.id, user.email, user.name || '', user.penName || '', user.salt || '', user.hash || '', user.role || 'both', user.bio || '', user.created || null],
+      );
+      await query(
+        `INSERT INTO profiles (user_id, pen_name, bio, pronouns, website, avatar_url, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, now())
+         ON CONFLICT (user_id) DO UPDATE SET pen_name = EXCLUDED.pen_name, bio = EXCLUDED.bio,
+           pronouns = EXCLUDED.pronouns, website = EXCLUDED.website, avatar_url = EXCLUDED.avatar_url, updated_at = now()`,
+        [user.id, user.penName || '', user.bio || '', user.pronouns || '', user.website || '', user.avatarUrl || ''],
+      );
+      await query(
+        `INSERT INTO user_preferences (user_id, preferences, updated_at) VALUES ($1, $2::jsonb, now())
+         ON CONFLICT (user_id) DO UPDATE SET preferences = EXCLUDED.preferences, updated_at = now()`,
+        [user.id, JSON.stringify(user.preferences || {})],
+      );
+    }
+    if (accountIds.length) await query('DELETE FROM users WHERE id <> ALL($1::text[])', [accountIds]);
+    else await query('DELETE FROM users');
     const novelIds = [];
     for (const novel of novels) {
       novelIds.push(novel.id);
@@ -115,8 +142,48 @@ export async function syncRelationalMirror(pool, data) {
         }
         if (entityIds.length) await query('DELETE FROM characters WHERE novel_id = $1 AND branch_id = $2 AND entity_id <> ALL($3::text[])', [novel.id, branch.id, entityIds]);
         else await query('DELETE FROM characters WHERE novel_id = $1 AND branch_id = $2', [novel.id, branch.id]);
+        const sceneKeys = [];
+        for (const chapter of branch.data?.chapters || []) {
+          for (const [index, scene] of (chapter.scenes || []).entries()) {
+            const sceneId = scene.id || `${chapter.id}-scene-${index + 1}`;
+            sceneKeys.push(`${chapter.id}:${sceneId}`);
+            await query(
+              `INSERT INTO story_scenes (novel_id, branch_id, chapter_id, scene_id, title, order_index, data, updated_at)
+               VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, now())
+               ON CONFLICT (novel_id, branch_id, chapter_id, scene_id) DO UPDATE SET title = EXCLUDED.title,
+                 order_index = EXCLUDED.order_index, data = EXCLUDED.data, updated_at = now()`,
+              [novel.id, branch.id, chapter.id, sceneId, scene.title || '', index, JSON.stringify(scene)],
+            );
+          }
+        }
+        if (sceneKeys.length) await query('DELETE FROM story_scenes WHERE novel_id = $1 AND branch_id = $2 AND (chapter_id || chr(58) || scene_id) <> ALL($3::text[])', [novel.id, branch.id, sceneKeys]);
+        else await query('DELETE FROM story_scenes WHERE novel_id = $1 AND branch_id = $2', [novel.id, branch.id]);
+        const assetIds = [];
+        for (const asset of branch.data?.assets || []) {
+          assetIds.push(asset.id);
+          await query(
+            `INSERT INTO story_assets (novel_id, id, kind, name, url, data) VALUES ($1, $2, $3, $4, $5, $6::jsonb)
+             ON CONFLICT (novel_id, id) DO UPDATE SET kind = EXCLUDED.kind, name = EXCLUDED.name, url = EXCLUDED.url, data = EXCLUDED.data`,
+            [novel.id, asset.id, asset.type || asset.kind || '', asset.name || '', asset.url || '', JSON.stringify(asset)],
+          );
+        }
+        if (assetIds.length) await query('DELETE FROM story_assets WHERE novel_id = $1 AND id <> ALL($2::text[])', [novel.id, assetIds]);
+        else await query('DELETE FROM story_assets WHERE novel_id = $1', [novel.id]);
       }
       if (branchIds.length) await query('DELETE FROM branches WHERE novel_id = $1 AND id <> ALL($2::text[])', [novel.id, branchIds]);
+      const worldIds = [];
+      for (const world of novel.worlds3d || []) {
+        worldIds.push(world.id);
+        await query(
+          `INSERT INTO worlds (novel_id, id, name, kind, summary, data, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6::jsonb, now())
+           ON CONFLICT (novel_id, id) DO UPDATE SET name = EXCLUDED.name, kind = EXCLUDED.kind,
+             summary = EXCLUDED.summary, data = EXCLUDED.data, updated_at = now()`,
+          [novel.id, world.id, world.name || '', world.kind || world.terrain || '3D world', world.summary || world.description || '', JSON.stringify(world)],
+        );
+      }
+      if (worldIds.length) await query('DELETE FROM worlds WHERE novel_id = $1 AND id <> ALL($2::text[])', [novel.id, worldIds]);
+      else await query('DELETE FROM worlds WHERE novel_id = $1', [novel.id]);
     }
     const commentIds = [];
     for (const entry of data.community || []) {
@@ -305,6 +372,46 @@ export async function syncRelationalMirror(pool, data) {
     }
     if (collectionKeys.length) await query('DELETE FROM collections WHERE (user_id || chr(58) || id) <> ALL($1::text[])', [collectionKeys]);
     else await query('DELETE FROM collections');
+    const sessionIds = [];
+    for (const session of data?.sessions || []) {
+      sessionIds.push(session.hash);
+      await query(
+        `INSERT INTO sessions (token_hash, user_id, expires_at, created_at)
+         VALUES ($1, $2, to_timestamp($3 / 1000.0), COALESCE($4::timestamptz, now()))
+         ON CONFLICT (token_hash) DO UPDATE SET user_id = EXCLUDED.user_id, expires_at = EXCLUDED.expires_at`,
+        [session.hash, session.userId, Number(session.expires || 0), session.created || null],
+      );
+    }
+    if (sessionIds.length) await query('DELETE FROM sessions WHERE token_hash <> ALL($1::text[])', [sessionIds]);
+    else await query('DELETE FROM sessions');
+    const journalIds = [];
+    for (const entry of data?.journals || []) {
+      journalIds.push(entry.id);
+      await query(
+        `INSERT INTO journal_entries (id, owner_id, privacy, entry_date, data, updated_at)
+         VALUES ($1, $2, $3, $4::date, $5::jsonb, now())
+         ON CONFLICT (id) DO UPDATE SET owner_id = EXCLUDED.owner_id, privacy = EXCLUDED.privacy,
+           entry_date = EXCLUDED.entry_date, data = EXCLUDED.data, updated_at = now()`,
+        [entry.id, entry.ownerId, entry.privacy || 'private', entry.date || null, JSON.stringify(entry)],
+      );
+    }
+    if (journalIds.length) await query('DELETE FROM journal_entries WHERE id <> ALL($1::text[])', [journalIds]);
+    else await query('DELETE FROM journal_entries');
+    const activityIds = [];
+    for (const event of data?.activity || []) {
+      const owned = accountIds.includes(event.userId);
+      if (!owned) continue;
+      activityIds.push(event.id);
+      await query(
+        `INSERT INTO activity_events (id, user_id, kind, ref_id, novel_id, chapter_id, label, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8::timestamptz, now()))
+         ON CONFLICT (id) DO UPDATE SET kind = EXCLUDED.kind, ref_id = EXCLUDED.ref_id, novel_id = EXCLUDED.novel_id,
+           chapter_id = EXCLUDED.chapter_id, label = EXCLUDED.label, created_at = EXCLUDED.created_at`,
+        [event.id, event.userId, event.kind, event.refId || null, event.novelId || null, event.chapterId || null, event.label || '', event.created || null],
+      );
+    }
+    if (activityIds.length) await query('DELETE FROM activity_events WHERE id <> ALL($1::text[])', [activityIds]);
+    else await query('DELETE FROM activity_events');
     return { novels: novels.length };
   });
 }

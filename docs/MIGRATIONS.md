@@ -22,6 +22,9 @@ destructively) and backs up the previous file to `<INKVERSE_DATA_FILE>.bak`:
   tokens) and `files` (upload metadata), plus `aiUsage` totals and
   `jobState` defaults.
 
+- **v8** (Phase 1) — adds the `activity` array (dashboard "recently opened"
+  feed). Additive; older documents backfill an empty array on boot.
+
 ## SQL migrations (`server/db/migrations/`)
 
 Applied idempotently on boot (tracked in `inkverse_migrations`), each in its
@@ -54,6 +57,16 @@ provides genuine benefit; hot entities are additionally indexed relationally.
   `novels` with indexes. The JSON store schema moved to **v6** (novels
   gain `worlds3d`, `scenes3d`, `characterDesigns` arrays — additive,
   defaults backfilled on boot).
+
+- **007_foundation** — Phase 1 (application foundation): `profiles` and
+  `user_preferences` (both `user_id` FK → `users` cascade), `activity_events`
+  (kind check-constrained, `user_id` FK, `(user_id, created_at DESC)` index),
+  `story_scenes` (per-chapter scenes), `worlds` (world-builder documents) and
+  `story_assets` (per-story assets), each FK-cascading from `novels`, plus
+  reading/journal lookup indexes. The mirror now also populates `users`,
+  `sessions` and `journal_entries`, which existed since 001 but were never
+  written — so profiles/preferences/activity have real FK targets. JSON store
+  schema moved to **v8**.
 
 - **006_phase3** — Phase 3 mirrors: `character_locks` (per-character
   identity snapshots + verifications in jsonb), `collaboration_rooms`
@@ -89,7 +102,7 @@ Operational notes:
 
 ## Verification
 
-`tests/postgres-engine.test.js` runs migrations 001–006, the mirror sync
+`tests/postgres-engine.test.js` runs migrations 001–007, the mirror sync
 (including FK cascades), transaction rollback on failure, and backup/restore
 against real PostgreSQL semantics — via PGlite (PostgreSQL compiled to WASM)
 by default, or a real server when `INKVERSE_PG_URL` is set:

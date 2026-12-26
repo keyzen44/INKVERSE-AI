@@ -12,14 +12,14 @@ design/axe + 104 interaction checks).
 
 ---
 
-## 1. Platform and accounts — 5/5 Done
+## 1. Platform and accounts — 5/5 Done (Phase 1 reworked 1.3/1.4: roles are preferences, the dashboard is personalised)
 
 | # | Criterion | Status | Evidence |
 |---|---|---|---|
 | 1.1 | User can register and log in | Done | `server/accounts.js`, `src/Account.tsx`; `tests/phase3.test.js`, `tests/security.test.js` |
 | 1.2 | User can choose Writer, Reader or Both | Done | `roles` selector at signup (`src/Account.tsx`), defaulted and validated server-side in `server/accounts.js` |
-| 1.3 | User can switch roles later | Done | `PATCH /api/account` updates `role`; a Reader-role account is blocked from write routes in `server/security.js` (`Enable the Writer role…`) |
-| 1.4 | Dashboard shows relevant features for each role | Done | Role-aware navigation and reader surfaces (`src/App.tsx`, `src/Reader.tsx`); reader-only accounts still reach Discover, library and the journal |
+| 1.3 | User can switch roles later | Done (Phase 1 rework) | `PATCH /api/account` updates `role` any time. Roles are **preferences, not permissions**: the former 403 gate in `server/security.js` was removed, and access is decided by ownership (404 for another account's story). Covered by `tests/foundation.test.js` and `tests/platform.test.js`. |
+| 1.4 | Dashboard shows relevant features for each role | Done (Phase 1) | `src/Dashboard.tsx` + `GET /api/dashboard` show the workspace, continue-writing, characters, worlds, reading, saved stories, journal and notifications for every account; the preference is displayed and only changes emphasis, never access. UI-verified by `scripts/dashboard-ui.mjs`. |
 | 1.5 | Website works on desktop, tablet and mobile | Done (emulated viewports) | `npm run test:design` captures 14 routes at 1440/1280/1024/768/390/360 px, dark + light, asserting no horizontal overflow, no clipped controls, no broken images and axe WCAG A/AA clean (120 scans). No physical-device pass is claimed. |
 
 ## 2. AI writing — 7/7 Done

@@ -1,6 +1,6 @@
 # Architecture — Inkverse AI (as built)
 
-Status: **as-built reference**, verified against commit `40f8e3a` (2026-12-26). Read with
+Status: **as-built reference**. Phase 0 audit snapshot at `40f8e3a`; updated for the Phase 1 application foundation (dashboard, domain modules, migration 007) — see [`docs/PHASE1_FOUNDATION.md`](./PHASE1_FOUNDATION.md). Read with
 [`docs/PROJECT_AUDIT.md`](./PROJECT_AUDIT.md) (what is wrong) and
 [`docs/DEVELOPMENT_ROADMAP.md`](./DEVELOPMENT_ROADMAP.md) (what comes next).
 
@@ -28,8 +28,10 @@ no queue, no worker: background work is an interval job (`server/jobs.js`).
 │ Express app (server/index.js)                                                       │
 │  requestLogger → securityMiddleware → CSP(prod) → body guard(415/3MB) → routes      │
 │                                                                                     │
-│  16 route modules                         domain engines                            │
-│  ─ accounts, studio, journal,             ─ engine.js    (analyse/retrieve/plan/    │
+│  17 route modules                         domain engines                            │
+│  ─ accounts, foundation (dashboard/       ─ engine.js    (analyse/retrieve/plan/    │
+│    profile/preferences/activity),          draft/check)  · memory.js (7 layers)     │
+│    studio, journal,
 │    reader, manga, intelligence,             draft/check)  · memory.js (7 layers)     │
 │    studio3d, consistency-lock,            ─ consistency.js, knowledge.js (redaction)│
 │    animatic, rooms, companion,            ─ manga.js, visuals.js, branches.js       │
@@ -69,7 +71,9 @@ req
  └─ error handler (safeError)              scrubbed message, no stack in production
 ```
 
-Auth resolution produces `req.inkverseAuth = { admin, projects[], identity, user }`. Module
+Auth resolution produces `req.inkverseAuth = { admin, projects[], identity, user }`.
+Writer/Reader/Both is a stored **preference** and is deliberately absent from this
+middleware's decisions — authorisation is ownership plus the project scoping above. Module
 handlers then narrow with their own ownership predicates (`visible()` in `reader.js`,
 `allowed()` in `journal.js`, `owner(req)` for drafts). Public surface is exactly:
 `/api/health*`, `/api/options`, `/api/account/{status,register,login,recover,reset,verify}`
@@ -128,7 +132,7 @@ pool, a 250 ms debounced `scheduleSave(data)` and `flush()`. The document is ups
 `reading_progress`, `files`, `users`, `sessions`, `password_resets`, `branches`), plus
 `inkverse_migrations` and index migrations in `002_indexes.sql`.
 
-Six forward-only migrations (`001_core` … `006_phase3`), applied either at boot
+Seven forward-only migrations (`001_core` … `007_foundation`), applied either at boot
 (`schemaVersion` 1→3 in-process steps) or by `npm run db:migrate`. Rules: never edit an
 applied migration, always add the next number, and keep the mirror projection in step
 (`docs/MIGRATIONS.md`).
@@ -136,7 +140,19 @@ applied migration, always add the next number, and keep the mirror projection in
 Known limits (audit A1/E): last-write-wins on the whole document, no row leasing or ETag,
 derived tables can lag, unbounded document growth, **no vector column / pgvector**.
 
-### 4.3 Files
+### 4.3 Identity, profiles and activity (Phase 1)
+
+`users`, `sessions` and `journal_entries` existed since migration 001 but were never
+populated; migration `007_foundation` adds `profiles`, `user_preferences`,
+`activity_events`, `story_scenes`, `worlds` and `story_assets`, and the mirror now writes
+all of them in one transaction (identity first, because the rest carry FKs to `users`).
+JSON store schema **v8** adds the `activity` array that powers "continue writing".
+
+Dashboard reads are scoped by ownership: in accounts mode a payload only ever contains
+the caller's stories; reading history is limited to public or owned stories. Roles
+(`writer|reader|both`) are preferences and appear nowhere in an authorisation decision.
+
+### 4.4 Files
 
 `server/storage.js` supports local disk (`INKVERSE_UPLOAD_DIR`) or S3
 (`INKVERSE_STORAGE_PROVIDER=s3`, hand-rolled SigV4). Keys are constrained to a safe regex,
@@ -148,6 +164,11 @@ from magic bytes and must match the declared type.
 - `src/main.tsx` → `App.tsx` (shell, routing by `view` state, theme, modals, toasts,
   keyboard shortcuts). No router library; view state is explicit and deep-linkable via
   `#hash`.
+- **Phase 1 domain modules** (`src/modules/**`): typed API clients per domain plus
+  `registry.ts`, which is the single source of the sidebar navigation, domain metadata
+  and the dashboard's cross-links. `src/Dashboard.tsx` is a standalone home page
+  (`#dashboard`) rendered outside the story shell so it also works for an account with
+  no stories.
 - `src/context.tsx` provides the store snapshot, API helpers, modal opener and toasts;
   `src/ui.tsx` provides 14 primitives; six stylesheets (`styles.css` 61 KB,
   `workspace.css` 74 KB, `landing.css` 18 KB, `extensions.css` 10 KB, `reader.css` 7 KB,
