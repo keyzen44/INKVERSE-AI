@@ -51,6 +51,10 @@ access manga and novels”) — manga existed only as an authoring surface.
   (120 scans) and 104 interaction checks all green.
 - **Docs**: new `docs/ACCEPTANCE_CHECKLIST.md` maps all 42 blueprint
   acceptance criteria to code, tests and honest status.
+- **Hardening after the first CI run**: reading position is now flushed
+  on unmount (not only after the debounce), so leaving the reader never
+  loses the page; the QA workflow surfaces a failed browser suite as
+  readable check annotations. Linux and Windows CI both pass.
 
 ## 2026-12-25 — Realism upgrade for the Character Creator
 
