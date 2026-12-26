@@ -100,7 +100,7 @@ function fixture() {
   };
 }
 
-test('migrations 001-003 apply against real PostgreSQL and are idempotent', { skip }, async (t) => {
+test('migrations 001-003 apply against real PostgreSQL and are idempotent', { skip, timeout: 180000 }, async (t) => {
   const pool = await engine();
   t.after(() => pool.end().catch(() => {}));
   const first = await runMigrations(pool);
@@ -114,7 +114,7 @@ test('migrations 001-003 apply against real PostgreSQL and are idempotent', { sk
   }
 });
 
-test('PostgresBackend persists the document and mirrors relational rows; FK cascades work', { skip }, async (t) => {
+test('PostgresBackend persists the document and mirrors relational rows; FK cascades work', { skip, timeout: 180000 }, async (t) => {
   const pool = await engine();
   t.after(() => pool.end().catch(() => {}));
   await runMigrations(pool);
@@ -141,7 +141,7 @@ test('PostgresBackend persists the document and mirrors relational rows; FK casc
   assert.equal(await count('SELECT count(*) AS c FROM branches WHERE novel_id = $1', ['novel-1']), 0);
 });
 
-test('mirror transaction rolls back completely on failure', { skip }, async (t) => {
+test('mirror transaction rolls back completely on failure', { skip, timeout: 180000 }, async (t) => {
   const pool = await engine();
   t.after(() => pool.end().catch(() => {}));
   await runMigrations(pool);
@@ -152,7 +152,7 @@ test('mirror transaction rolls back completely on failure', { skip }, async (t) 
   assert.equal(Number(rows[0].c), 0, 'first novel insert must roll back with the transaction');
 });
 
-test('backup file restores document and mirror into a fresh database', { skip }, async (t) => {
+test('backup file restores document and mirror into a fresh database', { skip, timeout: 180000 }, async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'inkverse-pglite-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const source = await engine();
@@ -172,7 +172,7 @@ test('backup file restores document and mirror into a fresh database', { skip },
   assert.equal(Number(rows[0].c), 2);
 });
 
-test('Phase 1 foundation tables mirror accounts, profiles, preferences, activity and scenes', { skip }, async (t) => {
+test('Phase 1 foundation tables mirror accounts, profiles, preferences, activity and scenes', { skip, timeout: 180000 }, async (t) => {
   const pool = await engine();
   t.after(() => pool.end().catch(() => {}));
   await runMigrations(pool);

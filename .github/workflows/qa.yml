@@ -13,7 +13,7 @@ permissions:
 jobs:
   linux:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v7.2.0
@@ -45,7 +45,9 @@ jobs:
 
   windows:
     runs-on: windows-latest
-    timeout-minutes: 15
+    # Windows runners are ~3x slower at process spawning; the suite is still bounded
+    # by per-test timeouts inside tests/foundation.test.js.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v7.2.0

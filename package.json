@@ -8,7 +8,7 @@
     "start": "node server/start.js",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
-    "test": "node --test",
+    "test": "node --test --test-force-exit",
     "seed:originals": "node scripts/seed-originals.mjs",
     "validate:originals": "node scripts/seed-originals.mjs --validate",
     "test:originals:ui": "node scripts/originals-qa.mjs",

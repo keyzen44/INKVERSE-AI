@@ -224,6 +224,13 @@ New automated coverage:
 | `tests/postgres-engine.test.js` | +1 (5 total) | migration 007 applies idempotently; accounts/profile/preferences/sessions/journals/activity/scenes/worlds/assets mirror; FK cascades on PostgreSQL semantics |
 | `scripts/dashboard-ui.mjs` | 1 suite | real browser: empty → create story → populated dashboard, continue-writing navigation, role switch to Reader still allows writing, preference save + dashboard reflection, journal shortcut, workspace re-entry, axe 0, no overflow at 390/768, zero console errors |
 
+CI notes: `npm test` runs `node --test --test-force-exit` so a lingering child process
+(the suites boot real servers) can never hold the runner open — this bit on the Windows
+job, which is why that job also has a 25-minute budget while every foundation test is
+bounded by a two-minute timeout. `scripts/manga-ui.mjs` now waits for the Unpublish
+control itself instead of the word "Published", which also appears in static help copy
+and made that assertion racy.
+
 Existing suites updated deliberately (not weakened):
 
 - `tests/platform.test.js` — the old assertion "reader role is blocked with 403"

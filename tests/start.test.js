@@ -11,7 +11,7 @@ const freePort = () => new Promise(resolve => { const server = net.createServer(
 test('npm start is cross-platform and starts production without shell environment assignment', async () => {
   const packageJson = JSON.parse(fs.readFileSync('package.json', 'utf8'));
   assert.equal(packageJson.scripts.start, 'node server/start.js');
-  assert.equal(packageJson.scripts.test, 'node --test');
+  assert.equal(packageJson.scripts.test, 'node --test --test-force-exit');
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'inkverse-start-'));
   const port = await freePort();
   const npm = process.env.npm_execpath;

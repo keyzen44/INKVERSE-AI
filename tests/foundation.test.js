@@ -46,8 +46,17 @@ async function start(extra = {}) {
 }
 
 async function stop(server) {
-  if (!server?.child || server.child.exitCode !== null) return;
-  await new Promise(resolve => { server.child.once('exit', resolve); server.child.kill('SIGTERM'); });
+  const child = server?.child;
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  // Bounded shutdown: Windows does not deliver SIGTERM to a Node listener, and a
+  // process that died between the check and the kill would never emit 'exit'.
+  await new Promise(resolve => {
+    let settled = false;
+    const finish = () => { if (settled) return; settled = true; clearTimeout(timer); resolve(); };
+    const timer = setTimeout(() => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL'); finish(); }, 5000);
+    child.once('exit', finish);
+    child.kill('SIGTERM');
+  });
 }
 
 async function restart(server) { await stop(server); return boot({ file: server.file, directory: server.directory }); }
@@ -78,9 +87,9 @@ async function seedStory(server, cookie, title = 'Foundation story') {
   return { id, chapterId, characterId: character.data.data.entities.find(item => item.name === 'Mira Vale').id, worldId: world.data.data.entities.find(item => item.name === 'The Glass Harbour').id };
 }
 
-test.after(async () => { for (const server of servers) await stop(server); });
+test.after(async () => { for (const server of servers) { await stop(server); try { fs.rmSync(server.directory, { recursive: true, force: true }); } catch { /* Windows may still hold the data file; temp dirs are disposable. */ } } });
 
-test('dashboard needs an identity and never shows another writer\'s work', async () => {
+test('dashboard needs an identity and never shows another writer\'s work', { timeout: 120000 }, async () => {
   const server = await start();
   assert.equal((await request(server, '/dashboard')).status, 401);
   const alice = await register(server, 'Alice', 'alice@example.com');
@@ -109,7 +118,7 @@ test('dashboard needs an identity and never shows another writer\'s work', async
   assert.equal(story.id.length > 0, true);
 });
 
-test('activity powers "continue writing", de-duplicates quickly repeated opens and is validated', async () => {
+test('activity powers "continue writing", de-duplicates quickly repeated opens and is validated', { timeout: 120000 }, async () => {
   const server = await start();
   const alice = await register(server, 'Alice', 'alice@example.com');
   const story = await seedStory(server, alice.cookie);
@@ -136,7 +145,7 @@ test('activity powers "continue writing", de-duplicates quickly repeated opens a
   assert.equal((await request(server, '/activity', { cookie: alice.cookie })).data.events.length, 0);
 });
 
-test('writer/reader/both are preferences, never permissions', async () => {
+test('writer/reader/both are preferences, never permissions', { timeout: 120000 }, async () => {
   const server = await start();
   const alice = await register(server, 'Alice', 'alice@example.com', 'reader');
   const bob = await register(server, 'Bob', 'bob@example.com');
@@ -154,7 +163,7 @@ test('writer/reader/both are preferences, never permissions', async () => {
   assert.equal((await request(server, '/account', { method: 'PATCH', cookie: alice.cookie, body: { role: 'sideways' } })).status, 400);
 });
 
-test('profile fields persist, validate and stay private to the owner', async () => {
+test('profile fields persist, validate and stay private to the owner', { timeout: 120000 }, async () => {
   const server = await start();
   const alice = await register(server, 'Alice', 'alice@example.com');
   const bob = await register(server, 'Bob', 'bob@example.com');
@@ -178,7 +187,7 @@ test('profile fields persist, validate and stay private to the owner', async () 
   assert.equal((await request(server, '/profile', { method: 'PATCH', body: { penName: 'anonymous' } })).status, 401);
 });
 
-test('preferences validate, drive dashboard sections and survive a restart', async () => {
+test('preferences validate, drive dashboard sections and survive a restart', { timeout: 120000 }, async () => {
   const server = await start();
   const alice = await register(server, 'Alice', 'alice@example.com');
   const story = await seedStory(server, alice.cookie);
@@ -218,7 +227,7 @@ test('preferences validate, drive dashboard sections and survive a restart', asy
   assert.equal(dashAfter.data.recentStories[0].id, story.id);
 });
 
-test('reading history and saved stories include only stories the reader may see', async () => {
+test('reading history and saved stories include only stories the reader may see', { timeout: 120000 }, async () => {
   const server = await start();
   const author = await register(server, 'Author', 'author@example.com');
   const reader = await register(server, 'Reader', 'reader@example.com', 'reader');
@@ -240,7 +249,7 @@ test('reading history and saved stories include only stories the reader may see'
   assert.equal(afterUnpublish.data.reading.saved.length, 0);
 });
 
-test('the journal section is owner-scoped and feeds the dashboard streak', async () => {
+test('the journal section is owner-scoped and feeds the dashboard streak', { timeout: 120000 }, async () => {
   const server = await start();
   const alice = await register(server, 'Alice', 'alice@example.com');
   const bob = await register(server, 'Bob', 'bob@example.com');
@@ -257,7 +266,7 @@ test('the journal section is owner-scoped and feeds the dashboard streak', async
   assert.ok(!JSON.stringify(bobDash.data).includes('A private marker'));
 });
 
-test('auth foundation: register, login, logout, sessions, reset and account settings', async () => {
+test('auth foundation: register, login, logout, sessions, reset and account settings', { timeout: 120000 }, async () => {
   const server = await start({ INKVERSE_DEV_RECOVERY: 'true' });
   const alice = await register(server, 'Alice', 'alice@example.com');
   assert.equal(alice.status, 201);
@@ -294,7 +303,7 @@ test('auth foundation: register, login, logout, sessions, reset and account sett
   assert.equal((await request(server, '/dashboard', { cookie: fresh.cookie })).status, 401);
 });
 
-test('local single-user mode still gets a dashboard with the whole workspace', async () => {
+test('local single-user mode still gets a dashboard with the whole workspace', { timeout: 120000 }, async () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'inkverse-foundation-local-'));
   const server = await boot({ file: path.join(directory, 'store.json'), directory, extra: { INKVERSE_AUTH_MODE: '' } });
   const dash = await request(server, '/dashboard');
