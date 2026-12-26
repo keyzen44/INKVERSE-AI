@@ -221,4 +221,7 @@ test('production responses carry a Content-Security-Policy', async () => {
   assert.ok(csp.includes("default-src 'self'"), csp);
   assert.ok(csp.includes("object-src 'none'"), csp);
   assert.ok(csp.includes("img-src 'self' data: blob:"), csp);
+  assert.ok(csp.includes("'wasm-unsafe-eval'"), csp);
+  assert.ok(csp.includes("connect-src 'self' blob: data:"), csp);
+  assert.ok(csp.includes("media-src 'self' data: blob:"), csp);
 });

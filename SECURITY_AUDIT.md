@@ -114,10 +114,14 @@ in BUG_REPORT.md. Live PostgreSQL/S3/SMTP/AI endpoints: NOT RUN
 
 - **Production CSP implemented** (closing the earlier P3
   recommendation): when `NODE_ENV=production`, every response carries
-  `default-src 'self'; script-src 'self'; style-src 'self'
-  'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:;
-  connect-src 'self'; worker-src 'self' blob:; object-src 'none';
-  base-uri 'self'; form-action 'self'; frame-ancestors 'self'`.
+  `default-src 'self'; script-src 'self' 'wasm-unsafe-eval';
+  style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:;
+  font-src 'self' data:; connect-src 'self' blob: data:; media-src
+  'self' data: blob:; worker-src 'self' blob:; frame-src 'self'
+  blob: data:; object-src 'none'; base-uri 'self'; form-action
+  'self'; frame-ancestors 'self'` (blob:/data: connect+media and
+  wasm-unsafe-eval exist for three.js model loaders, session audio
+  previews, and wasm decoders; JS eval stays blocked).
   Sizing rationale: scripts/fonts/connect are same-origin only;
   generated/uploaded imagery is served as `data:` URLs. Verified by a
   header regression test (`tests/security.test.js`) and by the
