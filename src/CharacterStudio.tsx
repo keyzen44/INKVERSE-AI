@@ -29,7 +29,7 @@ const PROCEDURAL_MOTIONS = [
   { id: 'turn', label: 'Turntable spin (360°)' }, { id: 'celebrate', label: 'Celebrate' },
 ];
 
-const HAIR_STYLES = ['bald', 'buzz', 'short', 'layered', 'long', 'ponytail', 'twintails', 'braid', 'bun', 'mohawk'];
+const HAIR_STYLES = ['bald', 'buzz', 'short', 'bob', 'curly', 'layered', 'long', 'hime', 'ponytail', 'twintails', 'braid', 'bun', 'mohawk'];
 const POSES = ['stand', 'heroic', 'relaxed', 'action', 'seated', 'a-pose', 't-pose'];
 const VIEW_MODES = [
   { id: 'shaded', label: 'Shaded' },
@@ -43,7 +43,7 @@ const TOPOLOGY_OPTIONS = [
   { id: 'c', label: 'c · Stylized minimal' },
   { id: 'd', label: 'd · Anime simple' },
 ];
-const BUILD_TYPE_OPTIONS = ['neutral', 'lean', 'athletic', 'curvy', 'heavy'];
+const BUILD_TYPE_OPTIONS = ['neutral', 'lean', 'athletic', 'feminine', 'curvy', 'heavy'];
 const EXPRESSIONS = ['neutral', 'smile', 'happy', 'serious', 'fierce', 'angry', 'sad', 'surprised', 'confused', 'nervous'];
 const EXPRESSION_LABELS: Record<string, string> = { neutral: 'Neutral', smile: 'Smile', happy: 'Happy', serious: 'Serious', fierce: 'Fierce', angry: 'Angry', sad: 'Sad', surprised: 'Surprised', confused: 'Confused', nervous: 'Nervous' };
 const LIGHTINGS = ['studio', 'warm', 'noir', 'daylight', 'moonlit'];
@@ -51,7 +51,7 @@ const ACCESSORIES = ['glasses', 'hat', 'earring', 'earrings', 'necklace', 'cloak
 const TOPS = ['sleeveless', 'shirt', 'hoodie', 'jacket', 'dress', 'tunic', 'armor', 'robe'];
 const BOTTOMS = ['cargo', 'jeans', 'trousers', 'shorts', 'skirt', 'leggings', 'formal', 'fantasy'];
 const SHOE_STYLES = ['sneakers', 'boots', 'platform', 'formal', 'flats'];
-const EYE_SHAPES = ['round', 'almond', 'narrow'];
+const EYE_SHAPES = ['round', 'almond', 'narrow', 'anime'];
 const BACKDROPS = [
   { id: '', label: 'Follow lighting' }, { id: '#232733', label: 'Charcoal' }, { id: '#241a45', label: 'Violet studio' },
   { id: '#0f2a26', label: 'Deep teal' }, { id: '#0c0e14', label: 'Noir' }, { id: '#8b93a5', label: 'Light grey' },
@@ -63,7 +63,10 @@ const STUDIO_PRESETS: { id: string; name: string; blurb: string; params: Partial
   { id: 'modern-student', name: 'Modern Student', blurb: 'Everyday casual: tee, jeans, sneakers.', params: { height: 1.7, build: 2, hairStyle: 'bun', hairColor: '#3a2a1c', outfitTop: 'shirt', outfitBottom: 'jeans', outfitColor: '#7a4a8c', bottomColor: '#33506b', shoeStyle: 'sneakers', shoeColor: '#e8e4da', pose: 'relaxed', expression: 'smile' } },
   { id: 'royal-fantasy', name: 'Royal Fantasy Character', blurb: 'Regal gown/robe with gold jewellery.', params: { height: 1.72, build: 2, hairStyle: 'bun', hairColor: '#d9b96a', outfitTop: 'dress', outfitBottom: 'skirt', outfitColor: '#5b2a6e', bottomColor: '#4a2260', shoeColor: '#c9a45c', shoeStyle: 'formal', accentColor: '#c9a45c', expression: 'serious', accessories: ['necklace', 'earrings'], lighting: 'warm' } },
   { id: 'sci-fi-explorer', name: 'Sci-Fi Explorer', blurb: 'Hooded explorer with satin technical wear and boots.', params: { height: 1.8, build: 3, hairStyle: 'buzz', hairColor: '#2a2d33', outfitTop: 'hoodie', outfitBottom: 'cargo', outfitColor: '#3c4a3a', bottomColor: '#33393a', shoeStyle: 'boots', materialFinish: 'satin', expression: 'neutral', accessories: ['glasses'], lighting: 'daylight' } },
-  { id: 'anime-protagonist', name: 'Anime Protagonist', blurb: 'Bright layered hair, big expressive eyes, energetic outfit.', params: { height: 1.72, build: 2, headScale: 1.12, eyeScale: 1.25, hairStyle: 'layered', hairColor: '#d97b3f', outfitTop: 'shirt', outfitBottom: 'shorts', outfitColor: '#d8d4c8', bottomColor: '#2f4d8e', shoeStyle: 'sneakers', shoeColor: '#c94a4a', expression: 'happy', pose: 'relaxed' } },
+  { id: 'anime-protagonist', name: 'Anime Protagonist', blurb: 'Feminine anime heroine: ponytail, big anime eyes, frill dress.', params: { height: 1.62, build: 2, buildType: 'feminine', headScale: 1.08, eyeScale: 1.2, eyeShape: 'anime', skinTone: '#ecc39f', eyeColor: '#33506b', hairStyle: 'ponytail', hairColor: '#e8763f', hairHighlight: '#ffb35c', bangs: true, blush: 0.5, lipFullness: 1.1, mouthTopology: 'd', outfitTop: 'dress', outfitBottom: 'skirt', outfitColor: '#e86a92', bottomColor: '#e86a92', accentColor: '#ffd166', shoeStyle: 'flats', shoeColor: '#7a3b54', expression: 'happy', pose: 'relaxed', lighting: 'studio' } },
+  { id: 'sakura-idol', name: 'Sakura Idol', blurb: 'Pink twintails and frills — a bright idol look.', params: { height: 1.58, build: 2, buildType: 'feminine', headScale: 1.1, eyeScale: 1.25, eyeShape: 'anime', skinTone: '#ecc39f', eyeColor: '#7a4a8c', hairStyle: 'twintails', hairColor: '#f2a7c3', hairHighlight: '#ffd3e2', bangs: true, blush: 0.75, lipFullness: 1.15, mouthTopology: 'd', outfitTop: 'dress', outfitBottom: 'skirt', outfitColor: '#f7c8d0', bottomColor: '#f7c8d0', accentColor: '#c94a6a', shoeStyle: 'flats', shoeColor: '#a03a54', expression: 'happy', expressionIntensity: 0.9, pose: 'relaxed', accessories: ['earrings'], lighting: 'warm' } },
+  { id: 'moon-priestess', name: 'Moon Priestess', blurb: 'Serene hime cut in a white-and-crimson shrine robe.', params: { height: 1.66, build: 2, buildType: 'feminine', headScale: 1.05, eyeScale: 1.15, eyeShape: 'anime', skinTone: '#ecc39f', eyeColor: '#6e2430', hairStyle: 'hime', hairColor: '#1c1c22', bangs: true, blush: 0.15, lipFullness: 1.0, mouthTopology: 'd', outfitTop: 'robe', outfitBottom: 'skirt', outfitColor: '#e8e4da', bottomColor: '#b03a3a', accentColor: '#b03a3a', shoeStyle: 'flats', shoeColor: '#8a2f2f', expression: 'serious', expressionIntensity: 0.6, pose: 'stand', accessories: ['necklace', 'earrings'], lighting: 'moonlit' } },
+  { id: 'violet-witch', name: 'Violet Witch', blurb: 'Curvy sorceress with long violet hair and a pointed hat.', params: { height: 1.7, build: 3, buildType: 'curvy', headScale: 1.04, eyeScale: 1.18, eyeShape: 'anime', skinTone: '#ddab7e', eyeColor: '#2e4a3a', hairStyle: 'long', hairColor: '#6b4a9e', hairHighlight: '#a884e0', blush: 0.35, lipFullness: 1.2, mouthTopology: 'd', outfitTop: 'dress', outfitBottom: 'skirt', outfitColor: '#3d2466', bottomColor: '#3d2466', accentColor: '#c9a45c', shoeStyle: 'boots', shoeColor: '#241a38', expression: 'smile', pose: 'relaxed', accessories: ['hat', 'necklace'], lighting: 'warm' } },
   { id: 'mysterious-villain', name: 'Mysterious Villain', blurb: 'Silver hair, dark cloak, fierce expression, moonlit.', params: { height: 1.82, build: 3, hairStyle: 'long', hairColor: '#b9bdc9', eyeColor: '#7a2f3a', outfitTop: 'robe', outfitBottom: 'trousers', outfitColor: '#14161f', bottomColor: '#101218', accentColor: '#7a2f3a', shoeStyle: 'boots', expression: 'fierce', accessories: ['cloak'], lighting: 'moonlit', backdrop: '#0c0e14' } },
 ];
 const SKIN_TONES = ['#f3d5b8', '#ecc39f', '#ddab7e', '#c98d64', '#a9713f', '#7d4f2a', '#53331b'];
@@ -184,7 +187,7 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
     if (/red eyes/.test(text)) { patch.eyeColor = '#8a2f3a'; notes.push('red eyes'); }
     if (/grey eyes|gray eyes/.test(text)) { patch.eyeColor = '#6b7280'; notes.push('grey eyes'); }
     if (/brown eyes/.test(text)) { patch.eyeColor = '#4a3521'; notes.push('brown eyes'); }
-    if (/big eyes|anime eyes/.test(text)) { patch.eyeScale = 1.25; notes.push('large expressive eyes'); }
+    if (/big eyes|anime eyes/.test(text)) { patch.eyeScale = 1.25; patch.eyeShape = 'anime'; notes.push('large expressive eyes'); }
     if (/pale skin|fair skin/.test(text)) { patch.skinTone = '#f3d5b8'; notes.push('pale skin'); }
     if (/tan skin|tanned/.test(text)) { patch.skinTone = '#ddab7e'; notes.push('tan skin'); }
     if (/dark skin/.test(text)) { patch.skinTone = '#7d4f2a'; notes.push('dark skin'); }
@@ -579,6 +582,17 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
             if (faceParts?.eyes && ['idle', 'talk', 'think', 'look', 'sit'].includes(motion)) {
               const blinkScale = (t % 3.4) < 0.12 ? 0.12 : 1;
               if (faceParts.eyelids) { faceParts.eyelids.forEach((lid: any) => { if (lid) lid.rotation.x = -0.09 + (1 - blinkScale) * 1.05; }); faceParts.eyes?.forEach((eye: any, i: number) => { if (eye) eye.scale.y = (faceParts.eyeBaseY?.[i] ?? 1) * (0.8 + 0.2 * blinkScale); }); } else { faceParts.eyes.forEach((eye: any, i: number) => { if (eye) eye.scale.y = (faceParts.eyeBaseY?.[i] ?? 1) * blinkScale; }); }
+            }
+            // Hair sway: ponytail/twintails/braid/long falls follow the body motion.
+            const hairPivots = (figureRef.current as any)?.userData?.hairMotion as any[] | undefined;
+            if (hairPivots?.length) {
+              const swayAmp = motion === 'idle' ? 0.55 : motion === 'walk' ? 1.1 : motion === 'run' ? 1.5 : motion === 'turn' ? 1.3 : 0.6;
+              for (const hp of hairPivots) {
+                if (!hp?.obj) continue;
+                const ph = hp.phase || 0, fr = hp.freq || 2.2, am = (hp.amp || 0.08) * swayAmp;
+                hp.obj.rotation.x = (hp.baseX || 0) + Math.sin(t * fr + ph) * am;
+                hp.obj.rotation.z = (hp.baseZ || 0) + Math.sin(t * fr * 0.83 + ph + 1.3) * am * 0.7;
+              }
             }
           }
         }
@@ -1609,6 +1623,7 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
             <Field label="Eye shape"><select value={params.eyeShape || 'round'} onChange={e => set({ eyeShape: e.target.value })} aria-label="Eye shape">{EYE_SHAPES.map(x => <option key={x} value={x}>{titleCase(x)}</option>)}</select></Field>
             <Field label={`Brow thickness · ${Number(params.browThickness || 1).toFixed(2)}×`}><input type="range" min={0.6} max={1.6} step={0.01} value={params.browThickness || 1} aria-label="Brow thickness" onChange={e => set({ browThickness: Number(e.target.value) })} /></Field>
             <Field label={`Lip fullness · ${Number(params.lipFullness || 1).toFixed(2)}×`}><input type="range" min={0.7} max={1.5} step={0.01} value={params.lipFullness || 1} aria-label="Lip fullness" onChange={e => set({ lipFullness: Number(e.target.value) })} /></Field>
+            <Field label={`Blush · ${Math.round(Number(params.blush || 0) * 100)}%`}><input type="range" min={0} max={1} step={0.01} value={params.blush || 0} aria-label="Blush" onChange={e => set({ blush: Number(e.target.value) })} /></Field>
             <Field label="Figure style"><span className="chip-row" role="group" aria-label="Figure style">{['realistic', 'blocky'].map(x => <button key={x} type="button" className={`chip ${(params.figureStyle || 'realistic') === x ? 'chip-active' : ''}`} aria-pressed={(params.figureStyle || 'realistic') === x} onClick={() => set({ figureStyle: x })}>{x === 'realistic' ? 'Realistic' : 'Blocky (legacy)'}</button>)}</span></Field>
             <Field label="Head construction"><select value={params.construction || 'sphere'} onChange={e => set({ construction: e.target.value })} aria-label="Head construction"><option value="sphere">Sphere base</option><option value="box">Box-subdivision base</option></select></Field>
             <Field label="Mouth topology"><select value={params.mouthTopology || 'a'} onChange={e => set({ mouthTopology: e.target.value })} aria-label="Mouth topology">{TOPOLOGY_OPTIONS.map(x => <option key={x.id} value={x.id}>{x.label}</option>)}</select></Field>

@@ -100,3 +100,27 @@ test('topology: invalid enums are dropped, numeric fields clamped', () => {
   assert.equal(cleaned.styleShader, undefined);
   assert.equal(cleaned.subdivisionLevel, 3);
 });
+
+test('female creator redesign: feminine build, anime eyes, blush survive cleansing', () => {
+  const cleaned = cleanDesignParams({
+    buildType: 'feminine', eyeShape: 'anime', blush: 0.65, hairStyle: 'hime',
+  });
+  assert.equal(cleaned.buildType, 'feminine');
+  assert.equal(cleaned.eyeShape, 'anime');
+  assert.equal(cleaned.blush, 0.65);
+  assert.equal(cleaned.hairStyle, 'hime');
+  // blush clamps to [0,1]; unknown eye shapes / builds still drop
+  assert.equal(cleanDesignParams({ blush: 7 }).blush, 1);
+  assert.equal(cleanDesignParams({ blush: -2 }).blush, 0);
+  assert.equal(cleanDesignParams({ eyeShape: 'sparkly' }).eyeShape, undefined);
+  assert.equal(cleanDesignParams({ buildType: 'curvy' }).buildType, 'curvy');
+  // nested v2 spec: feminine build + blush morph flatten too
+  const spec = cleanDesignParams({
+    version: 2, meta: { build: 'feminine' }, head: { morphs: { blush: 0.4 } },
+    eyes: { morphs: { eyeShape: 'anime' } }, hair: { assetId: 'bob' },
+  });
+  assert.equal(spec.buildType, 'feminine');
+  assert.equal(spec.blush, 0.4);
+  assert.equal(spec.eyeShape, 'anime');
+  assert.equal(spec.hairStyle, 'bob');
+});
