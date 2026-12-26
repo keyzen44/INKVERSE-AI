@@ -560,7 +560,13 @@ try {
   await rq.selectOption('high');
   await page.waitForTimeout(1500);
   check('render quality high applies', (await rq.inputValue().catch(() => '')) === 'high');
-  const canvasBytes = await page.locator('.scene-viewport canvas').first().screenshot().then(b => b.length).catch(() => 0);
+  // The composer may swap canvases while the quality profile settles; poll instead of
+  // sampling a single frame so the check measures rendering, not scheduler luck.
+  let canvasBytes = 0;
+  for (let attempt = 0; attempt < 20 && canvasBytes <= 8000; attempt += 1) {
+    canvasBytes = await page.locator('.scene-viewport canvas').first().screenshot().then(buffer => buffer.length).catch(() => 0);
+    if (canvasBytes <= 8000) await page.waitForTimeout(300);
+  }
   check('viewport renders after quality change', canvasBytes > 8000, String(canvasBytes));
   await page.reload();
   await page.getByRole('heading', { name: '3D character creator' }).waitFor({ timeout: 20000 });
