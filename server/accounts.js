@@ -92,10 +92,10 @@ export function attachAccounts(app, store) {
     if (body.password !== undefined) { password(body.password); if (!await matches(user, body.currentPassword)) throw fail(403, 'Current password is incorrect.'); Object.assign(next, await makePassword(body.password)); store.data.sessions = store.data.sessions.filter(s => s.userId !== user.id || s.hash === hash(cookie(req, cookieName) || '')); }
     Object.assign(user, next); store.save(); res.json({ user: publicUser(user) });
   }));
-  app.delete('/api/account', handle(async (req, res) => { const user = logged(req); if (!await matches(user, req.body?.password)) throw fail(403, 'Password is incorrect.'); store.backup(); store.data.novels = store.data.novels.filter(n => n.ownerId !== user.id); store.data.accounts = store.data.accounts.filter(u => u.id !== user.id); store.data.sessions = store.data.sessions.filter(s => s.userId !== user.id); store.data.passwordResets = store.data.passwordResets.filter(r => r.userId !== user.id); store.data.emailVerifications = (store.data.emailVerifications || []).filter(v => v.userId !== user.id); store.data.journals = store.data.journals.filter(j => j.ownerId !== user.id);
+  app.delete('/api/account', handle(async (req, res) => { const user = logged(req); if (!await matches(user, req.body?.password)) throw fail(403, 'Password is incorrect.'); store.backup(); store.data.novels = store.data.novels.filter(n => n.ownerId !== user.id); store.data.accounts = store.data.accounts.filter(u => u.id !== user.id); store.data.sessions = store.data.sessions.filter(s => s.userId !== user.id); store.data.passwordResets = store.data.passwordResets.filter(r => r.userId !== user.id); store.data.emailVerifications = (store.data.emailVerifications || []).filter(v => v.userId !== user.id); for (const entry of store.data.journals.filter(j => j.ownerId === user.id)) { entry.payloadEnc = ''; entry.clientCipherEnc = ''; } store.data.journals = store.data.journals.filter(j => j.ownerId !== user.id);
     const ownedFiles = (store.data.files || []).filter(f => f.ownerId === user.id);
     store.data.files = (store.data.files || []).filter(f => f.ownerId !== user.id);
-    store.save(); setCookie(req, res, '');
+    store.save(); store.purgeJournalBackup(entry => entry.ownerId === user.id); setCookie(req, res, '');
     if (ownedFiles.length) { const storage = createStorage(); await Promise.allSettled(ownedFiles.map(f => storage.delete(f.storageKey))); }
     res.json({ ok: true }); }));
   app.post('/api/account/recover', handle(async (req, res) => {

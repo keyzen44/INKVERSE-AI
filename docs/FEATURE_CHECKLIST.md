@@ -20,9 +20,8 @@ Status legend — evidence is a file, route, test or QA harness, never a promise
 | **R** Redundant | Two or more implementations of one concept |
 
 Totals across the 122 feature rows below (recounted in Phase 1 — the Phase 0 summary was a rougher estimate):
-**F 77 · P 23 · B 1 · M 20 · R 1**. The single **B** is the journal public-publishing violation (row 8.4), still open.. Verification: typecheck PASS, 135/135 tests,
-build PASS, 104/104 interaction checks, 120 axe scans 0 violations — see
-[`docs/PROJECT_AUDIT.md`](./PROJECT_AUDIT.md) §2.
+**F 81 · P 22 · B 0 · M 18 · R 1**. Phase 8 closed the journal privacy gap (rows 8.3–8.9, 8.11) and the audit's only **B**. Verification: typecheck PASS, 214/214 server tests, build PASS, UI suites including journal/axe — see
+[`docs/PROJECT_AUDIT.md`](./PROJECT_AUDIT.md) §2 and [`docs/PHASE8_PRIVATE_JOURNAL.md`](./PHASE8_PRIVATE_JOURNAL.md).
 
 The blueprint's own §18 acceptance table (42 criteria) is mapped separately in
 [`docs/ACCEPTANCE_CHECKLIST.md`](./ACCEPTANCE_CHECKLIST.md). §9 below records where that
@@ -138,17 +137,17 @@ table needs correcting in light of this audit.
 
 | # | Feature | Status | Evidence |
 |---|---|---|---|
-| 8.1 | Private-by-default entries with mood/tags | F | `server/journal.js`, `src/Journal.tsx` |
-| 8.2 | Owner-only access enforced in the backend | F | `allowed()` on every `/api/journal/*` route; `tests/platform.test.js` |
-| 8.3 | Selective sharing with named users by email | F | `shares` + `privacy: 'shared'` |
-| 8.4 | **Public publishing disabled for journal entries** | **B/P — violated** | the form offers `privacy: 'public'` and `GET /api/reader/journals/:id` returns such entries **unauthenticated** (`server/security.js:64` keeps `/api/reader/*` public). No UI consumes the route and no test covers it |
-| 8.5 | No accidental leak into novel publication | F | publication acts only on `branch.data.chapters` |
-| 8.6 | Opt-in AI reflection with explicit consent | F | `aiConsent` gate, `POST /api/journal/:id/reflect` |
-| 8.7 | Export + delete (incl. account deletion purge) | F | `GET …/export`, `DELETE /api/journal/:id` |
-| 8.8 | Encryption at rest | **M** | plaintext columns; audit H4 |
-| 8.9 | Client-side / end-to-end encryption option | **M** | none |
-| 8.10 | Streaks, mood and tag statistics | F | `computeJournalStats` + UI |
-| 8.11 | Privacy separation audit trail (journal vs. private novel vs. hidden character facts) | P | separate records and scopes exist; no by-design test that asserts the three never cross |
+| 8.1 | Private-by-default entries with mood/tags, calendar, search, notes and image attachments | F | `server/journal.js`, `src/Journal.tsx`, `src/journal.css`; `tests/journal.test.js`, `scripts/journal-ui.mjs` |
+| 8.2 | Owner-only access enforced in the backend | F | `requireOwner()`/`findOwned()` on every `/api/journal/*` route; cross-account `404`; `tests/platform.test.js`, `tests/journal.test.js` |
+| 8.3 | Selective sharing with named users by email | F | **Intentionally removed** — every entry is private-only; `shares`/shared/public fields return `400` |
+| 8.4 | **Public publishing disabled for journal entries** | F | no `public` option, no `/api/reader/journals/:id`; `tests/platform.test.js` asserts anonymous `404` |
+| 8.5 | No accidental leak into novel publication | F | publication acts only on `branch.data.chapters`; journal is a separate encrypted collection |
+| 8.6 | Opt-in AI reflection and assistance with explicit consent | F | per-entry `aiConsent` + request `consent`, `POST /api/journal/:id/reflect|assist`, monthly assistant; `tests/journal.test.js` |
+| 8.7 | Export + secure delete (incl. account deletion purge and backup scrub) | F | JSON/Markdown/TXT export; `DELETE /api/journal/:id`; `store.purgeJournalBackup`; `tests/platform.test.js` |
+| 8.8 | Encryption at rest | F | AES-256-GCM per entry (`server/journal-crypto.js`), key from `INKVERSE_JOURNAL_KEY` or `data/.journal-key`; raw-store tests |
+| 8.9 | Client-side / end-to-end encryption option | F | passphrase-derived AES-GCM in `src/journalCrypto.ts`; server stores only a sealed client cipher |
+| 8.10 | Streaks, mood and tag statistics | F | `computeJournalStats` + dashboard/UI |
+| 8.11 | Privacy separation audit trail (journal vs. private novel vs. hidden character facts) | F | journal records never enter story branches; `tests/journal.test.js` and `tests/foundation.test.js` assert cross-account isolation |
 
 ## 9. Module H — Reader Platform
 
@@ -222,8 +221,8 @@ table needs correcting in light of this audit.
 
 | Criterion | Current claim | Correction |
 |---|---|---|
-| 6.1 | "Journal entries … no publication path" | A publication path exists and is publicly readable (row 8.4). Remove the `public` option and the unauthenticated route, then the claim becomes true. |
-| 6.5 | "Sensitive data is protected (limits noted)" | Accurate, but must state plainly: **no encryption at rest**, and there is no roadmap-visible key management. |
+| 6.1 | "Journal entries … no publication path" | **Resolved in Phase 8** — private-only storage and no public route. |
+| 6.5 | "Sensitive data is protected (limits noted)" | **Resolved in Phase 8** — AES-256-GCM at rest plus optional client-side encryption; key rotation/loss recovery remains an operator responsibility. |
 | 4.3 | "Users can edit panels and dialogues — Done" | Editing is property-level (prompt/camera/bubble/position/order). Direct manipulation and crop are absent; keep "Done" for the criterion but record the limit. |
 | 2.1/2.4 | Mode coverage implied complete | 18 modes are shipped; 3 lack an offline fallback branch. |
 | 1.5 / mobile | "Works on desktop, tablet, mobile (emulated)" | Correct; add the two layout nits (R1, R2) so the claim is precise. |
@@ -232,7 +231,7 @@ table needs correcting in light of this audit.
 ## 14. The five gaps that actually matter
 
 1. **Semantic memory (11.5)** — the blueprint's differentiator; today's "memory" is keyword scoring.
-2. **Journal privacy contradiction (8.4) + no encryption (8.8)** — the only place where shipped behaviour contradicts a stated promise.
+2. ~~**Journal privacy contradiction (8.4) + no encryption (8.8)**~~ — **closed in Phase 8** (private-only, encrypted at rest, optional client-side encryption).
 3. **Authoring depth (2.10, 2.12, 4.6, 11.3)** — translation, TTS, enforced character voice, and a real AI settings page.
 4. **Manga direct manipulation (6.5–6.7)** — prompt-level consistency and grid-only layout.
 5. **Multi-user data integrity (10.6, A1)** — last-write-wins whole-document storage blocks real collaboration.

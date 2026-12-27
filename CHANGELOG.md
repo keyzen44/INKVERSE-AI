@@ -5,6 +5,37 @@ The platform has shipped in successive phases on top of the original writing
 studio; each phase landed behind the full test suite (server tests, typecheck,
 production build, Playwright UI checks).
 
+## 2026-12-26 — Phase 8: Private journal
+
+A personal journal that is genuinely separate from the writing and reader
+platform, private by default, encrypted at rest, and never silently shared.
+
+- **Private-only by construction**: no shared/public option and no
+  `/api/reader/journals/:id` route. Every route requires the owner; another
+  account receives `404`. `privacy`/`shares` changes are rejected with `400`.
+- **Encryption at rest** (`server/journal-crypto.js`): AES-256-GCM per entry
+  with authenticated envelopes, keyed by `INKVERSE_JOURNAL_KEY` or a generated
+  `data/.journal-key` (mode 0600). Legacy plaintext entries and their
+  pre-migration backup are encrypted on boot.
+- **Optional client-side encryption** (`src/journalCrypto.ts`): passphrase
+  PBKDF2-SHA256 → AES-GCM in the browser; the server stores only a sealed
+  cipher object. Locked entries are never searchable or sent to AI.
+- **Journal workspace** (`src/Journal.tsx`, `src/journal.css`): daily entries,
+  month calendar, search, mood tags, personal notes, up to three encrypted
+  image attachments, browser voice-to-text, JSON/Markdown/TXT export, and
+  secure delete (payload + backup copy).
+- **Consent-gated assistant**: grammar, summary, reflection, prompts, writing
+  assistance and themes, plus monthly summaries and themes. Each request
+  requires saved per-entry `aiConsent` and explicit request consent; results
+  are never persisted and never enter story memory, characters, public search
+  or recommendations.
+- **Dashboard** continues to show only count/streak/latest metadata through
+  `journalSummary`, with no content or ciphertext.
+- **Tests**: `tests/journal.test.js` covers search/calendar/attachments,
+  cross-account access, client ciphertext, export, deletion, encrypted
+  backups and legacy migration; `scripts/journal-ui.mjs` exercises the real
+  UI through a reload/unlock/delete flow.
+
 ## 2026-12-26 — Phase 7: Reader universe and publishing
 
 The reader becomes a complete public platform, and writers get explicit

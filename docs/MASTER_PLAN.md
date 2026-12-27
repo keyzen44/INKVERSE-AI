@@ -66,7 +66,7 @@ CI on Linux + Windows.
 | §E3 Advanced manga editor (drag/resize panels, bubble placement) | **Partial.** Grid presets + bubble slot/kind exist; no free panel geometry or undo/redo in the composer. |
 | §I3 Writing statistics / streaks | **Partial.** Word goal + autosave exist; no streak/statistics history. |
 | §Collaboration (multi-author) | **Partial.** Rooms with SSE presence, comments, suggestions; no concurrent text editing or CRDT/OT. |
-| §G3 Optional client-side encryption for journal | **Missing** (documented as opt-in future work). |
+| §G3 Optional client-side encryption for journal | **Done (Phase 8)** — passphrase-derived AES-GCM in `src/journalCrypto.ts`; server stores only sealed ciphertext. |
 | Testing/quality tooling | **Missing linter**; no coverage measurement; no dependency/secret scan gate in CI. |
 | Deployment verification | Docker build, live PG/S3/SMTP/AI, real-GPU FPS and Vercel remain operator-blocked. |
 

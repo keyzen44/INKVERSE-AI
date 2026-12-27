@@ -9,8 +9,9 @@ Branch: `arena/973128f2-inkverse-ai` · Audited commit: `40f8e3a` · Date: 2026-
 > and preferences API, session management, migration 007 — and removed the
 > reader-role write gate that §7 (M1/C1 context) and the old `platform` test
 > referenced, because roles are preferences rather than permissions. Findings
-> C1 (public journal route), H4 (journal encryption) and M1 remain open. See
-> [`docs/PHASE1_FOUNDATION.md`](./PHASE1_FOUNDATION.md) for the delta.
+> C1 (public journal route) and H4 (journal encryption) were **closed in Phase 8**;
+> M1 remains open. See [`docs/PHASE1_FOUNDATION.md`](./PHASE1_FOUNDATION.md) and
+> [`docs/PHASE8_PRIVATE_JOURNAL.md`](./PHASE8_PRIVATE_JOURNAL.md) for the deltas.
 
 Companion documents:
 
@@ -177,8 +178,8 @@ Findings:
 
 | # | Severity | Finding | Evidence | Direction |
 |---|---|---|---|---|
-| C1 | **Critical (product/privacy)** | Journal entries can be published publicly: the entry form offers `privacy: private \| shared \| public`, and a public, **unauthenticated** route returns the content to anyone. Blueprint §G3 says public publishing must be *disabled* for journal entries. The route has no UI and no test, so it is a dormant promise-breaker. | `src/Journal.tsx` privacy `<select>`; `server/journal.js:37`; `server/security.js:64` | Remove the public option + route, or add an explicit, consented, irreversible "share as story" flow that copies content out of the journal collection. Recommendation: remove. |
-| H4 | High | Journals are stored in plaintext at rest. Blueprint §G5 asks for encryption; `docs/ACCEPTANCE_CHECKLIST.md` 6.5 records this as "limits noted" rather than built. | no crypto in `server/journal.js`; DB column is text | Phase 6: at-rest encryption with a documented key-management story, plus a client-side option. |
+| C1 | **Critical (product/privacy) — closed Phase 8** | Journal entries can be published publicly: the entry form offers `privacy: private \| shared \| public`, and a public, **unauthenticated** route returns the content to anyone. Blueprint §G3 says public publishing must be *disabled* for journal entries. The route has no UI and no test, so it is a dormant promise-breaker. | `src/Journal.tsx` privacy `<select>`; `server/journal.js:37`; `server/security.js:64` | Remove the public option + route, or add an explicit, consented, irreversible "share as story" flow that copies content out of the journal collection. Recommendation: remove. |
+| H4 | High — **closed Phase 8** | Journals are stored in plaintext at rest. Blueprint §G5 asks for encryption; `docs/ACCEPTANCE_CHECKLIST.md` 6.5 records this as "limits noted" rather than built. | no crypto in `server/journal.js`; DB column is text | Phase 6: at-rest encryption with a documented key-management story, plus a client-side option. |
 | M1 | Medium | `INKVERSE_AUTH_MODE` defaults to the single-user local mode. Safe for self-host, dangerous if the Docker image is exposed without `compose.yaml`'s env. | `server/journal.js` `owner()` fallback `'local'`; `security.required` default | Already mitigated in `compose.yaml`; document loudly in `docs/DEPLOYMENT.md` and fail closed when `NODE_ENV=production` and auth mode is unset. |
 | M6 | Medium | `docs/ACCEPTANCE_CHECKLIST.md` 6.1 states journals have "no publication path". That is no longer true (C1). | doc vs code | Fix the doc in the same change as C1. |
 | L1 | Low | Destructive actions use native `confirm()` in 10+ components rather than the design system's `Modal`. | grep `confirm(` | Phase 1 polish; also fixes focus handling. |
@@ -294,8 +295,8 @@ No source file, migration, test, script or asset is proven unnecessary.
 
 ### D. Security
 
-Covered in §7. Net: strong implementation, one product-level privacy contradiction (C1)
-and one missing promise (journal encryption).
+Covered in §7. Net: strong implementation. The Phase 0 privacy contradiction (C1)
+and missing journal encryption (H4) were closed in Phase 8.
 
 ### E. Database
 
@@ -367,8 +368,8 @@ reader pass has been done on the 3D studio (do not claim it).
 
 A stable, unusually well-tested single-tenant-capable creative platform with a genuine
 novel→manga→reader pipeline and a 3D identity worth protecting. Its distance from the
-blueprint is concentrated in five places: **semantic memory**, **authoring depth
-(translation/TTS/voice)**, **manga direct manipulation**, **journal privacy + encryption**,
-and **multi-user data integrity**. None of them requires a rewrite; all of them require
+blueprint is concentrated in four places: **semantic memory**, **authoring depth
+(translation/TTS/voice)**, **manga direct manipulation**, and **multi-user data integrity**;
+Phase 8 closed the journal privacy + encryption gap. None of them requires a rewrite; all of them require
 sequenced work with tests. That sequence is in
 [`docs/DEVELOPMENT_ROADMAP.md`](./DEVELOPMENT_ROADMAP.md).

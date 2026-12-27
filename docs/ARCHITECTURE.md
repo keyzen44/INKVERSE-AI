@@ -75,7 +75,7 @@ Auth resolution produces `req.inkverseAuth = { admin, projects[], identity, user
 Writer/Reader/Both is a stored **preference** and is deliberately absent from this
 middleware's decisions — authorisation is ownership plus the project scoping above. Module
 handlers then narrow with their own ownership predicates (`visible()` in `reader.js`,
-`allowed()` in `journal.js`, `owner(req)` for drafts). Public surface is exactly:
+`requireOwner()`/`findOwned()` in `journal.js`, `owner(req)` for drafts). Public surface is exactly:
 `/api/health*`, `/api/options`, `/api/account/{status,register,login,recover,reset,verify}`
 and **all `GET /api/reader/*`**.
 
@@ -93,7 +93,7 @@ and **all `GET /api/reader/*`**.
 | `accounts.js` | 14 | Registration, login, sessions, reset/verify, account update, deletion |
 | `manga.js` | 10 | Storyboard → panels → bubbles → publication, legacy page composition metadata |
 | `manga-studio.js` | 13 | Phase 6 chapter/scene/paragraph analysis → editable panels → illustration → publication |
-| `journal.js` | 9 | Private journal CRUD, sharing, consent-gated reflection, export/delete |
+| `journal.js` | 12 | Phase 8 private journal: owner-only CRUD, calendar/search, encrypted payloads and attachments, export, secure deletion, consent-gated AI assistant |
 | `community.js` | 9 | Likes, follows, ratings, reviews, author profiles |
 | `studio.js` | 8 | Export renderers (MD/DOCX/EPUB/PDF/TXT), richer studio operations |
 | `consistency-lock.js` | 7 | Appearance locks, reference sheets, drift checks |
@@ -102,7 +102,7 @@ and **all `GET /api/reader/*`**.
 | `monetization.js` | 4 | Disabled-by-design payment surface |
 | `animatic.js` | 3 | Panel timing plan for the animatic player |
 
-**266 routes, zero duplicate method+path pairs.** API versioning does not exist; treat
+**269 routes, zero duplicate method+path pairs.** API versioning does not exist; treat
 `/api/*` as the stable contract and add new endpoints rather than reshaping old ones.
 
 ## 4. Data model
@@ -119,7 +119,7 @@ and **all `GET /api/reader/*`**.
       relationships: [], events: [], timeline: [], memory: [], plotVersions: [],
       conflicts: [], scenes3d: [], mangaProjects: [{ panels: [{ bubbles: [] }] }],
       worldScenes: [], assets: [], rules: [], publications: {} } }] } ],
-  journals: [{ id, ownerId, privacy, shares[], content, aiConsent, … }],
+  journals: [{ id, ownerId, privacy: 'private', payloadEnc, clientCipherEnc?, date, aiConsent, … }],
   users: [{ id, email, role, … }], sessions: [], rooms: [], companion: {}, … }
 ```
 
@@ -253,8 +253,7 @@ fields (`publicCharacters`, `publicEntry`, reader projections). Invariants worth
   draft that leaks one is rejected, not sanitised.
 - Publication acts on `branch.data.chapters` only; journal entries are a separate collection.
 - `/api/reader/*` is public **by design** — anything mounted there must be safe for an
-  anonymous caller. (The public journal route at `journal.js:37` violates this project's own
-  privacy promise: audit C1.)
+  anonymous caller. Journal routes are never mounted there; there is no public journal route.
 - No API key, token or password ever reaches the client; `safeError` strips internals.
 
 ## 10. Build, run, deploy
@@ -287,5 +286,5 @@ fields (`publicCharacters`, `publicEntry`, reader projections). Invariants worth
 |---|---|---|
 | Concurrency model | keep whole-document LWW · per-chapter rows · CRDT | Split the document at chapter boundary and add `If-Match` versioning before building real-time collaboration |
 | Semantic memory | pgvector inside the existing Postgres · external vector DB | pgvector — no new service, fits the self-host story |
-| Journal privacy | remove public option · keep with explicit consent flow | Remove (blueprint compliance) |
+| Journal privacy | remove public option · keep with explicit consent flow | **Resolved in Phase 8**: private-only, encrypted at rest, optional client-side encryption |
 | Vercel | drop from the docs · add a stateless deployment profile | Drop until storage is external; document Docker as the supported path |

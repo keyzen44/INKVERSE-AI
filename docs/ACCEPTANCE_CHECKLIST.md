@@ -7,7 +7,7 @@ proves it, and the honest status. Statuses are **Done**, **Partial**
 
 Last verified: 2026-12-26, branch `arena/973128f2-inkverse-ai`.
 Gates re-run for this table (Phase 7): `npm run typecheck`, `npm run build`,
-`npm test` (212/212), and `npm run test:ui` (smoke, manga, design/axe,
+`npm test` (214/214), and `npm run test:ui` (smoke, manga, design/axe,
 104 interactions, dashboard, studio, character, world, image, manga studio,
 reader universe and publishing).
 
@@ -78,11 +78,11 @@ reader universe and publishing).
 
 | # | Criterion | Status | Evidence |
 |---|---|---|---|
-| 6.1 | Journal entries are private by default | Done | `server/journal.js`; entries are a separate collection with no publication path |
-| 6.2 | Journal access is checked on the backend | Done | Owner-scoped lookups (`/api/journal/:id`) — never frontend-only; `tests/platform.test.js`, `tests/upgrade.test.js` |
-| 6.3 | AI journal processing is optional | Done | `POST /api/journal/:id/reflect` requires explicit dual consent (`tests/intelligence.test.js`) |
-| 6.4 | Users can export and delete journal entries | Done | `GET /api/journal/:id/export`, `DELETE /api/journal/:id`, account-deletion purge |
-| 6.5 | Sensitive data is protected | Done (limits noted) | HTTPS assumed at the edge, `Cache-Control: no-store`, CSP, timing-safe tokens, atomic store + PostgreSQL storage; **no client-side end-to-end encryption** — documented as opt-in future work |
+| 6.1 | Journal entries are private by default | Done | Private-only journal collection; `privacy` can only be `private`; no public/shared route |
+| 6.2 | Journal access is checked on the backend | Done | `requireOwner()`/`findOwned()` on every route; another account gets `404`; `tests/platform.test.js`, `tests/journal.test.js` |
+| 6.3 | AI journal processing is optional | Done | Per-entry `aiConsent` plus request `consent` for reflect/assist/monthly; client-encrypted entries cannot be sent (`tests/journal.test.js`) |
+| 6.4 | Users can export and delete journal entries | Done | JSON/Markdown/TXT export; secure delete removes ciphertext and backup copies; account deletion purges entries |
+| 6.5 | Sensitive data is protected | Done | HTTPS assumed at the edge, `Cache-Control: no-store, private`, AES-256-GCM at rest, optional passphrase-derived client-side encryption, timing-safe tokens; key loss/rotation is an operator responsibility |
 | 6.6 | Public publishing never includes journal entries automatically | Done | Publication acts only on `branch.data.chapters`; journal and drafts are separate records |
 
 ## 7. Open-source and reliability — 6/6 Done
@@ -104,5 +104,5 @@ reader universe and publishing).
 - **Story translation** — generation language can be set per request, but there is no dedicated translate-a-chapter workflow.
 - **Interactive (choose-your-path) reader mode** — alternate story *branches* exist for authors; readers cannot pick a branch yet.
 - **Real-time multiplayer editing** — Writer Rooms cover comments/suggestions with presence, not concurrent text CRDT.
-- **Client-side journal encryption**, **WebGPU renderer**, **skinned/cloth character rigs**, **DOF/FBX retargeting** — see `REMAINING_ISSUES.md` for the full honest list and rationale.
+- **WebGPU renderer**, **skinned/cloth character rigs**, **DOF/FBX retargeting** — see `REMAINING_ISSUES.md` for the full honest list and rationale. Phase 8 added optional client-side journal encryption.
 - **Operator-blocked verifications** — first `docker build`, live PostgreSQL/S3/SMTP/AI endpoints, real-GPU frame rates and Vercel deployment (no project exists in the connected account).

@@ -52,7 +52,7 @@ INKVERSE-AI runs in one of two storage modes with the same domain model:
   "storyShares":    [ /* aggregate share counters per story */ ],
   "mangaReading":   [ /* per-user manga reading progress */ ],
   "collections": [ /* user story collections */ ],
-  "notifications": [], "journals": [], "files": [], "activity": [], "trash": [],
+  "notifications": [], "journals": [ /* encrypted journal records; see below */ ], "files": [], "activity": [], "trash": [],
   "imageSettings": {}, "imageJobs": [], "aiSettings": {}, "aiUsage": {}, "companion": {}
 }
 ```
@@ -61,6 +61,26 @@ Room members carry ranked roles (`owner > admin > editor > contributor >
 viewer`); invitations store only a SHA-256 token hash plus expiry/status.
 Character-lock snapshots freeze appearance text, 3D design parameters and
 reference-image roles at lock time.
+
+### Journal records (Phase 8)
+
+Journal entries are deliberately **not** stored as plaintext in either the JSON
+document or `journal_entries.data jsonb`:
+
+```json
+{ "id", "ownerId", "date", "privacy": "private", "aiConsent", "clientEncrypted",
+  "payloadEnc": "jenc:1:<iv>:<tag>:<ciphertext>",
+  "clientCipherEnc": "jenc:1:…", "createdAt", "updatedAt" }
+```
+
+`payloadEnc` is AES-256-GCM over `{title, content, notes, tags, mood,
+attachments[]}`; `clientCipherEnc` is an additional server-key seal around the
+browser's passphrase-derived cipher object. Title, content, notes, mood, tags
+and image data URLs never appear in the document. Deleting an entry removes the
+envelope, saves the document, and purges the same id from the pre-change `.bak`.
+Legacy plaintext records are encrypted on boot (and the pre-migration backup is
+scrubbed). No schema version bump is needed because the change is in the
+document payload, not the collection shape.
 
 In-place migrations run at load (`store.js`): each `schema < N` step upgrades
 the document forward and the result is saved. Older files therefore open

@@ -21,9 +21,28 @@ test('accounts isolate private novels, treat roles as preferences and persist ha
   assert.equal((await request(server,'/account/logout',{method:'POST',cookie:alice.cookie,body:{}})).status,200); assert.equal((await request(server,'/novels',{cookie:alice.cookie})).status,401); const login=await request(server,'/account/login',{method:'POST',body:{email:'alice@example.com',password:'a-secure-password'}}); assert.equal(login.status,200); assert.ok(login.cookie);
 });
 
-test('journal entries default to private, enforce sharing and require explicit AI consent',async()=>{
-  const server=await start(); const alice=await register(server,'Alice','alice@example.com'); const bob=await register(server,'Bob','bob@example.com'); const entry=await request(server,'/journal',{method:'POST',cookie:alice.cookie,body:{title:'Private day',content:'A private marker.',tags:['day'],mood:'calm'}}); assert.equal(entry.status,201); assert.equal(entry.data.privacy,'private'); const id=entry.data.id; assert.equal((await request(server,`/journal/${id}`,{cookie:bob.cookie})).status,404); assert.equal((await request(server,`/reader/journals/${id}`)).status,404); assert.equal((await request(server,`/journal/${id}/reflect`,{method:'POST',cookie:alice.cookie,body:{consent:true}})).status,403);
-  assert.equal((await request(server,`/journal/${id}`,{method:'PATCH',cookie:alice.cookie,body:{privacy:'shared',shares:['bob@example.com']}})).status,200); assert.equal((await request(server,`/journal/${id}`,{cookie:bob.cookie})).status,200); assert.equal((await request(server,`/journal/${id}`,{method:'PATCH',cookie:bob.cookie,body:{title:'Intruder'}})).status,403); assert.equal((await request(server,`/journal/${id}`,{method:'PATCH',cookie:alice.cookie,body:{privacy:'public'}})).status,200); assert.equal((await request(server,`/reader/journals/${id}`)).data.title,'Private day'); assert.equal((await request(server,`/journal/${id}`,{method:'PATCH',cookie:alice.cookie,body:{aiConsent:true}})).status,200); assert.equal((await request(server,`/journal/${id}/reflect`,{method:'POST',cookie:alice.cookie,body:{consent:true}})).status,503);
+test('journal entries are private-only, owner-scoped, encrypted at rest, and require explicit AI consent',async()=>{
+  const server=await start(); const alice=await register(server,'Alice','alice@example.com'); const bob=await register(server,'Bob','bob@example.com');
+  const entry=await request(server,'/journal',{method:'POST',cookie:alice.cookie,body:{title:'Private day',content:'A private marker.',tags:['day'],mood:'calm'}});
+  assert.equal(entry.status,201); assert.equal(entry.data.privacy,'private'); assert.equal(entry.data.locked,false);
+  const id=entry.data.id;
+  assert.equal((await request(server,`/journal/${id}`,{cookie:alice.cookie})).status,200);
+  assert.equal((await request(server,`/journal/${id}`,{cookie:bob.cookie})).status,404, 'another account must not learn the entry exists');
+  assert.deepEqual((await request(server,'/journal',{cookie:bob.cookie})).data,[],'another account has a separate journal');
+  assert.equal((await request(server,`/reader/journals/${id}`)).status,404,'journals are never public');
+  assert.equal((await request(server,`/journal/${id}`,{method:'PATCH',cookie:alice.cookie,body:{privacy:'shared',shares:['bob@example.com']}})).status,400);
+  assert.equal((await request(server,`/journal/${id}`,{method:'PATCH',cookie:alice.cookie,body:{privacy:'public'}})).status,400);
+  assert.equal((await request(server,`/journal/${id}`,{method:'PATCH',cookie:bob.cookie,body:{title:'Intruder'}})).status,404);
+  assert.equal((await request(server,`/journal/${id}/export`,{cookie:bob.cookie})).status,404);
+  assert.equal((await request(server,`/journal/${id}/reflect`,{method:'POST',cookie:alice.cookie,body:{consent:true}})).status,403,'AI needs per-entry consent');
+  assert.equal((await request(server,`/journal/${id}`,{method:'PATCH',cookie:alice.cookie,body:{aiConsent:true}})).status,200);
+  assert.equal((await request(server,`/journal/${id}/reflect`,{method:'POST',cookie:alice.cookie,body:{consent:true}})).status,503,'no provider configured');
+  const raw=fs.readFileSync(server.file,'utf8'); assert.ok(!raw.includes('A private marker.'),'journal content must not be written as plaintext'); assert.ok(!raw.includes('Private day'),'journal title must not be written as plaintext');
+  const exported=await request(server,`/journal/${id}/export?format=json`,{cookie:alice.cookie}); assert.equal(exported.status,200); assert.equal(exported.data.title,'Private day');
+  const backup=await request(server,'/journal/export?format=json',{cookie:alice.cookie}); assert.equal(backup.status,200); assert.equal(backup.data.entries[0].title,'Private day');
+  assert.equal((await request(server,`/journal/${id}`,{method:'DELETE',cookie:alice.cookie})).status,200);
+  assert.equal((await request(server,`/journal/${id}`,{cookie:alice.cookie})).status,404);
+  assert.ok(!fs.readFileSync(server.file,'utf8').includes(id),'secure deletion removes the record id');
 });
 
 test('publishing never exposes private chapters and reader actions stay scoped',async()=>{
