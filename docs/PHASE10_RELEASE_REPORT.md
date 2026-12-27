@@ -93,7 +93,7 @@ PGlite.
 | Authorization failures | cross-account story/entity/chapter/chat/generation/branch writes return 404; role is a preference; `tests/release-qa.test.js`, `tests/security.test.js`, `tests/phaseD.test.js` | PASS |
 | IDOR | Alice/Bob matrix across novel, export, publication, chapter, branches, journal and private file; delete denied; Alice's data unchanged; `tests/release-qa.test.js` | PASS |
 | SQL injection | hostile title/chapter/entity/comment values stored as literals in real PGlite; `novels`, `chapters`, `comments` still exist with expected counts; `tests/postgres-engine.test.js` | PASS |
-| XSS | 11 attack payloads rebuilt from the allowlist; `<img onerror>`/SVG/iframe/math/style/template/`javascript:`/event attributes removed; create, patch, reader chapter and export checked; `tests/release-qa.test.js` | PASS |
+| XSS | 12 attack payloads rebuilt from the allowlist; `<img onerror>`/SVG/iframe/math/style/template/`javascript:`/event attributes removed; create, patch, reader chapter and export checked; `tests/release-qa.test.js` | PASS |
 | CSRF | `Sec-Fetch-Site: cross-site`, `Origin: null`, attacker `Origin` all 403; allowlisted origin receives CORS headers; OPTIONS 204; SameSite Lax cookies; `tests/release-qa.test.js` | PASS |
 | File upload | SVG/base64 traversal/oversize rejection, magic-byte checks, owner-private files, path traversal, S3 signing; `tests/hardening.test.js`, `tests/phaseD.test.js`, `tests/image-studio.test.js` | PASS |
 | API abuse | 40-request missing-story burst stays 404; encoded SQL/XSS/traversal/null-byte paths return 400/404 with no stack/path; server still healthy; `tests/release-qa.test.js` | PASS |
@@ -107,11 +107,12 @@ PGlite.
 
 | ID | Severity | Finding | Status |
 | --- | --- | --- | --- |
-| F-01 | Low (defense-in-depth) | `looksLikeHtml` only recognised allowlisted tags, so a payload consisting only of `<img onerror>` bypassed the server-side rebuild. Current React text rendering escaped it, but any future HTML sink would have made it XSS. | **Fixed**: any tag-like sequence is now normalised; unit + create/patch/reader/export regression test added. |
+| F-01 | Low (defense-in-depth) | `looksLikeHtml` only recognised allowlisted tags, so a payload consisting only of `<img onerror>` bypassed the server-side rebuild. Current React text rendering escaped it, but any future HTML sink would have made it XSS. | **Fixed**: standard tags and attribute-bearing tag-like sequences are normalised while prose such as `<OPEN>` stays text; unit + create/patch/reader/export regression test added. |
 | F-02 | Low (performance) | Text responses were uncompressed and hashed assets were revalidated on every load. | **Fixed**: Brotli/gzip compression, one-year immutable caching for hashed assets, `no-cache` SPA shell. |
 | F-03 | Medium (operational) | There is no general-purpose API rate limiter outside AI, login and provider-test paths; a reverse proxy/WAF is expected to absorb volumetric abuse. | **Residual**, documented in production guide. |
 | F-04 | Low (performance debt) | A 120,000-character chapter save returns a 970,351-byte snapshot because revisions are included; at 30 revisions this can grow toward multi-MB responses. | **Open technical debt**; measured, no API shape change in Phase 10. |
 | F-05 | Medium (architecture) | The JSON store and document-backed PostgreSQL model are single-writer; the stack is single-replica. | **Accepted limitation**; production guide forbids multiple app replicas on one volume. |
+| F-06 | Low (test infrastructure) | The first Windows CI browser run reported an axe `color-contrast` failure on the 390 px publishing dialog; the same commit passed the Linux run and a Windows rerun. Not reproduced locally. | **Open flake**; do not treat a single Windows contrast failure as a product regression, but investigate if it recurs. No check was skipped or weakened. |
 
 No critical or high-severity issue was found. No test was disabled, skipped, or
 replaced with mock application behaviour.
@@ -261,6 +262,9 @@ These are explicitly **not** marked complete:
 
 ## 10. Remaining technical debt
 
+- Investigate the intermittent Windows Chromium axe contrast report on
+  `publishing-390` if it recurs (F-06). The first Phase 10 run failed there;
+  the rerun passed with identical code.
 - Split or paginate chapter revision payloads in save responses (F-04); the
   editor currently receives the whole snapshot after each save.
 - Add a general API rate limiter or rely explicitly on the edge WAF; document
