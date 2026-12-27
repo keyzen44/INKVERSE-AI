@@ -44,7 +44,7 @@ npm run test:journal
 
 The browser tests use a temporary store and do not modify your workspace. They start production when `dist/index.html` exists, otherwise development; set `INKVERSE_UI_MODE=development` to override. Set `INKVERSE_URL` to test an existing server (destructive graph tests are skipped). Linux can use the bundled Chromium; on Windows/macOS run `npx playwright install chromium` once, or set `INKVERSE_BROWSER_EXECUTABLE`.
 
-Design QA captures 14 routes at 1440, 1280, 1024, 768, 390, and 360 pixels in dark mode and at 1440 and 390 pixels in light mode. It checks horizontal overflow, clipped controls, broken images, browser warnings/errors, and axe WCAG A/AA rules. It also scans the character identity/state dialogs and mobile navigation/branch switcher in both themes. Screenshots and JSON results are ignored Git artifacts under `artifacts/redesign/after/`; light screenshots use the `light-` prefix. Run `npm run test:design -- --light-only` or `npm run test:design -- --dark-only` to select a theme.
+Design QA captures 15 routes at 1440, 1280, 1024, 768, 390, and 360 pixels in dark mode and at 1440 and 390 pixels in light mode. It checks horizontal overflow, clipped controls, broken images, browser warnings/errors, and axe WCAG A/AA rules. It also scans the character identity/state dialogs and mobile navigation/branch switcher in both themes. Screenshots and JSON results are ignored Git artifacts under `artifacts/redesign/after/`; light screenshots use the `light-` prefix. Run `npm run test:design -- --light-only` or `npm run test:design -- --dark-only` to select a theme.
 
 ### Windows (PowerShell)
 
@@ -71,6 +71,7 @@ npm run test:ui
 - **Roleplay lab:** five exploratory modes, context-aware replies, Save to Character Notes, and explicit Make Canon actions.
 - **Writing studio:** eight-stage pipeline, 15 writing modes plus custom direction, eight adjustable controls, structured scene plans, continuity checks, and writer-approved drafts.
 - **AI writer studio** (`#aiStudio`): rich-text editor with headings, dialogue, scene breaks, find/replace and autosave; a rough-work analyser that works offline; twelve streaming AI tools (grammar, narration, dialogue, description, emotion, pacing, suspense, rewrite, continue, alternatives, summary→scenes, titles) shown side-by-side for accept/reject/regenerate/undo; an editable premise → acts → chapters → scenes structure generator; recoverable story deletion; provider settings for Ollama and OpenAI-compatible servers with a real connection test and per-story generation history. Manual writing never needs a model, and no suggestion is ever applied automatically.
+- **Creative intelligence** (`#intelligence`): plot-twist and what-if exploration, alternate ending versions, a foreshadowing/clue tracker, an emotional graph, character simulation, a dialogue analyzer with questions instead of verdicts, and an explicitly subjective AI critic. The canon guard excludes secrets the selected chapter has not revealed and discards provider output that leaks them. Endings and what-ifs never rewrite the manuscript; branch creation is explicit. The same page previews retrieval context, optimizes memory reversibly, summarizes chapters and routes a different model/temperature to each of nine tasks. See [`docs/PHASE9_ADVANCED_AI_INTELLIGENCE.md`](docs/PHASE9_ADVANCED_AI_INTELLIGENCE.md).
 - **Branches:** isolated timelines, states, secrets, chapters, and memory; compare, merge selected ideas, archive/restore, and promote with an archived backup of the original.
 - **World builder** (`#world`): the twelve-field world document (genre, history, geography, civilizations, cultures, languages, politics, technology, magic, species), the nine location kinds in a cycle-free hierarchy with secret places and reveal chapters, a searchable world bible of rules/lore/objects/history/character facts, and a timeline board with positions, dependencies, historical periods, flashbacks and alternate timelines.
 - **Story intelligence:** persistent retrieval before every AI generation ranks characters, world facts, rules, events, chapter-gated secrets, open plot threads and approved memory with visible scores and reasons; the continuity guardian adds eight world-level detectors (contradictory ages, characters in two places, timeline order, forgotten abilities, overlapping relationships, world-rule violations, premature secret reveals, repeated events) to the existing ten.
@@ -99,6 +100,7 @@ Text and image providers are selected through a modular adapter (`server/provide
 ## Safety and approval
 
 - AI-generated relationships are suggestions until a writer approves them.
+- Twists, what-ifs, ending versions, simulations and critiques are speculative drafts or labelled readings; they never edit a chapter. Selecting an ending records a preference, and a branch is created only by an explicit action.
 - Roleplay conversations never automatically change canon.
 - Generated scenes are drafts until explicitly approved and saved.
 - Branches never overwrite the main storyline without explicit promotion; the previous main branch is retained as a backup.
@@ -188,6 +190,7 @@ The root URL shows the cinematic landing page. The existing workspace remains at
 - [AI image generation studio (Phase 5)](docs/PHASE5_IMAGE_STUDIO.md)
 - [Manga studio (Phase 6)](docs/PHASE6_MANGA_STUDIO.md)
 - [Reader universe and publishing (Phase 7)](docs/PHASE7_READER_UNIVERSE.md)
+- [Advanced AI intelligence (Phase 9)](docs/PHASE9_ADVANCED_AI_INTELLIGENCE.md)
 - [Deployment and Docker](docs/DEPLOYMENT.md)
 - [Data migrations](docs/MIGRATIONS.md)
 - [Contributing](CONTRIBUTING.md)

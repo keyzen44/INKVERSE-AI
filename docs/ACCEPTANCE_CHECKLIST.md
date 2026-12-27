@@ -3,13 +3,13 @@
 This maps §18 of the product blueprint (“Final Product Acceptance
 Checklist”) onto the code that implements each item, the test that
 proves it, and the honest status. Statuses are **Done**, **Partial**
-(ships, with a documented limit) or **Not built**.
+(ships, with a documented limit) or **Not built**. Section 8 is the Phase 9
+extension for advanced AI intelligence (the original 48 criteria are unchanged).
 
 Last verified: 2026-12-26, branch `arena/973128f2-inkverse-ai`.
-Gates re-run for this table (Phase 7): `npm run typecheck`, `npm run build`,
-`npm test` (214/214), and `npm run test:ui` (smoke, manga, design/axe,
-104 interactions, dashboard, studio, character, world, image, manga studio,
-reader universe and publishing).
+Gates re-run for this table (Phase 9): `npm run typecheck`, `npm run build`,
+`npm test` (227/227), `npm run test:design` (128 axe scans, 15 routes,
+0 violations), and `npm run test:interactions` (110/110).
 
 ---
 
@@ -21,7 +21,7 @@ reader universe and publishing).
 | 1.2 | User can choose Writer, Reader or Both | Done | `roles` selector at signup (`src/Account.tsx`), defaulted and validated server-side in `server/accounts.js` |
 | 1.3 | User can switch roles later | Done (Phase 1 rework) | `PATCH /api/account` updates `role` any time. Roles are **preferences, not permissions**: the former 403 gate in `server/security.js` was removed, and access is decided by ownership (404 for another account's story). Covered by `tests/foundation.test.js` and `tests/platform.test.js`. |
 | 1.4 | Dashboard shows relevant features for each role | Done (Phase 1) | `src/Dashboard.tsx` + `GET /api/dashboard` show the workspace, continue-writing, characters, worlds, reading, saved stories, journal and notifications for every account; the preference is displayed and only changes emphasis, never access. UI-verified by `scripts/dashboard-ui.mjs`. |
-| 1.5 | Website works on desktop, tablet and mobile | Done (emulated viewports) | `npm run test:design` captures 14 routes at 1440/1280/1024/768/390/360 px, dark + light, asserting no horizontal overflow, no clipped controls, no broken images and axe WCAG A/AA clean (120 scans). No physical-device pass is claimed. |
+| 1.5 | Website works on desktop, tablet and mobile | Done (emulated viewports) | `npm run test:design` captures 15 routes at 1440/1280/1024/768/390/360 px, dark + light, asserting no horizontal overflow, no clipped controls, no broken images and axe WCAG A/AA clean (128 scans). No physical-device pass is claimed. |
 
 ## 2. AI writing — 7/7 Done
 
@@ -97,6 +97,27 @@ reader universe and publishing).
 | 7.6 | Documentation explains installation and configuration | Done | `README.md`, `docs/DEPLOYMENT.md`, `docs/API.md`, `AI_PROVIDERS.md`, `ARCHITECTURE.md`, `DATABASE_SCHEMA.md` |
 
 ---
+
+
+## 8. Advanced AI intelligence — 11/11 Done (Phase 9)
+
+| # | Criterion | Status | Evidence |
+|---|---|---|---|
+| 8.1 | Alternative plot developments from the existing storyline | Done | `POST /api/novels/:id/creative/twists`, `generateTwists`, `src/Intelligence.tsx`; saved as speculative drafts with canon basis and no manuscript write |
+| 8.2 | Explore alternative decisions without modifying the original storyline | Done | `POST …/creative/what-if`; response and record carry `originalStoryUnchanged: true`; test compares chapters byte-for-byte before/after |
+| 8.3 | Generate alternate endings preserved as separate versions | Done | `POST …/creative/endings/generate`, `PATCH/DELETE …/endings/:id`; one selected preference per branch, chapters never rewritten |
+| 8.4 | Track clues, hints, mysteries and future revelations | Done | `GET/POST/PATCH/DELETE …/creative/foreshadowing`; derives secrets, threads, timelines and mysteries, merges manual clues, and marks derived clues read-only |
+| 8.5 | Visualise emotional development across chapters | Done | `GET …/creative/emotional-graph`; per-chapter valence/intensity/tension with lexical evidence and character-state points; UI SVG plus accessible text description |
+| 8.6 | Simulate character behaviour from personality, motivations, history and knowledge | Done | `POST …/creative/simulations`; `safeCharacter` + chapter state + known secrets + bounded history; provider output redacted, local record deep-redacted |
+| 8.7 | Flag inconsistent character voices and unnatural dialogue | Done | `POST …/creative/dialogue-analysis`; speaker attribution and voice fingerprints; every flag is a question with a “not proof” caveat |
+| 8.8 | Critic evaluates plot, pacing, character development, dialogue, narration, originality indicators and readability | Done | `POST …/creative/critic`; findings, descriptive indicators, metrics and questions; no grades and no objective claims |
+| 8.9 | Alternative scenes and branching plotlines | Done | `POST …/creative/branch-plan`; plan first, then `createBranch: true` forks a separate branch and leaves the original/active line untouched |
+| 8.10 | AI memory optimization: context retrieval, summarization, relevance scoring and updates | Done | `GET …/creative/context` exposes scores/reasons; `POST …/memory/optimize|apply|summarize`; applied changes are reversible and previewed |
+| 8.11 | Different models for different tasks | Done | Nine `ai-tasks.js` profiles; request → task → identity → default resolution; `GET/PUT /api/ai/runtime` persists and survives restart |
+
+Phase 9 tests are in `tests/creative-intelligence.test.js` (13/13), including a
+real stub provider whose leaked future secret is discarded. See
+[`PHASE9_ADVANCED_AI_INTELLIGENCE.md`](./PHASE9_ADVANCED_AI_INTELLIGENCE.md).
 
 ## What is still honestly absent (not part of the 48, tracked as backlog)
 

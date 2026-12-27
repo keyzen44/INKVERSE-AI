@@ -63,11 +63,24 @@ try {
   check('neighbour stays in viewport', !!kaelAfter);
 
   // Phase 1 intelligence pages render inside the workspace shell.
-  for (const [navLabel, heading] of [['Story consistency', 'Story consistency'], ['Plot board', 'Plot board'], ['Project memory', 'Project memory']]) {
+  for (const [navLabel, heading] of [['Story consistency', 'Story consistency'], ['Plot board', 'Plot board'], ['Project memory', 'Project memory'], ['Creative intelligence', 'Creative intelligence']]) {
     await page.locator('.nav-item').filter({ hasText: navLabel }).click();
     await page.getByRole('heading', { name: heading, exact: true }).waitFor({ timeout: 10000 });
     check(`page renders: ${heading}`, true);
   }
+
+  // Creative intelligence tabs render both speculative and analytical surfaces.
+  for (const [tabLabel, marker] of [['Plot twists', 'Explore a twist'], ['Foreshadowing', 'Track a clue manually'], ['AI critic', 'AI critic — a second pair of eyes, not a judge'], ['Memory & models', 'What will the AI use?']]) {
+    await page.getByRole('tab', { name: tabLabel, exact: true }).click();
+    await page.getByRole('heading', { name: marker, exact: true }).waitFor({ timeout: 10000 });
+    check(`intelligence tab renders: ${tabLabel}`, true);
+  }
+
+  // The local engine must produce a visible, labelled draft through the real API.
+  await page.getByRole('tab', { name: 'Plot twists', exact: true }).click();
+  await page.getByRole('button', { name: 'Generate twist drafts' }).click();
+  await page.getByText('Speculative draft').first().waitFor({ timeout: 15000 });
+  check('intelligence generates a labelled local twist through the API', true);
 
   // Co-author panel: local summarise produces an accept/reject suggestion.
   await page.locator('.nav-item').filter({ hasText: 'Writing studio' }).click();

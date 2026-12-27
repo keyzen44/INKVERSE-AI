@@ -81,29 +81,41 @@ and **all `GET /api/reader/*`**.
 
 ## 3. Server module map
 
+Counts are `app.<method>` route registrations in each module (aliases included).
+The totals below are stable at Phase 9 and include account, journal and
+creative-intelligence surfaces.
+
 | Module | Routes | Responsibility |
 |---|---:|---|
-| `index.js` | 49 | Core story CRUD, chapters, branches, generation (+`/generate/stream` SSE), exports, publishing, assets, provider status/test, health |
+| `index.js` | 50 | Core story CRUD, chapters, branches, generation, exports, publishing, assets, provider status/test, health |
 | `studio3d.js` | 40 | 3D worlds, scenes, terrain/city generation, props, weather, characters/models, timeline 3D |
-| `intelligence.js` | 23 | Memory API (`/memories`, `/memory-context`, `/suggest`), consistency, plot versions, analysis |
-| `reader.js` | 21 | Public discovery, novel + manga reading projections, progress, library, preview tokens |
-| `reader-universe.js` | 24 | Phase 7 discovery (trending, categories, popular authors, recommendations), reading history, reading lists, shares, author follows and writer publishing workflow |
+| `creative-intelligence.js` | 29 | Phase 9 twists, what-ifs, endings, foreshadowing, emotion, simulation, dialogue, critic, context/memory optimization, branch planning |
+| `image-studio.js` | 26 | Phase 5 images, jobs, editing, storage, character locks, providers |
+| `world-builder.js` | 25 | Phase 4 world entities, maps, continuity and world analysis |
+| `reader-universe.js` | 24 | Phase 7 discovery, reading history/lists, shares, follows, publishing workflow |
+| `intelligence.js` | 23 | Memory, consistency, plot versions, analysis, suggestions |
+| `reader.js` | 21 | Public discovery, novel + manga reading, progress, preview tokens |
 | `rooms.js` | 19 | Collaboration rooms, membership, comments, suggestions, SSE presence |
+| `writing-studio.js` | 19 | Phase 2 streaming tools, structure, history, versions, runtime model settings |
 | `companion.js` | 16 | AI companion/assistant threads and persona state |
-| `accounts.js` | 14 | Registration, login, sessions, reset/verify, account update, deletion |
-| `manga.js` | 10 | Storyboard → panels → bubbles → publication, legacy page composition metadata |
-| `manga-studio.js` | 13 | Phase 6 chapter/scene/paragraph analysis → editable panels → illustration → publication |
-| `journal.js` | 12 | Phase 8 private journal: owner-only CRUD, calendar/search, encrypted payloads and attachments, export, secure deletion, consent-gated AI assistant |
+| `accounts.js` | 14 | Registration, login, sessions, reset/verify, account update/deletion |
+| `manga-studio.js` | 13 | Phase 6 analysis → panels → illustration → publication |
+| `character-lab.js` | 12 | Phase 3 character design/chat/consistency lab |
+| `journal.js` | 12 | Phase 8 private journal, encrypted payloads, export, consent-gated AI |
+| `manga.js` | 10 | Legacy storyboard, bubbles, page composition and publication |
 | `community.js` | 9 | Likes, follows, ratings, reviews, author profiles |
-| `studio.js` | 8 | Export renderers (MD/DOCX/EPUB/PDF/TXT), richer studio operations |
+| `foundation.js` | 8 | Phase 1 foundation/account bootstrap routes |
+| `studio.js` | 8 | Export renderers (MD/DOCX/EPUB/PDF/TXT), studio operations |
 | `consistency-lock.js` | 7 | Appearance locks, reference sheets, drift checks |
 | `characters.js` | 6 | Character CRUD, relationships, state snapshots |
-| `storage.js` | 4 | Uploads (local/S3), MIME sniffing, signed access |
 | `monetization.js` | 4 | Disabled-by-design payment surface |
+| `storage.js` | 4 | Uploads (local/S3), MIME sniffing, signed access |
 | `animatic.js` | 3 | Panel timing plan for the animatic player |
 
-**269 routes, zero duplicate method+path pairs.** API versioning does not exist; treat
-`/api/*` as the stable contract and add new endpoints rather than reshaping old ones.
+**402 routes, zero duplicate method+path pairs.** API versioning does not exist;
+treat `/api/*` as the stable contract and add new endpoints rather than
+reshaping old ones. Phase 9 added 29 registrations and no new route parameter
+shape outside the existing `/novels/:id/...` ownership gate.
 
 ## 4. Data model
 

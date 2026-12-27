@@ -182,6 +182,25 @@ Every journal route is owner-only. In accounts mode an unauthenticated request i
 
 **Attachments** are inline encrypted images inside the journal payload (PNG/JPEG/WebP, up to 1.8 MB each, three per entry, 2 MB total). They are never written as separate public files. **AI providers** receive journal text only through the explicit consent gates above; journal text never enters story memory, character profiles, public search, reader recommendations or publication.
 
+## Advanced AI intelligence (Phase 9)
+
+All routes are owner-scoped and branch-scoped (`?branchId=` or `branchId` in the body). They are fully documented in [PHASE9_ADVANCED_AI_INTELLIGENCE.md](PHASE9_ADVANCED_AI_INTELLIGENCE.md).
+
+- `GET /novels/:id/creative` — overview: saved counts, selected ending, canon snapshot, task configuration, provider status, capabilities and the speculative-draft caveat.
+- `GET/POST /novels/:id/creative/twists` — list/generate twists. Generation body: `{ premise?, chapterId?, count? 1–5, save?, branchId? }`; response includes `provider`, `model`, `warning`, `canon`, `filteredForCanon`.
+- `GET/POST /novels/:id/creative/what-if` — list/explore consequences. `{ decision | whatIf, chapterId?, count?, save? }`; always returns `originalStoryUnchanged: true`.
+- `GET/POST /novels/:id/creative/endings[/generate]` — separate ending versions. Generation: `{ tone?, count? 2–4 }`. `PATCH …/endings/:endingId { selected?, title?, summary?, beats?, notes? }` selects exclusively per branch; `DELETE` removes a version. Chapters are never rewritten.
+- `GET/POST /novels/:id/creative/foreshadowing` — derived secrets, threads, timelines and mysteries plus manual clues. `PATCH/DELETE …/foreshadowing/:clueId` edits/deletes manual clues only; derived clues point back to their source.
+- `GET /novels/:id/creative/emotional-graph` — per-chapter valence/intensity/tension/dominant emotion with lexical evidence and character-state points.
+- `GET/POST /novels/:id/creative/simulations` — character predictions. `{ characterId, situation, chapterId?, mode?: local|ai }`; prompt and saved record exclude secrets unknown to that character at the chapter.
+- `POST /novels/:id/creative/dialogue-analysis` — `{ chapterId?, text?, ai? }`; voice fingerprints, attribution issues and questions, optional subjective AI review.
+- `GET/POST /novels/:id/creative/critic` — structured subjective critique. `{ chapterId?, text?, focus?, ai? }`; indicators carry meanings and caveats, never grades.
+- `GET /novels/:id/creative/context?query=&chapterId=&limit=` — explainable retrieval preview (`items[].reason`/`score`, `promptLines`) for the selected chapter.
+- `POST /novels/:id/creative/memory/optimize|apply|summarize` — reversible memory suggestions, one-at-a-time application and extractive chapter summaries (`save: false` by default).
+- `POST /novels/:id/creative/branch-plan` — plan `{ decision, name?, chapterId?, createBranch? }`. Planning changes nothing; `createBranch: true` copies the selected branch into a separate branch at its latest chapter and leaves the original/active branch untouched.
+- `GET /novels/:id/creative/summary` — saved counts and canon snapshot.
+- `GET/PUT /api/ai/runtime` — runtime settings now include nine `tasks`/`taskConfig` profiles (`drafting`, `twists`, `what-if`, `endings`, `dialogue`, `critic`, `simulation`, `memory`, `branching`). Resolution is request override → task setting → identity setting → task default; temperatures clamp to 0–1.5.
+
 ## Reader and publishing
 
 - `GET /reader/authors/:authorId` — public author profile (pen name, bio, follower count, published novels only; no email).

@@ -20,7 +20,7 @@ Status legend — evidence is a file, route, test or QA harness, never a promise
 | **R** Redundant | Two or more implementations of one concept |
 
 Totals across the 122 feature rows below (recounted in Phase 1 — the Phase 0 summary was a rougher estimate):
-**F 81 · P 22 · B 0 · M 18 · R 1**. Phase 8 closed the journal privacy gap (rows 8.3–8.9, 8.11) and the audit's only **B**. Verification: typecheck PASS, 214/214 server tests, build PASS, UI suites including journal/axe — see
+**F 81 · P 22 · B 0 · M 18 · R 1**. Phase 8 closed the journal privacy gap (rows 8.3–8.9, 8.11) and the audit's only **B**. Phase 9 adds section 15 (12 rows) without changing the historical baseline counts. Verification: typecheck PASS, 227/227 server tests, build PASS, UI suites including journal/axe — see
 [`docs/PROJECT_AUDIT.md`](./PROJECT_AUDIT.md) §2 and [`docs/PHASE8_PRIVATE_JOURNAL.md`](./PHASE8_PRIVATE_JOURNAL.md).
 
 The blueprint's own §18 acceptance table (42 criteria) is mapped separately in
@@ -237,3 +237,25 @@ table needs correcting in light of this audit.
 5. **Multi-user data integrity (10.6, A1)** — last-write-wins whole-document storage blocks real collaboration.
 
 Everything else is polish that can ship incrementally without blocking the above.
+
+## 15. Module J — Advanced AI intelligence (Phase 9)
+
+| # | Requirement | Status | Evidence |
+|---|---|---|---|
+| 15.1 | Plot twist alternatives grounded in existing canon | F | `POST /api/novels/:id/creative/twists`; local + provider, canon filter, saved draft history |
+| 15.2 | What-if exploration without changing the original story | F | `POST …/creative/what-if`; `originalStoryUnchanged`, no branch writes |
+| 15.3 | Multiple endings as separate versions | F | `POST …/creative/endings/generate`, select/delete; version records only |
+| 15.4 | Foreshadowing / clue / mystery tracking | F | derived secrets, plot threads and timeline events plus manual clues; due/open/revealed summary |
+| 15.5 | Emotional development graph | F | per-chapter valence, intensity, tension and dominant emotion; character-state points |
+| 15.6 | Character simulation from profile, motivation, history and knowledge | F | local deterministic simulation and provider mode; hidden secrets excluded |
+| 15.7 | Dialogue consistency and naturalness flags | F | attribution + fingerprints; issues are questions, with an AI caveat |
+| 15.8 | Subjective AI critic across plot, pacing, character, dialogue, narration, originality and readability | F | indicators, evidence, confidence and questions; explicit no-grades framing |
+| 15.9 | Alternative scenes and branch planning | F | plan endpoint; explicit copy-to-branch action; original branch unchanged |
+| 15.10 | Context retrieval, summarization, relevance scoring and memory updates | F | context preview with per-item scores/reasons, extractive summaries, reversible optimize/apply |
+| 15.11 | Different models for different tasks | F | nine task profiles with inheritance and persistence; drafting stream uses the drafting profile |
+| 15.12 | Each module tested independently and canon-respecting AI verified | F | `tests/creative-intelligence.test.js` (13 tests, including stub-provider canon rejection) |
+
+Phase 9 does **not** close the older gap at 11.5 (no pgvector index / no vector
+column); it adds explainable weighted lexical + embedding scoring and
+memory-housekeeping actions, not a new vector database. Semantic retrieval
+remains a later upgrade.
