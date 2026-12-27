@@ -316,6 +316,7 @@ test('HTTP: providers/test and streaming generation endpoint (local engine)', as
   const response = await fetch(`${server.base}/novels/${id}/generate/stream`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: alice.cookie }, body: JSON.stringify({ prompt: 'Kael entered the citadel at dawn.', mode: 'Scene Expansion' }) });
   assert.equal(response.status, 200);
   assert.match(response.headers.get('content-type') || '', /text\/event-stream/);
+  assert.equal(response.headers.get('content-encoding'), null, 'SSE must not be buffered through the compressor');
   const body = await response.text();
   assert.match(body, /event: done/);
   assert.match(body, /"provider":"local"/);

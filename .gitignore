@@ -12,3 +12,8 @@ test-results/
 
 # Generated journal key when INKVERSE_JOURNAL_KEY is unset
 .journal-key
+
+# Production deployment secrets and local backups
+deploy/.env.production
+deploy/backups/
+!deploy/.env.production.example

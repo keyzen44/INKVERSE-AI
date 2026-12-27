@@ -1,0 +1,28 @@
+# Caddy terminates TLS, redirects HTTP to HTTPS, compresses responses and
+# proxies only to the private app service. Replace the domain with your own.
+{$INKVERSE_DOMAIN} {
+	encode gzip
+
+	# The app accepts up to 12 MB image-upload JSON; leave a small margin.
+	request_body {
+		max_size 16MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		-Server
+	}
+
+	reverse_proxy app:5173 {
+		health_uri /api/health/ready
+		health_interval 30s
+		health_timeout 5s
+		header_up X-Forwarded-Proto {scheme}
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

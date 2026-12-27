@@ -20,7 +20,7 @@ Status legend — evidence is a file, route, test or QA harness, never a promise
 | **R** Redundant | Two or more implementations of one concept |
 
 Totals across the 122 feature rows below (recounted in Phase 1 — the Phase 0 summary was a rougher estimate):
-**F 81 · P 22 · B 0 · M 18 · R 1**. Phase 8 closed the journal privacy gap (rows 8.3–8.9, 8.11) and the audit's only **B**. Phase 9 adds section 15 (12 rows) without changing the historical baseline counts. Verification: typecheck PASS, 227/227 server tests, build PASS, UI suites including journal/axe — see
+**F 81 · P 22 · B 0 · M 18 · R 1**. Phase 8 closed the journal privacy gap (rows 8.3–8.9, 8.11) and the audit's only **B**. Phase 9 adds section 15 (12 rows) without changing the historical baseline counts. Verification: typecheck PASS, 234/234 server tests, build PASS, 128 axe scans/0 violations, 110/110 interactions, 8/8 resilience checks — see
 [`docs/PROJECT_AUDIT.md`](./PROJECT_AUDIT.md) §2 and [`docs/PHASE8_PRIVATE_JOURNAL.md`](./PHASE8_PRIVATE_JOURNAL.md).
 
 The blueprint's own §18 acceptance table (42 criteria) is mapped separately in

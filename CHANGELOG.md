@@ -5,6 +5,38 @@ The platform has shipped in successive phases on top of the original writing
 studio; each phase landed behind the full test suite (server tests, typecheck,
 production build, Playwright UI checks).
 
+## 2026-12-27 — Phase 10: Professional QA and production release
+
+Release hardening, security coverage, measured performance and an operator-ready
+deployment kit. No user-facing feature was removed.
+
+- **Security tests** (`tests/release-qa.test.js`, `tests/postgres-engine.test.js`):
+  XSS payloads driven through chapter create/patch/reader/export; cross-account
+  IDOR across story, chapter, journal and file resources; CSRF via `Origin`,
+  `null` origin and `Sec-Fetch-Site`; private reader projection; prompt-injection
+  secret exfiltration against a loopback stub provider; API abuse bursts; and
+  SQL injection against PGlite's real PostgreSQL parser. All 234 server tests
+  pass.
+- **Rich-text fix**: `looksLikeHtml` now treats any tag-like sequence as markup,
+  so an `<img onerror>` payload can no longer bypass the server-side allowlist
+  rebuild. The reader/export still receive only rebuilt markup.
+- **Production performance**: Brotli/gzip compression for text responses, one-year
+  immutable caching for hashed build assets, and `no-cache` for the SPA shell.
+  On the same host, the overview route transfer fell from 2.84 MB to 1.89 MB
+  (writing 1.56 MB to 1.21 MB); 3D graph rendered at 60.5 FPS in headless
+  Chromium.
+- **Deployment kit** (`deploy/`): Caddy TLS/reverse-proxy config, production
+  Compose stack with a read-only app container and private PostgreSQL, hardened
+  env example, backup/restore scripts, and installation/production/backup/local-AI
+  guides.
+- **UI resilience** (`scripts/resilience-ui.mjs`): loading, API error/retry,
+  empty-library and mobile error-state checks (8/8), added to `npm run test:ui`.
+- **Verification**: typecheck PASS, build PASS, 234/234 server tests, 128 axe
+  scans/0 violations, 110/110 interactions, 8/8 resilience, `npm audit` 0
+  vulnerabilities. Docker build/TLS issuance and live provider/SMTP/S3 tests
+  remain explicitly untested in this sandbox.
+- Full report: [`docs/PHASE10_RELEASE_REPORT.md`](docs/PHASE10_RELEASE_REPORT.md).
+
 ## 2026-12-26 — Phase 9: Advanced AI intelligence
 
 A creative-intelligence workspace that tests possibilities without silently

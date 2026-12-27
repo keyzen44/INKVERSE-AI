@@ -21,7 +21,12 @@ const escapeHtml = value => String(value).replace(/&/g, '&amp;').replace(/</g, '
 const escapeAttr = value => String(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /** True when a string looks like it contains HTML markup rather than prose. */
-export const looksLikeHtml = value => typeof value === 'string' && /<(?:\/?)(?:p|div|br|h[1-6]|b|strong|i|em|u|ul|ol|li|blockquote|hr|span|script|style)\b/i.test(value);
+// Detect every standard HTML element, plus any tag carrying a potentially
+// dangerous attribute. Unknown bare words such as <OPEN> remain prose; a
+// payload such as <img onerror=...> or <custom-element onclick=...> cannot
+// bypass server-side normalisation merely because its tag is not allowlisted.
+const HTML_LIKE = /<\s*\/?\s*(?:a|abbr|article|aside|audio|b|base|blockquote|body|br|button|canvas|code|div|em|embed|fieldset|figcaption|figure|footer|form|h[1-6]|head|header|hr|html|i|iframe|img|input|label|li|link|main|math|meta|nav|noscript|object|ol|option|p|picture|pre|script|section|select|source|span|strong|style|svg|table|tbody|td|template|textarea|tfoot|th|thead|tr|u|ul|video)\b|<\s*[a-zA-Z][^>]*\s(?:on[a-z]+|style|href|src|class|id)\s*=|<!--/i;
+export const looksLikeHtml = value => typeof value === 'string' && HTML_LIKE.test(value);
 
 const MAX_INPUT = 400_000;
 const MAX_OUTPUT = 300_000;
