@@ -1,0 +1,82 @@
+/* Phase 4 — World builder. Tokens come from workspace.css. */
+
+.worldb-tabs { flex-wrap: wrap; margin-bottom: var(--space-4); }
+.worldb-tabs button { display: inline-flex; align-items: center; gap: 6px; }
+.worldb-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--space-4); align-items: start; }
+.worldb-grid > .card { min-width: 0; padding: var(--space-5); }
+.worldb-side { display: flex; flex-direction: column; gap: var(--space-3); }
+.worldb-side .card-heading { margin-bottom: 0; }
+.worldb-form { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+.worldb-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
+.worldb-rule { border: 0; border-top: 1px solid var(--border); margin: var(--space-2) 0; }
+.worldb-search { max-width: 420px; margin-bottom: var(--space-4); }
+
+/* world checklist */
+.worldb-checklist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: var(--font-size-sm); color: var(--muted); }
+.worldb-checklist li { display: flex; align-items: center; gap: 8px; line-height: 1.45; }
+.worldb-checklist li::before { content: '○'; color: var(--subtle); font-size: 12px; }
+.worldb-checklist li.done { color: var(--text); }
+.worldb-checklist li.done::before { content: '✓'; color: var(--teal); }
+
+/* locations */
+.worldb-tree, .worldb-tree ul { list-style: none; margin: 0; padding: 0; }
+.worldb-location { border-top: 1px solid var(--border); padding-top: var(--space-2); margin-top: var(--space-2); }
+.worldb-tree > .worldb-location:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
+.worldb-location-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-height: 40px; }
+.worldb-location-row strong { font-size: var(--font-size-sm); }
+.worldb-location-actions { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.worldb-location-actions select { min-height: 32px; padding: 4px 8px; font-size: var(--font-size-xs); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); max-width: 180px; }
+.worldb-location-kind { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; padding: 3px 7px; border-radius: 999px; border: 1px solid var(--border-strong); color: var(--muted); white-space: nowrap; }
+.worldb-location-kind.kind-secret { color: var(--amber); border-color: var(--amber); }
+.worldb-location-kind.kind-continent, .worldb-location-kind.kind-country { color: var(--teal); border-color: var(--teal); }
+
+/* bible */
+.worldb-bible-section { margin-top: var(--space-4); }
+.worldb-bible-section h3 { display: flex; align-items: center; gap: 8px; font-size: var(--font-size-sm); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.worldb-bible-section h3 span { font-size: 10px; padding: 1px 6px; border-radius: 999px; background: var(--surface-2); color: var(--muted); }
+.worldb-entry { border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-3); margin-top: var(--space-2); background: var(--surface); }
+.worldb-entry > div:first-child { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.worldb-entry p { margin: 6px 0 0; font-size: var(--font-size-sm); color: var(--muted); line-height: 1.55; overflow-wrap: anywhere; }
+.worldb-entry p.worldb-forbidden { color: var(--amber); }
+.worldb-entry-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; }
+
+/* timeline */
+.worldb-warnings { display: flex; flex-direction: column; gap: 6px; margin: var(--space-3) 0; padding: var(--space-3); border: 1px solid var(--amber); border-radius: var(--radius-md); background: color-mix(in srgb, var(--amber) 10%, transparent); }
+.worldb-warnings p { display: flex; gap: 8px; align-items: flex-start; margin: 0; font-size: var(--font-size-sm); color: var(--text); line-height: 1.5; }
+.worldb-warnings svg { color: var(--amber); flex: none; margin-top: 2px; }
+.worldb-timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); }
+.worldb-timeline li { border-left: 2px solid var(--border-strong); padding: 0 0 var(--space-2) var(--space-3); }
+.worldb-event-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.worldb-event-head strong { font-size: var(--font-size-sm); }
+.worldb-event-head .icon-button { margin-left: auto; }
+.worldb-timeline p { margin: 6px 0 0; font-size: var(--font-size-sm); color: var(--muted); line-height: 1.5; }
+.worldb-event-meta { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 6px; font-size: var(--font-size-xs); color: var(--muted); }
+.worldb-event-meta span { display: inline-flex; align-items: center; gap: 4px; }
+.worldb-periods { list-style: none; margin: 0 0 var(--space-2); padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.worldb-periods li { display: flex; justify-content: space-between; gap: 8px; font-size: var(--font-size-sm); padding: 5px 0; border-bottom: 1px dashed var(--border); }
+.worldb-periods span { color: var(--muted); font-size: var(--font-size-xs); }
+
+/* context preview */
+.worldb-toggle { display: flex; align-items: flex-start; gap: 8px; font-size: var(--font-size-sm); color: var(--muted); margin: var(--space-2) 0; line-height: 1.5; }
+.worldb-toggle input { margin-top: 3px; }
+.worldb-context { margin-top: var(--space-4); }
+.worldb-context-list { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.worldb-context-list li { border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-3); background: var(--surface); }
+.worldb-context-list li > div { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.worldb-context-list strong { font-size: var(--font-size-sm); }
+.worldb-context-list p { margin: 6px 0 0; font-size: var(--font-size-sm); color: var(--muted); line-height: 1.5; overflow-wrap: anywhere; }
+.worldb-context-list small { display: block; margin-top: 6px; font-size: var(--font-size-xs); color: var(--muted); }
+.worldb-score { margin-left: auto; font-variant-numeric: tabular-nums; font-size: var(--font-size-xs); color: var(--muted); }
+.worldb-context details { margin-top: var(--space-3); }
+.worldb-context summary { cursor: pointer; font-size: var(--font-size-sm); color: var(--muted); }
+.worldb-context pre { margin-top: var(--space-2); padding: var(--space-3); background: var(--surface-2); border-radius: var(--radius-md); font-size: var(--font-size-xs); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; }
+
+@media (max-width: 1100px) {
+  .worldb-grid { grid-template-columns: minmax(0, 1fr); }
+  .worldb-side { order: 2; }
+}
+@media (max-width: 640px) {
+  .worldb-grid > .card { padding: var(--space-4); }
+  .worldb-location-actions { width: 100%; margin-left: 0; }
+  .worldb-location-actions select { max-width: 100%; flex: 1 1 140px; }
+}

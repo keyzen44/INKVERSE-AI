@@ -22,6 +22,8 @@ const stringMap = (max = 2000) => (value, label) => { const result = object(valu
 const knowledgeMap = (value, label) => { const result = object(value, label); for (const [key, status] of Object.entries(result)) { identifier(key, label); if (!KNOWLEDGE.includes(status)) throw bad(label); } return result; };
 const assetTypes = ['Cover', 'Character portrait', 'Reference'];
 const eventTypes = ['Story event', 'Historical', 'Planned', 'Flashback', 'Future'];
+const locationKinds = ['continent', 'country', 'city', 'village', 'building', 'forest', 'mountain', 'ocean', 'secret'];
+const bibleEntryKinds = ['rule', 'magic', 'lore', 'object', 'history'];
 const chapterStatuses = ['Draft', 'In progress', 'Complete'];
 const scoreKeys = ['trust', 'emotionalStability', 'loyalty', 'confidence', 'motivation', 'physicalCondition'];
 const profileKeys = ['nickname','age','birthday','gender','pronouns','species','occupation','background','height','build','hair','eyes','facialFeatures','clothing','voice','bodyLanguage','distinguishingMarks','strengths','weaknesses','habits','fears','motivations','values','beliefs','emotionalTriggers','communicationStyle','childhood','internalConflicts','insecurities','defenseMechanisms','contradictions','vulnerabilities','desires','regrets','family','education','relationships','events','achievements','failures','secrets','secretIdentities','hiddenRelationships','secretMotivations','unrevealedBackstories','plannedBetrayals','futureRevelations','arcs','personalityChanges','relationshipChanges','emotionalProgression','turningPoints','appearance','personality','skills','abilities','goals','speechPatterns'];
@@ -206,6 +208,7 @@ const schemas = {
   'POST /api/novels/:id/structure/chapters': { structure: object },
   'POST /api/novels/:id/rough-work/analyze': { text: text(60000), chapterId: nullable(identifier) },
   'POST /api/novels/:id/rough-work/transform': { text: text(20000), chapterId: nullable(identifier), instruction: text(800) },
+  'POST /api/novels/:id/context/preview': { chapterId: nullable(identifier), query: text(2000), limit: integer(1, 50), includeHidden: boolValue },
   'POST /api/novels/:id/ai/tools/:tool': { chapterId: nullable(identifier), characterId: nullable(identifier), selection: text(8000), text: text(24000), instruction: text(1500), tone: text(120), model: text(120), temperature: finite(0, 1.5) },
   'POST /api/novels/:id/ai/history/:generationId/status': { status: choice(['accepted', 'rejected', 'dismissed']) },
   'DELETE /api/trash/:id': { confirm: boolValue },
@@ -222,9 +225,33 @@ const schemas = {
   'POST /api/novels/:id/relationships/:relationshipId/evolve': { chapter: integer(0, 10000), kind: choice(RELATIONSHIP_KINDS), label: text(100, 1), note: text(1000) },
   'POST /api/novels/:id/relationships': { from: identifier, to: identifier, label: text(100, 1), description: text(3000), strength: integer(0, 100), fromChapter: integer(0), toChapter: integer(0), kind: choice(RELATIONSHIP_KINDS) },
   'PATCH /api/novels/:id/relationships/:relationshipId': { label: text(100, 1), description: text(3000), status: choice(['approved', 'suggested', 'rejected']), strength: integer(0, 100), fromChapter: integer(0), toChapter: integer(0), kind: choice(RELATIONSHIP_KINDS) },
+
+  // Phase 4 — world builder and story intelligence
+  'PUT /api/novels/:id/world': {
+    name: text(160), description: text(4000), genre: text(80), history: text(6000), geography: text(6000),
+    civilizations: list(text(120), 40, false), cultures: list(text(120), 40, false), languages: list(text(120), 40, false),
+    politics: text(4000), technology: text(4000), magic: text(6000), species: list(text(120), 40, false),
+  },
+  'POST /api/novels/:id/locations': { name: text(160, 1), description: text(3000), kind: choice(locationKinds), parentId: nullable(identifier), secret: boolValue, revealChapter: nullable(integer(1, 100000)), region: text(120) },
+  'PATCH /api/novels/:id/locations/:locationId': { name: text(160, 1), description: text(3000), kind: choice(locationKinds), parentId: nullable(identifier), secret: boolValue, revealChapter: nullable(integer(1, 100000)), region: text(120) },
+  'POST /api/novels/:id/world-bible/entries': { kind: choice(bibleEntryKinds), title: text(160, 1), summary: text(5000), detail: text(4000), forbidden: list(text(160), 20, false), chapterId: nullable(identifier) },
+  'PATCH /api/novels/:id/world-bible/entries/:entryId': { kind: choice(bibleEntryKinds), title: text(160, 1), summary: text(5000), detail: text(4000), forbidden: list(text(160), 20, false), chapterId: nullable(identifier) },
+  'POST /api/novels/:id/timeline/events': { title: text(200, 1), chapter: integer(1, 100000), date: text(120), description: text(5000), type: choice(eventTypes), order: nullable(finite(0, 100000)), importance: integer(1, 5), flashback: boolValue, periodId: nullable(identifier), timelineId: identifier, locationId: nullable(identifier), characterIds: list(identifier, 60, false), entityIds: list(identifier, 100, false), dependsOn: list(identifier, 50, false) },
+  'PATCH /api/novels/:id/timeline/events/:eventId': { title: text(200, 1), chapter: integer(1, 100000), date: text(120), description: text(5000), type: choice(eventTypes), order: nullable(finite(0, 100000)), importance: integer(1, 5), flashback: boolValue, periodId: nullable(identifier), timelineId: identifier, locationId: nullable(identifier), characterIds: list(identifier, 60, false), entityIds: list(identifier, 100, false), dependsOn: list(identifier, 50, false) },
+  'POST /api/novels/:id/timeline/events/:eventId/dependencies': { dependsOn: list(identifier, 50, false) },
+  'POST /api/novels/:id/timeline/periods': { name: text(160, 1), description: text(3000), start: text(120), end: text(120) },
+  'PATCH /api/novels/:id/timeline/periods/:periodId': { name: text(160, 1), description: text(3000), start: text(120), end: text(120) },
+  'POST /api/novels/:id/timeline/timelines': { name: text(160, 1), description: text(3000), basedOn: nullable(identifier), branchChapter: nullable(integer(1, 100000)) },
+  'PATCH /api/novels/:id/timeline/timelines/:timelineId': { name: text(160, 1), description: text(3000), basedOn: nullable(identifier), branchChapter: nullable(integer(1, 100000)) },
 };
 const required = {
   'POST /api/novels': ['title'], 'POST /api/novels/:id/entities': ['name', 'type'], 'POST /api/novels/:id/relationships': ['from', 'to', 'label'], 'POST /api/novels/:id/secrets': ['title'], 'POST /api/novels/:id/vault': ['title'], 'POST /api/novels/:id/chapters': ['title'], 'POST /api/novels/:id/chat': ['characterId', 'message'], 'POST /api/novels/:id/chat/:messageId/notes': ['characterId'], 'POST /api/novels/:id/chat/:messageId/canon': ['characterId'], 'POST /api/novels/:id/branches': ['name'], 'POST /api/novels/:id/branches/:branchId/merge': ['ideas'], 'POST /api/novels/:id/events': ['title'], 'POST /api/novels/:id/memory': ['text'], 'POST /api/novels/:id/assets': ['name', 'url'], 'POST /api/novels/:id/memories': ['title', 'body'], 'POST /api/novels/:id/plot': ['name'], 'POST /api/novels/:id/plot/:versionId/nodes': ['title'], 'POST /api/novels/:id/plot/:versionId/nodes/:nodeId/connect': ['targetNodeId'], 'POST /api/novels/:id/plot/:versionId/nodes/:nodeId/disconnect': ['targetNodeId'], 'POST /api/novels/:id/coauthor': ['action'], 'POST /api/novels/:id/worlds3d': ['name'], 'POST /api/novels/:id/worlds3d/:worldId/objects': ['name'], 'PUT /api/novels/:id/worlds3d/:worldId/layout': ['objects'], 'POST /api/novels/:id/worlds3d/:worldId/objects/:objectId/connect': ['targetObjectId'], 'POST /api/novels/:id/worlds3d/:worldId/objects/:objectId/disconnect': ['targetObjectId'], 'POST /api/novels/:id/characters/:characterId/design/outfits': ['name', 'params'], 'POST /api/novels/:id/scenes3d/from-template': ['templateId'],
+  'POST /api/novels/:id/locations': ['name'],
+  'POST /api/novels/:id/world-bible/entries': ['kind', 'title'],
+  'POST /api/novels/:id/timeline/events': ['title'],
+  'POST /api/novels/:id/timeline/events/:eventId/dependencies': ['dependsOn'],
+  'POST /api/novels/:id/timeline/periods': ['name'],
+  'POST /api/novels/:id/timeline/timelines': ['name'],
   'POST /api/rooms': ['novelId', 'name'],
   'POST /api/rooms/:roomId/invites': ['email'],
   'POST /api/rooms/:roomId/invites/accept': ['token'],

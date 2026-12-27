@@ -102,13 +102,13 @@ await page.locator('.nav-item').filter({ hasText: 'Timeline', hasNotText: '3D' }
 await page.getByRole('heading', { name: 'Timeline', exact: true }).waitFor();
 await page.screenshot({ path: 'artifacts/timeline.png', fullPage: true });
 await page.locator('.nav-item').filter({ hasText: 'World bible' }).click();
-await page.getByRole('heading', { name: 'World bible', exact: true }).waitFor();
+await page.getByRole('heading', { name: 'World builder', exact: true }).waitFor();
 await page.screenshot({ path: 'artifacts/world.png', fullPage: true });
 await page.locator('.nav-item').filter({ hasText: 'Assets & visuals' }).click();
 await page.getByRole('heading', { name: 'Assets & visuals', exact: true }).waitFor();
 await page.screenshot({ path: 'artifacts/assets.png', fullPage: true });
 await page.locator('.nav-item').filter({ hasText: 'Overview' }).click();
-const views = [['Overview','The Last Ember'], ['Story graph','Story knowledge graph'], ['Characters','Characters'], ['Secrets & knowledge','Secret knowledge matrix'], ['Timeline','Timeline'], ['Story branches','Story branches'], ['Writing studio','Writing studio'], ['Character lab','Character lab'], ['World bible','World bible'], ['Assets & visuals','Assets & visuals'], ['Personal journal','Personal journal']];
+const views = [['Overview','The Last Ember'], ['Story graph','Story knowledge graph'], ['Characters','Characters'], ['Secrets & knowledge','Secret knowledge matrix'], ['Timeline','Timeline'], ['Story branches','Story branches'], ['Writing studio','Writing studio'], ['Character lab','Character lab'], ['World bible','World builder'], ['Assets & visuals','Assets & visuals'], ['Personal journal','Personal journal']];
 for (const [width, height] of [[1366,768],[768,1024],[390,844]]) {
   await page.setViewportSize({ width, height });
   for (const [label, heading] of views) { await navigate(label); await page.getByRole('heading', { name: heading, exact: true }).first().waitFor(); await noOverflow(); if (width === 390 && label === 'Writing studio') { const picker = page.getByRole('combobox', { name: 'Choose chapter', exact: true }); await picker.waitFor({ state: 'visible' }); await picker.selectOption('ch3'); await page.waitForFunction(() => document.querySelector('input[aria-label="Chapter title"]')?.value === 'The Price of a Name'); await picker.selectOption('ch4'); await page.waitForFunction(() => document.querySelector('input[aria-label="Chapter title"]')?.value === 'The Crown Beneath'); } if (width === 390 && label === 'Secrets & knowledge') { const matrix = page.locator('.matrix-scroll'); assert.ok(await matrix.evaluate(e => e.scrollWidth > e.clientWidth)); await matrix.focus(); await matrix.press('ArrowRight'); await page.waitForFunction(() => document.querySelector('.matrix-scroll')?.scrollLeft > 0); } }

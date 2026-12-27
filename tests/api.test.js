@@ -23,7 +23,7 @@ process.on('exit', () => { server?.kill(); fs.rmSync(directory, { recursive: tru
 test('API keeps graph suggestions, knowledge, drafts, and branches connected', async t => {
   await t.test('loads a structured story and detects conflicts', async () => {
     const { status, data } = await request('/novels/last-ember');
-    assert.equal(status, 200); assert.equal(data.stats.entities, 12); assert.equal(data.conflicts.length, 3);
+    assert.equal(status, 200); assert.equal(data.stats.entities, 17); assert.equal(data.conflicts.length, 3);
   });
   await t.test('manual entities and connections are persisted; suggestions require approval', async () => {
     const created = await request('/novels/last-ember/entities', 'POST', { name: 'The Glass Key', type: 'Object', description: 'A key that remembers doors.' });

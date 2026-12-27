@@ -70,6 +70,8 @@ npm run test:ui
 - **Writing studio:** eight-stage pipeline, 15 writing modes plus custom direction, eight adjustable controls, structured scene plans, continuity checks, and writer-approved drafts.
 - **AI writer studio** (`#aiStudio`): rich-text editor with headings, dialogue, scene breaks, find/replace and autosave; a rough-work analyser that works offline; twelve streaming AI tools (grammar, narration, dialogue, description, emotion, pacing, suspense, rewrite, continue, alternatives, summary→scenes, titles) shown side-by-side for accept/reject/regenerate/undo; an editable premise → acts → chapters → scenes structure generator; recoverable story deletion; provider settings for Ollama and OpenAI-compatible servers with a real connection test and per-story generation history. Manual writing never needs a model, and no suggestion is ever applied automatically.
 - **Branches:** isolated timelines, states, secrets, chapters, and memory; compare, merge selected ideas, archive/restore, and promote with an archived backup of the original.
+- **World builder** (`#world`): the twelve-field world document (genre, history, geography, civilizations, cultures, languages, politics, technology, magic, species), the nine location kinds in a cycle-free hierarchy with secret places and reveal chapters, a searchable world bible of rules/lore/objects/history/character facts, and a timeline board with positions, dependencies, historical periods, flashbacks and alternate timelines.
+- **Story intelligence:** persistent retrieval before every AI generation ranks characters, world facts, rules, events, chapter-gated secrets, open plot threads and approved memory with visible scores and reasons; the continuity guardian adds eight world-level detectors (contradictory ages, characters in two places, timeline order, forgotten abilities, overlapping relationships, world-rule violations, premature secret reveals, repeated events) to the existing ten.
 - **World bible and visuals:** connected locations, objects, organizations, rules, abilities, mysteries, plot threads, and image assets.
 - **Manga studio and reader:** convert a chapter into a storyboard, generate panel artwork with character appearance locks, compose speech/thought/narration/SFX bubbles separately from the art, publish the chapter, and read it page-by-page or as a continuous webtoon with zoom, direction, bookmarks and per-reader progress. Export as PNG/JPEG pages (ZIP), chapter PDF or a webtoon strip.
 - **Reading experience:** discover by genre/format, follow authors, bookmark, take spoiler-safe notes and highlights, and tune typography (size, typeface, line spacing, theme).
@@ -179,6 +181,7 @@ The root URL shows the cinematic landing page. The existing workspace remains at
 - [API documentation](docs/API.md)
 - [Advanced AI writer studio (Phase 2)](docs/PHASE2_AI_STUDIO.md)
 - [Character lab (Phase 3)](docs/PHASE3_CHARACTER_LAB.md)
+- [World builder and story intelligence (Phase 4)](docs/PHASE4_WORLD_BUILDER.md)
 - [Deployment and Docker](docs/DEPLOYMENT.md)
 - [Data migrations](docs/MIGRATIONS.md)
 - [Contributing](CONTRIBUTING.md)

@@ -32,6 +32,8 @@ import crypto from 'node:crypto';
 import { fail } from './security.js';
 import { providerChat, providerChatStream, providerModels, providerStatus, textProviderConfig } from './providers.js';
 import { retrieveMemories } from './memory.js';
+import { buildContext, retrievalLines } from './retrieval.js';
+import { embed, persistEmbeddings } from './embeddings.js';
 import { validateRequest } from './validation.js';
 import { analyzeRoughWork } from './rough-work.js';
 import { countWords, richTextToPlain } from './richtext.js';
@@ -225,8 +227,16 @@ export function buildStoryContext(store, req, novel, branch, body = {}) {
     ? retrieveMemories(novel.memories, `${body.instruction || ''} ${text}`, { limit: 4 }).map(({ memory }) => memory)
     : [];
   const structure = novel.structure || null;
+  // Phase 4 — persistent story memory: the chapter decides which secrets and
+  // timeline beats are in scope, the passage decides what is relevant.
+  const retrievalChapter = Number(chapter?.number) || (chapters.length ? Math.max(...chapters.map(item => Number(item.number) || 0)) : 1);
+  const retrieval = buildContext({
+    novel, data: branch.data, chapter: retrievalChapter,
+    query: `${body.instruction || ''} ${chapter?.title || ''} ${text}`.slice(0, 3000),
+    limit: 14,
+  });
   return {
-    novel, branch, chapter, chapterText, text, selection, character, memories, structure,
+    novel, branch, chapter, chapterText, text, selection, character, memories, structure, retrieval,
     storyLines: [
       formatLine('Story', `${novel.title} (${novel.genre || 'unclassified'})`),
       formatLine('Story description', novel.description, 800),
@@ -243,6 +253,7 @@ export function buildStoryContext(store, req, novel, branch, body = {}) {
     ].filter(Boolean) : [],
     castLine: entities.length ? `Cast: ${entities.slice(0, 8).map(entity => `${entity.name}${entity.role ? ` (${entity.role})` : ''}`).join(', ')}` : '',
     memoryLines: memories.map(memory => `- [${memory.kind}] ${memory.title}: ${String(memory.body || '').slice(0, 300)}`),
+    retrievalLines: [...retrievalLines(retrieval), ...memories.map(memory => `- [memory] ${memory.title}: ${String(memory.body || '').slice(0, 300)}`)],
   };
 }
 
@@ -252,7 +263,7 @@ function systemPrompt(context) {
     'The author keeps control: never say that changes were applied, never address the reader, and return only the requested material.',
     'Match the voice of the supplied prose. Never contradict the story bible or the approved synopsis.',
     'POV knowledge boundaries apply: do not state anything the viewpoint character cannot know yet, and never expose a character\'s hidden identity as fact.',
-    context.memoryLines.length ? `Author-approved project memory (use only what is relevant):\n${context.memoryLines.join('\n')}` : '',
+    context.retrievalLines?.length ? `Retrieved story memory for chapter ${context.retrieval?.chapter ?? 'this point'} (use only what is relevant; keep every fact consistent with it):\n${context.retrievalLines.join('\n')}` : '',
     context.castLine,
   ].filter(Boolean).join('\n');
 }
@@ -538,6 +549,27 @@ export function attachWritingStudio(app, store) {
     if (!textProviderConfig().configured) throw Object.assign(fail(503, 'That writing tool needs a configured AI provider. Manual writing, structure templates and rough-work analysis all work without one.'), { code: 'provider_unconfigured' });
     const messages = buildToolMessages(tool, context, req.body || {});
     await streamGeneration({ req, res, novel, tool, chapter: context.chapter, messages, inputChars: context.text.length });
+  }));
+
+  /** Preview exactly which memories, world facts and secrets the model will get. */
+  app.post('/api/novels/:id/context/preview', route(async (req, res) => {
+    const novel = store.novel(req.params.id);
+    const branch = store.branch(novel, req.query.branchId || req.body?.branchId);
+    const chapters = branch.data.chapters || [];
+    const chapter = req.body?.chapterId ? chapters.find(item => item.id === req.body.chapterId) : null;
+    if (req.body?.chapterId && !chapter) throw fail(404, 'Chapter not found.');
+    const chapterNumber = Number(chapter?.number) || (chapters.length ? Math.max(...chapters.map(item => Number(item.number) || 0)) : 1);
+    const context = buildContext({
+      novel, data: branch.data, chapter: chapterNumber,
+      query: String(req.body?.query || ''),
+      limit: Number(req.body?.limit) || 12,
+      includeHidden: req.body?.includeHidden === true,
+    });
+    // Best-effort: keep a vector copy when PostgreSQL has pgvector. Never blocks.
+    const persisted = await persistEmbeddings(store, novel.id, context.items.map(item => ({
+      id: item.id, kind: item.kind, text: `${item.title} ${item.excerpt}`, vector: embed(`${item.title} ${item.excerpt}`),
+    })));
+    res.json({ ...context, chapterId: chapter?.id || null, lines: retrievalLines(context), vector: persisted });
   }));
 
   async function streamGeneration({ req, res, novel, tool, chapter, messages, inputChars }) {

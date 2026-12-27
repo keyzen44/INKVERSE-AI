@@ -9,7 +9,7 @@ const data = () => makeSeed().branches[0].data;
 test('seed has connected entities and suggestions stay unapproved', () => {
   const story = makeSeed();
   const d = story.branches[0].data;
-  assert.equal(d.entities.length, 12);
+  assert.equal(d.entities.length, 17);
   assert.equal(d.relationships.filter(r => r.status === 'approved').length, 16);
   assert.equal(d.relationships.filter(r => r.status === 'suggested').length, 3);
   for (const r of d.relationships) { assert.ok(d.entities.some(e => e.id === r.from)); assert.ok(d.entities.some(e => e.id === r.to)); }

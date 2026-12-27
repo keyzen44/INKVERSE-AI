@@ -30,6 +30,15 @@ destructively) and backs up the previous file to `<INKVERSE_DATA_FILE>.bak`:
   (newest 40 generations). Additive; older documents backfill empty values on
   boot and the previous file is copied to `<INKVERSE_DATA_FILE>.bak`.
 
+- **v9 unchanged** (world builder and story intelligence) — Phase 4 adds no
+  top-level store keys either. The world document (`data.world`), the twelve
+  world fields, historical periods (`data.periods`), alternate timelines
+  (`data.timelines`) and the extended timeline event fields (order,
+  dependencies, periods, flashbacks, timeline tags) all live inside
+  `branches.data`, and locations stay `Location` entities with added
+  `locationKind`/`parentId`/`secret`/`revealChapter` fields. Existing documents
+  are normalised on read (`ensureWorldData`), so nothing needs backfilling.
+
 - **v9 unchanged** (character lab) — Phase 3 adds no top-level store keys. The
   character lab writes into existing documents: character `profile` and
   `psychology` maps, `lab.visual` / `lab.simulations` on the character, and the
@@ -95,6 +104,14 @@ provides genuine benefit; hot entities are additionally indexed relationally.
   (community collections in jsonb). The JSON store schema moved to
   **v7** (novels gain `characterLocks`, `rooms`; the store gains
   `companion` and `collections` — additive, backfilled on boot).
+
+- **009_world_intelligence** — Phase 4: opt-in vector storage for persistent
+  story memory. Creates `context_embeddings` (`novel_id`, `item_id`, `kind`,
+  `body`, `embedding vector(256)`, `updated`) and a cosine index **only when the
+  `vector` extension is available**; every step is guarded so the migration
+  succeeds on databases without pgvector. Retrieval keeps working in process
+  and `POST /api/context/vector/setup` can retry later. The JSON store schema
+  stays at **v9** because all world data lives inside `branches.data`.
 
 ## Backup & restore
 

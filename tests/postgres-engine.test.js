@@ -104,7 +104,7 @@ test('migrations 001-003 apply against real PostgreSQL and are idempotent', { sk
   const pool = await engine();
   t.after(() => pool.end().catch(() => {}));
   const first = await runMigrations(pool);
-  assert.deepEqual(first.ran, ['001_core', '002_indexes', '003_normalize', '004_intelligence', '005_phase2', '006_phase3', '007_foundation', '008_writing_studio']);
+  assert.deepEqual(first.ran, ['001_core', '002_indexes', '003_normalize', '004_intelligence', '005_phase2', '006_phase3', '007_foundation', '008_writing_studio', '009_world_intelligence']);
   const second = await runMigrations(pool);
   assert.deepEqual(second.ran, []);
   const { rows } = await pool.query("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename");

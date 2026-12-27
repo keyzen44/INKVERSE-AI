@@ -5,6 +5,50 @@ The platform shipped in three phases on top of the original writing studio;
 each phase landed behind the full test suite (server tests, typecheck,
 production build, Playwright UI checks).
 
+## 2026-12-26 — Phase 4: world builder and story intelligence
+
+A connected fictional universe on top of the story graph, plus the memory and
+continuity machinery that keeps generated prose inside it.
+
+- **World document** (`src/WorldBible.tsx`, `server/world-builder.js`, sidebar
+  **World bible** → `#world`): twelve editable fields — name, description,
+  genre, historical background, geography, civilizations, cultures, languages,
+  political systems, technology, magic systems and species — with completeness
+  tracking and partial saves that never wipe other fields.
+- **Locations**: the nine requested kinds (continent, country, city, village,
+  building, forest, mountain, ocean, secret), a cycle-free parent hierarchy,
+  secret flags and reveal chapters, and author-facing warnings for missing
+  parents and loops. Locations stay graph entities, so every existing surface
+  reads them.
+- **World bible**: one aggregated repository of world rules (world/magic/lore
+  with forbidden phrases), character facts, locations, relationships, timeline
+  and historical events, objects and lore, searchable by keyword.
+- **Timeline management**: chronological ordering by position, event
+  dependencies with loop rejection, character participation, location links,
+  historical periods, flashbacks anchored to periods, and alternate timelines
+  with per-branch boards and warnings for order conflicts.
+- **Continuity guardian**: eight new detectors inside the existing analyzer —
+  contradictory ages, a character in two places at once, timeline cycles and
+  inverted dependencies, forgotten abilities, overlapping relationship kinds,
+  world-rule violations and contradictory rules, secrets on the page before
+  their reveal chapter, and repeated/conflicting events. Each issue names the
+  chapter, entities, evidence and a suggested resolution.
+- **Persistent AI memory**: retrieval now ranks characters, world facts, rules,
+  locations, events, chapter-gated secrets, unresolved plot threads and
+  approved memory before every AI tool, with deterministic 256-dimension local
+  embeddings, per-item scores and human reasons, and a
+  `POST /novels/:id/context/preview` endpoint plus an **AI context** tab that
+  shows exactly what the model will be told.
+- **pgvector, optional**: `GET /api/context/vector/status` and admin
+  `POST /api/context/vector/setup` create `context_embeddings` when the
+  database supports vectors; otherwise retrieval stays in process and the JSON
+  store remains the source of truth (schema **v9** unchanged, migration
+  `009_world_intelligence.sql`).
+- **Tests**: `tests/world.test.js` (8 tests: world data, locations, bible,
+  timeline, seeded contradictions, timeline ordering, retrieval accuracy and
+  gating, cross-account isolation) and `scripts/world-ui.mjs` (Playwright + axe
+  at 1440 px and 390 px). `npm test` 176/176; the full UI suite passes.
+
 ## 2026-12-26 — Phase 3: character lab
 
 An advanced character creation and management system. Manual work needs no

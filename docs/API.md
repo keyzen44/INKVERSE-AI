@@ -314,3 +314,44 @@ Built on the existing reader community items (comments/reviews/ratings/likes/fol
 - `GET /api/monetization/status` — `{ provider, mode, configured, legalTaxConfirmed, ready, enabled, blockers }` (configuration booleans only; secrets never returned). Blockers: no provider (`INKVERSE_PAYMENTS_PROVIDER`), missing Stripe key, or legal/tax not acknowledged (`INKVERSE_LEGAL_TAX_CONFIRMED=1`).
 - `GET /api/novels/:id/monetization`; `PATCH …/monetization/settings { supportIntent, message }` — enabling support is refused (400 + blockers) until ready.
 - `POST …/monetization/checkout-intent { amountCents? }` — 403 when support is off, 503 `payments_disabled` when not ready, sandbox-mode intent (no charges) when the sandbox provider is ready, 503 `provider_not_wired` for live providers. The validated body accepts no card fields — raw card data cannot be submitted or stored.
+
+## Phase 4 — world builder and story intelligence (`server/world-builder.js`)
+
+All routes are branch-scoped (`?branchId=` or `branchId` in the body) and
+owner-scoped like the rest of `/api/novels/*`.
+
+### World document and locations
+
+- `GET /novels/:id/world` → `{ world (12 fields), fields[], completeness, updated, locations, timeline }`.
+- `PUT /novels/:id/world` — partial update of `name, description, genre, history, geography, civilizations[], cultures[], languages[], politics, technology, magic, species[]`. Omitted fields keep their value; unknown fields 400.
+- `GET /novels/:id/locations` → `{ locations[], tree[], kinds[], warnings[], counts }`.
+- `POST /novels/:id/locations` `{ name, kind: continent|country|city|village|building|forest|mountain|ocean|secret, description?, parentId?, secret?, revealChapter?, region? }`; `PATCH/DELETE …/locations/:locationId`. Loops and self-parents 400; unknown parents 404; deleting a parent reparents its children.
+
+### World bible
+
+- `GET /novels/:id/world-bible?q=` → `{ sections[], items[], counts, total }` across world rules (world/magic/lore), character facts, locations, approved relationships, timeline events, historical events and objects.
+- `POST …/world-bible/entries` `{ kind: rule|magic|lore|object|history, title, summary?, detail?, forbidden[]?, chapterId? }`; `PATCH/DELETE …/entries/:entryId`.
+
+### Timeline
+
+- `GET /novels/:id/timeline-board?timeline=main|all|:timelineId` → ordered events with `dependsOnTitles`, characters, period/location/timeline names, `periods[]`, `timelines[]` and `warnings[]` (`dependency-cycle`, `dependency-after`, `missing-dependency`, `flashback-without-period`, `missing-period`).
+- `POST/PATCH/DELETE …/timeline/events[/:eventId]` `{ title, chapter, date?, description?, type: Story event|Historical|Planned|Flashback|Future, order?, importance?, flashback?, periodId?, timelineId?, locationId?, characterIds[]?, entityIds[]?, dependsOn[]? }`. Dependency loops and self-dependencies are 400 and never half-applied.
+- `POST …/timeline/events/:eventId/dependencies { dependsOn[] }`.
+- `GET/POST/PATCH/DELETE …/timeline/periods[/:periodId]` `{ name, description?, start?, end? }`; deleting a period clears it from events.
+- `GET/POST/PATCH/DELETE …/timeline/timelines[/:timelineId]` `{ name, description?, basedOn?, branchChapter? }`; `main` cannot be renamed or deleted, and deleting an alternate timeline removes its events only.
+
+### Retrieval and vector storage
+
+- `POST /novels/:id/context/preview` `{ chapterId?, query?, limit? 1–50, includeHidden? }` → ranked `items[]` (`score`, `lexical`, `semantic`, `reason`, `secret`, `hidden`), `counts`, `chapter`, `embedding`, `lines[]`, `vector { stored, storage }`. Secrets appear only when `actualChapter || plannedChapter <= chapter` unless `includeHidden` is true (author preview).
+- `GET /api/context/vector/status` → `{ available, storage: in-process|pgvector, reason?, model: local-hash-256, dimensions: 256 }`; never throws.
+- `POST /api/context/vector/setup` (admin) → creates the `vector` extension and `context_embeddings`; 400 `postgres_required` on the JSON store, 409 `pgvector_unavailable` when the database cannot support it.
+
+### Continuity guardian
+
+`GET /novels/:id/consistency` and `POST …/consistency/analyze` now include the
+Phase 4 issue kinds documented in [PHASE4_WORLD_BUILDER.md](PHASE4_WORLD_BUILDER.md#5-story-continuity-guardian):
+`age-inconsistency`, `location-conflict`, `timeline-cycle`, `timeline-order`,
+`timeline-missing-dependency`, `timeline-unknown-period`,
+`timeline-unknown-branch`, `flashback-without-period`, `forgotten-ability`,
+`relationship-conflict`, `world-rule-violation`, `world-rule-conflict`,
+`secret-known-early` and `duplicate-event`.
