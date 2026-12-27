@@ -7,7 +7,7 @@ Thank you for helping build a creative, privacy-first writing platform.
 1. Use Node.js 22 or newer.
 2. Run `npm ci` and `npm run dev`.
 3. Keep changes incremental and preserve existing routes and user content.
-4. Run `npm run typecheck`, `npm test`, `npm run build`, and `npm run test:ui` before opening a pull request.
+4. Run `npm run typecheck`, `npm test`, `npm run build`, and `npm run test:ui` before opening a pull request. UI changes also need `npm run test:resilience` for loading/error/empty states.
 5. Use isolated `INKVERSE_DATA_FILE` paths for tests. Never commit `data/store.json`, credentials, or private writing.
 
 ## Pull requests

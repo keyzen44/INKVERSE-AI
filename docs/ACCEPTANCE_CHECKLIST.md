@@ -6,10 +6,12 @@ proves it, and the honest status. Statuses are **Done**, **Partial**
 (ships, with a documented limit) or **Not built**. Section 8 is the Phase 9
 extension for advanced AI intelligence (the original 48 criteria are unchanged).
 
-Last verified: 2026-12-26, branch `arena/973128f2-inkverse-ai`.
-Gates re-run for this table (Phase 9): `npm run typecheck`, `npm run build`,
-`npm test` (227/227), `npm run test:design` (128 axe scans, 15 routes,
-0 violations), and `npm run test:interactions` (110/110).
+Last verified: 2026-12-27, branch `arena/973128f2-inkverse-ai` (Phase 10).
+Gates re-run for this table: `npm run typecheck`, `npm run build`, `npm test`
+(234/234), `npm run test:ui` (128 axe scans across 15 routes, 0 violations,
+110/110 interactions, 8/8 resilience checks), and `npm audit --omit=dev`
+(0 vulnerabilities). See [`PHASE10_RELEASE_REPORT.md`](./PHASE10_RELEASE_REPORT.md)
+for the full evidence and the explicitly untested items.
 
 ---
 
@@ -89,12 +91,12 @@ Gates re-run for this table (Phase 9): `npm run typecheck`, `npm run build`,
 
 | # | Criterion | Status | Evidence |
 |---|---|---|---|
-| 7.1 | Application can be installed using Docker | Done (config verified, build not run in sandbox) | `Dockerfile`, `compose.yaml`, `.dockerignore`; operator must run the first build (no daemon here) |
+| 7.1 | Application can be installed using Docker | Done (config static-parsed; image build not run in this sandbox) | `Dockerfile`, `compose.yaml`, `deploy/compose.production.yaml`, `deploy/Caddyfile`; guide in `docs/PRODUCTION_DEPLOYMENT.md`. Docker was unavailable here, so the first build/TLS issuance remains an operator step. |
 | 7.2 | AI providers can be changed | Done | `server/providers.js` (OpenAI-compatible / Ollama / ComfyUI / local engine), `POST /api/providers/test`, provider manager UI |
 | 7.3 | Application works without proprietary AI APIs | Done | Local deterministic engine + deterministic storyboard/cover composition; `tests/intelligence.test.js`, `tests/upgrade.test.js` |
 | 7.4 | Database backups and migrations work | Done | `npm run db:migrate|db:backup|db:restore`, additive `migrateData()` guards, `docs/MIGRATIONS.md`, PostgreSQL document + mirror |
-| 7.5 | Automated tests cover important features | Done | 135 server/integration tests + Playwright smoke (routes, hero WebGL), manga reader/studio QA, design/axe scans, 104 interaction checks; CI runs on Linux and Windows |
-| 7.6 | Documentation explains installation and configuration | Done | `README.md`, `docs/DEPLOYMENT.md`, `docs/API.md`, `AI_PROVIDERS.md`, `ARCHITECTURE.md`, `DATABASE_SCHEMA.md` |
+| 7.5 | Automated tests cover important features | Done | 234 server/integration tests (30 files), 14 browser suites, 128 axe scans/0 violations, 110/110 interactions, 8/8 resilience checks; CI runs on Linux and Windows |
+| 7.6 | Documentation explains installation and configuration | Done | `README.md`, `docs/INSTALLATION.md`, `docs/DEPLOYMENT.md`, `docs/PRODUCTION_DEPLOYMENT.md`, `docs/LOCAL_AI.md`, `docs/BACKUP_RECOVERY.md`, `docs/API.md`, `AI_PROVIDERS.md`, `ARCHITECTURE.md`, `DATABASE_SCHEMA.md` |
 
 ---
 

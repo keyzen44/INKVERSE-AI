@@ -1,4 +1,5 @@
 import express from 'express';
+import compression from 'compression';
 import http from 'node:http';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -63,6 +64,18 @@ if (trustProxy) {
 }
 app.use(requestLogger());
 app.use(securityMiddleware(security, store));
+// Compress text responses (HTML, JS, CSS, JSON) before they leave the app.
+// Server-sent events and pre-encoded bodies are never buffered through the
+// compressor, so streaming generation keeps working.
+app.use(compression({
+  threshold: 1024,
+  filter: (req, res) => {
+    const type = String(res.getHeader('Content-Type') || '');
+    if (type.includes('text/event-stream')) return false;
+    if (res.getHeader('Content-Encoding')) return false;
+    return compression.filter(req, res);
+  },
+}));
 if (process.env.NODE_ENV === 'production') app.use((_req, res, next) => { res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob: data:; media-src 'self' data: blob:; worker-src 'self' blob:; frame-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"); next(); });
 app.use('/api', (req, _res, next) => { const modelUpload = req.method === 'POST' && ((req.originalUrl || '').split('?')[0].endsWith('/design/model') || (req.originalUrl || '').split('?')[0].endsWith('/assets3d/model')); if (!modelUpload && ['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method) && req.headers['content-type'] && (req.headers['transfer-encoding'] || Number(req.headers['content-length'] || 0) > 0) && !req.is('application/json')) return next(fail(415, 'Use application/json for request bodies.')); next(); });
 // Image uploads arrive as base64 data URLs, so that one route family gets a
@@ -175,9 +188,12 @@ app.delete('/api/novels/:id/assets/:assetId', route((req, res) => { const { nove
 app.use('/api', (_req, res) => res.status(404).json({ error: 'API route not found.' }));
 
 if (process.env.NODE_ENV === 'production') {
-  app.use(express.static(path.join(root, 'public')));
-  app.use(express.static(path.join(root, 'dist')));
-  app.get('*', (_req, res) => res.sendFile(path.join(root, 'dist/index.html')));
+  // Hashed build assets are immutable; unhashed public art gets a short cache;
+  // the SPA shell always revalidates so a deploy is picked up immediately.
+  app.use(express.static(path.join(root, 'public'), { maxAge: '1h' }));
+  app.use('/assets', express.static(path.join(root, 'dist/assets'), { maxAge: '1y', immutable: true }));
+  app.use(express.static(path.join(root, 'dist'), { index: false, maxAge: 0 }));
+  app.get('*', (_req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.sendFile(path.join(root, 'dist/index.html')); });
 } else {
   const { createServer } = await import('vite');
   const vite = await createServer({ root, server: { middlewareMode: true, hmr: { server }, host: '0.0.0.0', allowedHosts: true, fs: { deny: ['**/data/**', '**/store.json', '**/store.json.bak', path.resolve(store.file).replace(/\\/g, '/'), `${path.resolve(store.file).replace(/\\/g, '/')}.bak`] } }, appType: 'spa' });

@@ -141,6 +141,32 @@ test('PostgresBackend persists the document and mirrors relational rows; FK casc
   assert.equal(await count('SELECT count(*) AS c FROM branches WHERE novel_id = $1', ['novel-1']), 0);
 });
 
+test('SQL injection payloads are stored as literals and never executed', { skip, timeout: 180000 }, async (t) => {
+  const pool = await engine();
+  t.after(() => pool.end().catch(() => {}));
+  await runMigrations(pool);
+  const hostile = fixture();
+  hostile.novels[0].title = "'; DROP TABLE novels; --";
+  hostile.novels[0].branches[0].data.chapters[0].title = "'); DROP TABLE chapters; --";
+  hostile.novels[0].branches[0].data.chapters[0].content = "x'); DELETE FROM chapters; --";
+  hostile.novels[0].branches[0].data.entities[0].name = "' OR '1'='1";
+  hostile.community[0].text = "'); DELETE FROM comments; --";
+  await syncRelationalMirror(pool, hostile);
+  const title = await pool.query('SELECT title FROM novels WHERE id = $1', ['novel-1']);
+  assert.equal(title.rows[0].title, "'; DROP TABLE novels; --");
+  const chapter = await pool.query('SELECT title, content FROM chapters WHERE novel_id = $1 AND chapter_id = $2', ['novel-1', 'ch1']);
+  assert.equal(chapter.rows[0].title, "'); DROP TABLE chapters; --");
+  assert.equal(chapter.rows[0].content, "x'); DELETE FROM chapters; --");
+  const entity = await pool.query('SELECT name FROM characters WHERE novel_id = $1 AND entity_id = $2', ['novel-1', 'ent-hero']);
+  assert.equal(entity.rows[0].name, "' OR '1'='1");
+  const tables = await pool.query("SELECT tablename FROM pg_tables WHERE schemaname = 'public'");
+  const names = tables.rows.map(row => row.tablename);
+  for (const expected of ['novels', 'chapters', 'comments']) assert.ok(names.includes(expected), `injection dropped ${expected}`);
+  const counts = await pool.query('SELECT (SELECT count(*) FROM chapters) AS chapters, (SELECT count(*) FROM comments) AS comments');
+  assert.equal(Number(counts.rows[0].chapters), 2);
+  assert.equal(Number(counts.rows[0].comments), 1);
+});
+
 test('mirror transaction rolls back completely on failure', { skip, timeout: 180000 }, async (t) => {
   const pool = await engine();
   t.after(() => pool.end().catch(() => {}));

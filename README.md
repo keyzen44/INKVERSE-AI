@@ -40,6 +40,12 @@ npm run test:manga:ui
 npm run test:design
 # Private journal: encryption, reload/unlock, attachments, export, delete
 npm run test:journal
+# Loading, API-error/retry, empty-library and mobile error-state checks
+npm run test:resilience
+# Measure page load, large-manuscript saves, local AI latency and 3D FPS
+npm run perf:audit
+# Measure migrations, mirror save/load and indexed queries with PGlite
+npm run perf:db
 ```
 
 The browser tests use a temporary store and do not modify your workspace. They start production when `dist/index.html` exists, otherwise development; set `INKVERSE_UI_MODE=development` to override. Set `INKVERSE_URL` to test an existing server (destructive graph tests are skipped). Linux can use the bundled Chromium; on Windows/macOS run `npx playwright install chromium` once, or set `INKVERSE_BROWSER_EXECUTABLE`.
@@ -191,7 +197,12 @@ The root URL shows the cinematic landing page. The existing workspace remains at
 - [Manga studio (Phase 6)](docs/PHASE6_MANGA_STUDIO.md)
 - [Reader universe and publishing (Phase 7)](docs/PHASE7_READER_UNIVERSE.md)
 - [Advanced AI intelligence (Phase 9)](docs/PHASE9_ADVANCED_AI_INTELLIGENCE.md)
+- [Phase 10 QA and production release report](docs/PHASE10_RELEASE_REPORT.md)
+- [Installation guide](docs/INSTALLATION.md)
 - [Deployment and Docker](docs/DEPLOYMENT.md)
+- [Production deployment (Caddy, TLS, Compose)](docs/PRODUCTION_DEPLOYMENT.md)
+- [Backup and recovery runbook](docs/BACKUP_RECOVERY.md)
+- [Local AI setup (Ollama, ComfyUI)](docs/LOCAL_AI.md)
 - [Data migrations](docs/MIGRATIONS.md)
 - [Contributing](CONTRIBUTING.md)
 - [Code of conduct](CODE_OF_CONDUCT.md)

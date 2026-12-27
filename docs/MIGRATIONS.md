@@ -149,6 +149,10 @@ provides genuine benefit; hot entities are additionally indexed relationally.
 
 ## Backup & restore
 
+For the supported production Compose stack, use the checksummed scripts and
+maintenance-window procedure in [`BACKUP_RECOVERY.md`](BACKUP_RECOVERY.md).
+The lower-level commands are:
+
 ```bash
 npm run db:backup -- ./backups/inkverse-2026-12-24.json   # [path optional]
 npm run db:restore -- ./backups/inkverse-2026-12-24.json

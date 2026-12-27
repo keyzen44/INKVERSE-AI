@@ -1,5 +1,10 @@
 # Deployment
 
+For a public installation use the hardened single-host stack:
+[`PRODUCTION_DEPLOYMENT.md`](PRODUCTION_DEPLOYMENT.md) (Caddy TLS,
+PostgreSQL, read-only app container, backups). The sections below document the
+individual pieces and the development compose file.
+
 ## Node
 
 ```bash
@@ -134,3 +139,14 @@ evaluated at read time, so publishing never depends on the sweep.
 Image generation still requires an operator-configured provider (ComfyUI or
 OpenAI-compatible). When none is configured, visual endpoints return an
 honest 503; nothing in the UI claims otherwise.
+
+## Production operations
+
+- [Caddy/TLS Compose stack](PRODUCTION_DEPLOYMENT.md)
+- [Backup and recovery runbook](BACKUP_RECOVERY.md)
+- [Local AI setup](LOCAL_AI.md)
+
+The app now compresses text responses (Brotli/gzip), marks hashed build assets
+immutable for one year, and serves the SPA shell with `Cache-Control: no-cache`.
+Caddy is still recommended as the public edge for TLS, HTTP-to-HTTPS redirects
+and a request-body cap.

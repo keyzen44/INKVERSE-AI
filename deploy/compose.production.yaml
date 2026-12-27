@@ -1,0 +1,124 @@
+# Production stack: Caddy (TLS + compression) -> Inkverse app -> PostgreSQL.
+#
+#   cp deploy/.env.production.example deploy/.env.production
+#   edit deploy/.env.production
+#   docker compose -f deploy/compose.production.yaml --env-file deploy/.env.production up -d --build
+#
+# Only Caddy publishes host ports. The app and database stay on the private
+# Docker network. The app container is read-only apart from its data volume
+# and a tmpfs /tmp.
+name: inkverse-production
+
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: inkverse-ai:production
+    env_file:
+      - .env.production
+    environment:
+      NODE_ENV: production
+      PORT: "5173"
+      INKVERSE_DATA_FILE: /app/data/store.json
+      INKVERSE_UPLOAD_DIR: /app/data/uploads
+      INKVERSE_TRUST_PROXY: "1"
+      INKVERSE_COOKIE_SECURE: "true"
+      INKVERSE_APP_URL: https://${INKVERSE_DOMAIN:?required}
+      INKVERSE_ALLOWED_ORIGINS: https://${INKVERSE_DOMAIN:?required}
+      DATABASE_URL: postgres://inkverse:${POSTGRES_PASSWORD:?required}@db:5432/inkverse
+    expose:
+      - "5173"
+    volumes:
+      - inkverse-data:/app/data
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5173/api/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    networks:
+      - inkverse
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: inkverse
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+      POSTGRES_DB: inkverse
+    volumes:
+      - inkverse-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U inkverse -d inkverse"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - inkverse
+
+  caddy:
+    image: caddy:2.8-alpine
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      INKVERSE_DOMAIN: ${INKVERSE_DOMAIN:?required}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - inkverse
+
+  # One-off backup/restore container. It is never started by `up` because it
+  # has a profile. See deploy/backup.sh and deploy/restore.sh.
+  tools:
+    profiles: ["tools"]
+    image: inkverse-ai:production
+    env_file:
+      - .env.production
+    environment:
+      NODE_ENV: production
+      INKVERSE_DATA_FILE: /app/data/store.json
+      INKVERSE_UPLOAD_DIR: /app/data/uploads
+      DATABASE_URL: postgres://inkverse:${POSTGRES_PASSWORD:?required}@db:5432/inkverse
+    volumes:
+      - inkverse-data:/app/data
+      - ./backups:/backups:ro
+    entrypoint: ["node", "server/db/backup.js"]
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - inkverse
+
+volumes:
+  inkverse-data:
+  inkverse-postgres:
+  caddy-data:
+  caddy-config:
+
+networks:
+  inkverse:
+    driver: bridge

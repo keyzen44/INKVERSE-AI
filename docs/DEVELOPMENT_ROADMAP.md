@@ -222,10 +222,24 @@ section is accurate.
   110/110 interactions, typecheck and build.
 - Full report: [`PHASE9_ADVANCED_AI_INTELLIGENCE.md`](./PHASE9_ADVANCED_AI_INTELLIGENCE.md).
 
-## P10 — Next phase (not started)
+## P10 — Professional QA and production release (delivered)
 
-Phase 10 is specified and intentionally deferred. Do not begin it until the user
-authorizes it. The Phase 9 workspace is the current release boundary.
+**Status: delivered** as Phase 10 on the same branch.
+
+- Security gaps closed with real-path tests: XSS end-to-end through the rich
+  text boundary, cross-account IDOR, CSRF (`Origin` and `Sec-Fetch-Site`),
+  private reader projection, prompt-injection secret exfiltration, API abuse,
+  and SQL injection against real PostgreSQL semantics (PGlite).
+- Rich-text detection now treats every tag-like sequence as markup, closing the
+  `<img onerror>` allowlist bypass.
+- Production response compression (Brotli/gzip) and immutable hashed-asset
+  caching added; measured overview transfer fell from 2.84 MB to 1.89 MB.
+- Deployment kit: `deploy/compose.production.yaml`, `deploy/Caddyfile`,
+  hardened env example, backup/restore scripts, installation, production,
+  backup and local-AI guides.
+- Verification: 234/234 server tests, typecheck, build, 14 browser suites,
+  128 axe scans/0 violations, 110/110 interactions, 8/8 resilience checks.
+- Full report: [`PHASE10_RELEASE_REPORT.md`](./PHASE10_RELEASE_REPORT.md).
 
 ## Sequencing and dependencies
 
