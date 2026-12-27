@@ -26,16 +26,27 @@ export class Store {
     if (schema < 5) { this.data.schemaVersion = 5; migrated = true; }
     if (schema < 6) { this.data.schemaVersion = 6; migrated = true; }
     if (schema < 7) { this.data.schemaVersion = 7; migrated = true; }
-    for (const key of ['accounts', 'sessions', 'passwordResets', 'emailVerifications', 'files', 'journals', 'reading', 'community', 'notifications', 'collections']) if (!Array.isArray(this.data[key])) { this.data[key] = []; migrated = true; }
+    if (schema < 8) { this.data.schemaVersion = 8; migrated = true; }
+    if (schema < 9) { this.data.schemaVersion = 9; migrated = true; }
+    if (schema < 10) { this.data.schemaVersion = 10; migrated = true; }
+    for (const key of ['accounts', 'sessions', 'passwordResets', 'emailVerifications', 'files', 'journals', 'reading', 'mangaReading', 'community', 'notifications', 'collections', 'activity', 'trash']) if (!Array.isArray(this.data[key])) { this.data[key] = []; migrated = true; }
     if (!this.data.aiUsage || typeof this.data.aiUsage !== 'object' || Array.isArray(this.data.aiUsage)) { this.data.aiUsage = {}; migrated = true; }
+    if (!this.data.aiSettings || typeof this.data.aiSettings !== 'object' || Array.isArray(this.data.aiSettings)) { this.data.aiSettings = {}; migrated = true; }
     if (!this.data.aiUsageByUser || typeof this.data.aiUsageByUser !== 'object' || Array.isArray(this.data.aiUsageByUser)) { this.data.aiUsageByUser = {}; migrated = true; }
     if (!this.data.companion || typeof this.data.companion !== 'object' || Array.isArray(this.data.companion)) { this.data.companion = {}; migrated = true; }
+    if (!this.data.imageSettings || typeof this.data.imageSettings !== 'object' || Array.isArray(this.data.imageSettings)) { this.data.imageSettings = {}; migrated = true; }
+    if (!Array.isArray(this.data.imageJobs)) { this.data.imageJobs = []; migrated = true; }
     for (const novel of this.data.novels || []) {
       if (!novel.publication) { novel.publication = { visibility: 'private', chapters: {}, warnings: [] }; migrated = true; }
-      for (const key of ['memories', 'consistencyIssues', 'plotVersions', 'worlds3d', 'scenes3d', 'characterDesigns', 'characterLocks', 'rooms']) if (!Array.isArray(novel[key])) { novel[key] = []; migrated = true; }
+      for (const key of ['memories', 'consistencyIssues', 'plotVersions', 'worlds3d', 'scenes3d', 'characterDesigns', 'characterLocks', 'rooms', 'imageAssets']) if (!Array.isArray(novel[key])) { novel[key] = []; migrated = true; }
+      for (const key of ['aiHistory']) if (!Array.isArray(novel[key])) { novel[key] = []; migrated = true; }
       for (const branch of novel.branches || []) if (branch.data?.entities) {
         migrated = initializePositions(branch.data) || migrated;
         if (!Array.isArray(branch.data.mangaProjects)) { branch.data.mangaProjects = []; migrated = true; }
+        for (const project of branch.data.mangaProjects) {
+          if (!project.publication || typeof project.publication !== 'object') { project.publication = { published: false, publishedAt: null, synopsis: '' }; migrated = true; }
+          if (!project.readingDirection) { project.readingDirection = project.layout === 'webtoon' ? 'vertical' : 'rtl'; migrated = true; }
+        }
         for (const chapter of branch.data.chapters || []) {
           if (!chapter.revision) { chapter.revision = 1; migrated = true; }
           if (!chapter.versions) { chapter.versions = []; migrated = true; }

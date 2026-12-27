@@ -22,6 +22,30 @@ destructively) and backs up the previous file to `<INKVERSE_DATA_FILE>.bak`:
   tokens) and `files` (upload metadata), plus `aiUsage` totals and
   `jobState` defaults.
 
+- **v8** (Phase 1) — adds the `activity` array (dashboard "recently opened"
+  feed). Additive; older documents backfill an empty array on boot.
+- **v9** (AI writer studio) — adds `trash` (soft-deleted novels with
+  `trashedAt`/`trashedBy`, newest 50), `aiSettings` (provider, base URL,
+  model, temperature, max tokens) and a per-novel `aiHistory` array
+  (newest 40 generations). Additive; older documents backfill empty values on
+  boot and the previous file is copied to `<INKVERSE_DATA_FILE>.bak`.
+
+- **v9 unchanged** (world builder and story intelligence) — Phase 4 adds no
+  top-level store keys either. The world document (`data.world`), the twelve
+  world fields, historical periods (`data.periods`), alternate timelines
+  (`data.timelines`) and the extended timeline event fields (order,
+  dependencies, periods, flashbacks, timeline tags) all live inside
+  `branches.data`, and locations stay `Location` entities with added
+  `locationKind`/`parentId`/`secret`/`revealChapter` fields. Existing documents
+  are normalised on read (`ensureWorldData`), so nothing needs backfilling.
+
+- **v9 unchanged** (character lab) — Phase 3 adds no top-level store keys. The
+  character lab writes into existing documents: character `profile` and
+  `psychology` maps, `lab.visual` / `lab.simulations` on the character, and the
+  story's `secrets` and `relationships` arrays (both already inside
+  `branches.data`). No SQL migration is required: characters are mirrored as a
+  whole jsonb row, so the new fields persist through PostgreSQL automatically.
+
 ## SQL migrations (`server/db/migrations/`)
 
 Applied idempotently on boot (tracked in `inkverse_migrations`), each in its
@@ -55,6 +79,24 @@ provides genuine benefit; hot entities are additionally indexed relationally.
   gain `worlds3d`, `scenes3d`, `characterDesigns` arrays — additive,
   defaults backfilled on boot).
 
+- **007_foundation** — Phase 1 (application foundation): `profiles` and
+  `user_preferences` (both `user_id` FK → `users` cascade), `activity_events`
+  (kind check-constrained, `user_id` FK, `(user_id, created_at DESC)` index),
+  `story_scenes` (per-chapter scenes), `worlds` (world-builder documents) and
+  `story_assets` (per-story assets), each FK-cascading from `novels`, plus
+  reading/journal lookup indexes. The mirror now also populates `users`,
+  `sessions` and `journal_entries`, which existed since 001 but were never
+  written — so profiles/preferences/activity have real FK targets. JSON store
+  schema moved to **v8**.
+
+- **008_writing_studio** — AI generation history (`ai_generations`: tool,
+  provider, model, chapter, `status` check-constrained to
+  streaming/suggested/accepted/rejected/dismissed/cancelled/error, input/output
+  char counts, latency, error text, payload jsonb), FK-cascading from `novels`
+  with `(novel_id, created_at DESC)` and `(tool, status)` indexes. The JSON
+  store schema moved to **v9**. Suggestion text lives in the document; the
+  mirror exists for auditing and analytics, never to apply edits.
+
 - **006_phase3** — Phase 3 mirrors: `character_locks` (per-character
   identity snapshots + verifications in jsonb), `collaboration_rooms`
   (rooms with members/comments/suggestions in jsonb), `companion_data`
@@ -62,6 +104,29 @@ provides genuine benefit; hot entities are additionally indexed relationally.
   (community collections in jsonb). The JSON store schema moved to
   **v7** (novels gain `characterLocks`, `rooms`; the store gains
   `companion` and `collections` — additive, backfilled on boot).
+
+- **010_image_studio** — Phase 5: metadata mirrors for the image studio.
+  `image_assets` (`novel_id`, `id`, kind, provider, model, file_id, width,
+  height, bytes, starred, full image jsonb, created_at, `(novel_id, kind)`
+  index) and `image_jobs` (status, kind, provider, attempts, full job jsonb,
+  status index). Binary artwork stays in the configured storage backend and is
+  served through `/api/files/:id`. The JSON store schema moved to **v10**
+  (novels gain `imageAssets`; the store gains `imageSettings` and `imageJobs` —
+  additive, backfilled on boot).
+
+- **Phase 6 — no migration.** Manga studio projects are stored in
+  `branch.data.mangaProjects`, the same additive array used by earlier manga
+  storyboards. No new Postgres mirror or JSON schema version is required;
+  panel image files use the existing `files`/image-asset storage and quota.
+  The JSON store remains **v10** and the migration list remains **001–010**.
+
+- **009_world_intelligence** — Phase 4: opt-in vector storage for persistent
+  story memory. Creates `context_embeddings` (`novel_id`, `item_id`, `kind`,
+  `body`, `embedding vector(256)`, `updated`) and a cosine index **only when the
+  `vector` extension is available**; every step is guarded so the migration
+  succeeds on databases without pgvector. Retrieval keeps working in process
+  and `POST /api/context/vector/setup` can retry later. The JSON store schema
+  stays at **v9** because all world data lives inside `branches.data`.
 
 ## Backup & restore
 
@@ -89,7 +154,7 @@ Operational notes:
 
 ## Verification
 
-`tests/postgres-engine.test.js` runs migrations 001–006, the mirror sync
+`tests/postgres-engine.test.js` runs all migrations (001–010), the mirror sync
 (including FK cascades), transaction rollback on failure, and backup/restore
 against real PostgreSQL semantics — via PGlite (PostgreSQL compiled to WASM)
 by default, or a real server when `INKVERSE_PG_URL` is set:

@@ -386,41 +386,6 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px
 .writing-focus .main-shell { width: 100% !important; }
 .writing-focus .main-content { max-width: 1100px !important; }
 
-/* Character lab */
-.lab-layout { grid-template-columns: 255px minmax(0,1fr); gap: 20px; }
-.lab-character { min-height: 65px; padding: 13px; }
-.lab-character strong { font-size: 13px; }
-.lab-character small { font-size: 11px; color: #a3b9d6; }
-.lab-character.active small { color: #b2d8cc; }
-.lab-character-context strong { font-size: 12px; }
-.lab-character-context p { font-size: 12px; color: #a8bdd8; }
-.lab-chat { min-height: 650px; }
-.lab-chat-header h2 { font-size: 17px; }
-.lab-chat-header p { font-size: 12px; }
-.lab-modes button { min-height: 34px; font-size: 11px; }
-.lab-welcome h3 { font-size: 21px; }
-.lab-welcome > p { font-size: 13px; color: #a8bdd8; }
-.lab-welcome blockquote { font-size: 14px; }
-.lab-prompts button { min-height: 42px; font-size: 12px; }
-.lab-messages { max-height: 560px; padding: 21px; }
-.chat-message { gap: 11px; }
-.chat-message > div { max-width: 82%; }
-.chat-message-heading strong { font-size: 12px; }
-.chat-message p { font-size: 14px; color: #d8e4f4; padding: 11px 13px; border-radius: 9px; background: #1b263b; border: 1px solid #30415d; }
-.chat-message.writer { flex-direction: row-reverse; }
-.chat-message.writer p { background: #17362f; border-color: #2e6153; color: #d1eee4; }
-.chat-message.writer .chat-message-heading { justify-content: flex-end; }
-.chat-message.character p { background: #211f37; border-color: #40365f; }
-.chat-actions { gap: 10px; flex-wrap: wrap; }
-.chat-actions button { min-height: 30px; font-size: 11px; padding: 4px 7px; border-radius: 5px; }
-.chat-actions button:hover { background: #2b2548; }
-.chat-actions .canon-action { color: #8de9cd; border: 1px solid #356b5d; }
-.chat-actions .canon-action:disabled { color: #8de9cd; }
-.lab-input { min-height: 58px; }
-.lab-input textarea { font-size: 13px; }
-.send-button { width: 39px; height: 39px; }
-.lab-disclaimer { font-size: 11px; color: #9eb4d1; }
-
 /* World bible and assets */
 .world-grid, .assets-grid { gap: 20px; }
 .world-card { min-height: 205px; padding: 20px; }

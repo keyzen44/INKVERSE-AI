@@ -10,6 +10,7 @@
 import crypto from 'node:crypto';
 import { detectConflicts } from './engine.js';
 import { tokenize, jaccard, isActiveMemory } from './memory.js';
+import { worldContinuityIssues } from './world-consistency.js';
 
 const issueId = key => `ci-${crypto.createHash('sha256').update(key).digest('hex').slice(0, 12)}`;
 
@@ -280,6 +281,10 @@ export function analyzeConsistency(novel, data, branchId) {
     issue.legacyId = legacy.id;
     push(issue);
   }
+
+  // 11 — Phase 4 world continuity guardian: ages, locations, timeline order,
+  // abilities, relationships, world rules, premature reveals, repeated events.
+  for (const issue of worldContinuityIssues(data, { branchId, chapters, makeIssue: base })) push(issue);
 
   return issues;
 }

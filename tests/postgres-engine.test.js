@@ -100,21 +100,21 @@ function fixture() {
   };
 }
 
-test('migrations 001-003 apply against real PostgreSQL and are idempotent', { skip }, async (t) => {
+test('migrations 001-003 apply against real PostgreSQL and are idempotent', { skip, timeout: 180000 }, async (t) => {
   const pool = await engine();
   t.after(() => pool.end().catch(() => {}));
   const first = await runMigrations(pool);
-  assert.deepEqual(first.ran, ['001_core', '002_indexes', '003_normalize', '004_intelligence', '005_phase2', '006_phase3']);
+  assert.deepEqual(first.ran, ['001_core', '002_indexes', '003_normalize', '004_intelligence', '005_phase2', '006_phase3', '007_foundation', '008_writing_studio', '009_world_intelligence', '010_image_studio']);
   const second = await runMigrations(pool);
   assert.deepEqual(second.ran, []);
   const { rows } = await pool.query("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename");
   const names = rows.map(r => r.tablename);
-  for (const expected of ['inkverse_store', 'inkverse_migrations', 'users', 'sessions', 'password_resets', 'novels', 'journal_entries', 'reading_progress', 'branches', 'chapters', 'characters', 'comments', 'notifications', 'files', 'ai_memories', 'consistency_issues', 'plot_versions', 'world_scenes', 'character_designs', 'scenes3d', 'character_locks', 'collaboration_rooms', 'companion_data', 'collections']) {
+  for (const expected of ['inkverse_store', 'inkverse_migrations', 'users', 'sessions', 'password_resets', 'novels', 'journal_entries', 'reading_progress', 'branches', 'chapters', 'characters', 'comments', 'notifications', 'files', 'ai_memories', 'consistency_issues', 'plot_versions', 'world_scenes', 'character_designs', 'scenes3d', 'character_locks', 'collaboration_rooms', 'companion_data', 'collections', 'profiles', 'user_preferences', 'activity_events', 'story_scenes', 'worlds', 'story_assets', 'image_assets', 'image_jobs']) {
     assert.ok(names.includes(expected), `missing table ${expected}`);
   }
 });
 
-test('PostgresBackend persists the document and mirrors relational rows; FK cascades work', { skip }, async (t) => {
+test('PostgresBackend persists the document and mirrors relational rows; FK cascades work', { skip, timeout: 180000 }, async (t) => {
   const pool = await engine();
   t.after(() => pool.end().catch(() => {}));
   await runMigrations(pool);
@@ -141,7 +141,7 @@ test('PostgresBackend persists the document and mirrors relational rows; FK casc
   assert.equal(await count('SELECT count(*) AS c FROM branches WHERE novel_id = $1', ['novel-1']), 0);
 });
 
-test('mirror transaction rolls back completely on failure', { skip }, async (t) => {
+test('mirror transaction rolls back completely on failure', { skip, timeout: 180000 }, async (t) => {
   const pool = await engine();
   t.after(() => pool.end().catch(() => {}));
   await runMigrations(pool);
@@ -152,7 +152,7 @@ test('mirror transaction rolls back completely on failure', { skip }, async (t) 
   assert.equal(Number(rows[0].c), 0, 'first novel insert must roll back with the transaction');
 });
 
-test('backup file restores document and mirror into a fresh database', { skip }, async (t) => {
+test('backup file restores document and mirror into a fresh database', { skip, timeout: 180000 }, async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'inkverse-pglite-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const source = await engine();
@@ -170,4 +170,60 @@ test('backup file restores document and mirror into a fresh database', { skip },
   assert.deepEqual(loaded.novels.map(n => n.id).sort(), ['novel-1', 'novel-2']);
   const { rows } = await dest.query('SELECT count(*) AS c FROM chapters');
   assert.equal(Number(rows[0].c), 2);
+});
+
+test('Phase 1 foundation tables mirror accounts, profiles, preferences, activity and scenes', { skip, timeout: 180000 }, async (t) => {
+  const pool = await engine();
+  t.after(() => pool.end().catch(() => {}));
+  await runMigrations(pool);
+  const backend = new PostgresBackend(pool);
+  const count = async (sql, params = []) => Number((await pool.query(sql, params)).rows[0].c);
+
+  await backend.saveNow({
+    schemaVersion: 9,
+    accounts: [{ id: 'user-1', email: 'alice@example.com', name: 'Alice', penName: 'A. L. Verne', bio: 'Quiet apocalypses.', role: 'both', salt: 'salt-1', hash: 'hash-1', pronouns: 'she/her', website: 'https://example.com', avatarUrl: '', preferences: { theme: 'light', writing: { dailyGoal: 1200 } }, created: '2026-12-01T00:00:00Z' }],
+    sessions: [{ hash: 'a'.repeat(64), userId: 'user-1', expires: Date.now() + 86400000, created: '2026-12-01T00:00:00Z' }],
+    journals: [{ id: 'journal-1', ownerId: 'user-1', privacy: 'private', date: '2026-12-20', title: 'A private day', content: 'Only mine.', tags: [], mood: 'calm' }],
+    activity: [{ id: 'activity-1', userId: 'user-1', kind: 'story', refId: 'novel-1', novelId: 'novel-1', chapterId: null, label: 'Opened', created: '2026-12-20T10:00:00Z' }],
+    novels: [{
+      id: 'novel-1', ownerId: 'user-1', title: 'Foundation', genre: 'Fantasy', publication: { visibility: 'private', chapters: {} },
+      worlds3d: [{ id: 'world-1', name: 'Glass Harbour', terrain: 'coast' }],
+      aiHistory: [{ id: 'gen-1', tool: 'enhance-narration', provider: 'ollama', model: 'inkverse-test', chapterId: 'chapter-1', inputChars: 120, output: 'Polished prose.', status: 'accepted', created: '2026-12-20T11:00:00Z', latencyMs: 420 }],
+      branches: [{
+        id: 'main', name: 'Main storyline', status: 'active', forkChapter: 0,
+        data: {
+          chapters: [{ id: 'chapter-1', number: 1, title: 'One', content: 'Words here.', scenes: [{ id: 'scene-1', title: 'Opening', content: 'A lantern.' }] }],
+          entities: [{ id: 'char-1', type: 'Character', name: 'Mira' }],
+          assets: [{ id: 'asset-1', type: 'cover', name: 'Cover', url: '/assets/cover.jpg' }],
+        },
+      }],
+    }],
+    reading: [], community: [], notifications: [], files: [], collections: [],
+  });
+
+  assert.equal(await count('SELECT count(*) AS c FROM users'), 1);
+  assert.equal(await count('SELECT count(*) AS c FROM profiles WHERE pronouns = $1', ['she/her']), 1);
+  assert.equal(await count("SELECT count(*) AS c FROM user_preferences WHERE preferences->>'theme' = 'light'"), 1);
+  assert.equal(await count('SELECT count(*) AS c FROM sessions'), 1);
+  assert.equal(await count('SELECT count(*) AS c FROM journal_entries'), 1);
+  assert.equal(await count('SELECT count(*) AS c FROM activity_events'), 1);
+  assert.equal(await count('SELECT count(*) AS c FROM story_scenes'), 1);
+  assert.equal(await count('SELECT count(*) AS c FROM worlds'), 1);
+  assert.equal(await count('SELECT count(*) AS c FROM story_assets'), 1);
+  assert.equal(await count('SELECT count(*) AS c FROM ai_generations WHERE tool = $1 AND status = $2', ['enhance-narration', 'accepted']), 1, 'AI generations mirror with their status');
+
+  // FK cascades: removing the story clears its scenes/worlds/assets, removing
+  // the account clears profile, preferences, sessions and activity.
+  await pool.query('DELETE FROM novels WHERE id = $1', ['novel-1']);
+  assert.equal(await count('SELECT count(*) AS c FROM story_scenes'), 0);
+  assert.equal(await count('SELECT count(*) AS c FROM worlds'), 0);
+  assert.equal(await count('SELECT count(*) AS c FROM story_assets'), 0);
+  assert.equal(await count('SELECT count(*) AS c FROM ai_generations'), 0);
+
+  await pool.query('DELETE FROM users WHERE id = $1', ['user-1']);
+  assert.equal(await count('SELECT count(*) AS c FROM profiles'), 0);
+  assert.equal(await count('SELECT count(*) AS c FROM user_preferences'), 0);
+  assert.equal(await count('SELECT count(*) AS c FROM sessions'), 0);
+  assert.equal(await count('SELECT count(*) AS c FROM activity_events'), 0);
+  assert.equal(await count('SELECT count(*) AS c FROM journal_entries'), 1, 'journal rows are purged by the account-deletion route, not by a user FK');
 });

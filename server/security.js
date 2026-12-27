@@ -61,7 +61,11 @@ export function securityMiddleware(config, store) {
     if (req.method === 'OPTIONS' && sameOrigin(req, origin, config.origins)) return res.sendStatus(204);
     if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method) && (!sameOrigin(req, origin, config.origins) || req.get('sec-fetch-site') === 'cross-site')) return next(fail(403, 'Cross-origin requests are not allowed.'));
     const normalized = req.path.replace(/\/+$/, '');
-    if (['/api/health', '/api/health/ready', '/api/options', '/api/account/status', '/api/account/register', '/api/account/login', '/api/account/recover', '/api/account/reset', '/api/account/verify'].includes(normalized) || normalized === '/api/reader' || (normalized.startsWith('/api/reader/') && ['GET','HEAD'].includes(req.method))) return next();
+    if (['/api/health', '/api/health/ready', '/api/options', '/api/account/status', '/api/account/register', '/api/account/login', '/api/account/recover', '/api/account/reset', '/api/account/verify'].includes(normalized)) return next();
+    // Reader projections and individual files are public reads: attach the
+    // caller when a session exists (so private files stay owner-only) but do
+    // not require authentication for public files or published manga.
+    const publicRead = (normalized === '/api/reader' || ((normalized.startsWith('/api/reader/') || normalized.startsWith('/api/files/')) && ['GET', 'HEAD'].includes(req.method)));
     const authorization = req.get('authorization');
     const token = authorization?.startsWith('Bearer ') ? authorization.slice(7) : '';
     if (authorization && (!token || token.length > 4096)) return next(fail(401, 'A valid bearer token is required.'));
@@ -70,6 +74,7 @@ export function securityMiddleware(config, store) {
     const account = config.accounts && store ? accountAccess(store, req) : null;
     req.inkverseAuth = { admin: !config.required || Boolean(admin), projects: account ? account.projects : projects, identity: account?.identity || (config.required && token ? digest(token).toString('hex').slice(0, 16) : 'local'), user: account?.user || null };
     const activeContext = requestContext.getStore(); if (activeContext) activeContext.identity = req.inkverseAuth.identity;
+    if (publicRead) return next();
     if (normalized === '/api/account' && req.method === 'GET') return next();
     if (normalized === '/api/account/logout' && req.method === 'POST') return next();
     if (config.required && !admin && !projects.length && !account) { res.setHeader('WWW-Authenticate', 'Bearer'); return next(fail(401, 'A valid bearer token is required.')); }
@@ -77,7 +82,9 @@ export function securityMiddleware(config, store) {
     const project = projectId(req);
     if (project && !req.inkverseAuth.admin && !req.inkverseAuth.projects.includes(project)) return next(fail(404, 'Story not found.'));
     if (normalized === '/api/novels' && req.method === 'POST' && !req.inkverseAuth.admin && !account) return next(fail(403, 'Creating stories requires workspace access.'));
-    if (account?.user.role === 'reader' && normalized.startsWith('/api/novels') && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next(fail(403, 'Enable the Writer role in account settings to edit stories.'));
+    // Writer/Reader/Both is a *preference*, not a permission: it never gates
+    // access. Authorisation is ownership-based (project tokens above, plus
+    // canAccessNovel/visible() checks inside each module).
     next();
     });
 }
@@ -119,11 +126,19 @@ export function aiGuard(env = process.env) {
   };
 }
 
+const safeCode = code => typeof code === 'string' && /^[a-z][a-z0-9_]{2,39}$/.test(code) ? code : '';
 export function safeError(error, _req, res, _next) {
   const status = error.status || error.statusCode || 500;
-  if (status >= 500) { if (error.expose && status !== 500) return res.status(status).json({ error: error.message }); console.error('Inkverse request failed.'); return res.status(500).json({ error: 'Something went wrong. Please try again.' }); }
+  // Machine-readable reason codes let the client act on failures (provider
+  // unconfigured, invalid JSON, cancelled…) without parsing prose. Only
+  // lowercase identifiers are echoed — Node/Express codes never leak.
+  const code = safeCode(error.code);
+  const withCode = body => code ? { ...body, code } : body;
+  if (status >= 500) { if (error.expose && status !== 500) return res.status(status).json(withCode({ error: error.message })); console.error('Inkverse request failed.'); return res.status(500).json({ error: 'Something went wrong. Please try again.' }); }
   const secrets = [process.env.OPENAI_API_KEY, process.env.INKVERSE_API_TOKEN].filter(Boolean);
   const known = (error.expose || (error.status && !error.code && !error.type)) && !(error instanceof URIError) && !secrets.some(secret => error.message?.includes(secret));
-  const message = error.type === 'entity.parse.failed' || error instanceof URIError ? 'Invalid request.' : status === 413 ? 'Request body is too large.' : status === 415 ? 'Use application/json for request bodies.' : known ? error.message : status === 400 ? 'Invalid request.' : status === 404 ? 'Not found.' : 'The request could not be completed.';
-  res.status(status).json({ error: message });
+  // Parser-level rejections get a neutral message; deliberate domain limits
+  // (image quota, file size) keep their actionable explanation.
+  const message = error.type === 'entity.parse.failed' || error instanceof URIError ? 'Invalid request.' : status === 413 && error.type ? 'Request body is too large.' : status === 415 && error.type ? 'Use application/json for request bodies.' : known ? error.message : status === 400 ? 'Invalid request.' : status === 404 ? 'Not found.' : 'The request could not be completed.';
+  res.status(status).json(withCode({ error: message }));
 }

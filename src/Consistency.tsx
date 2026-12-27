@@ -21,6 +21,12 @@ const KIND_LABELS: Record<string, string> = {
   'apparent-death-mention': 'Character continuity', 'age-inconsistency': 'Character continuity', 'ability-change': 'Character continuity',
   'appearance-drift': 'Character appearance', 'duplicate-memory': 'Project memory', 'stale-memory-reference': 'Project memory',
   'continuity-check': 'Story rules',
+  // Phase 4 — world builder detectors
+  'location-conflict': 'World & locations', 'world-rule-violation': 'World & locations', 'world-rule-conflict': 'World & locations',
+  'forgotten-ability': 'Character continuity',
+  'timeline-cycle': 'Timeline', 'timeline-order': 'Timeline', 'timeline-missing-dependency': 'Timeline',
+  'timeline-unknown-period': 'Timeline', 'timeline-unknown-branch': 'Timeline', 'flashback-without-period': 'Timeline',
+  'duplicate-event': 'Timeline',
 };
 
 export default function ConsistencyPage() {

@@ -2,6 +2,13 @@
 
 An interconnected creative workspace for fictional worldbuilding, character psychology, knowledge-aware writing, and alternative storylines.
 
+Inkverse AI runs as a multi-user application: register an account, choose a
+Writer / Reader / Both **preference** (changeable at any time — it never limits
+what you can do), and land on a dashboard with continue-writing, recent stories,
+characters, worlds, reading history, saved stories, your private journal and
+notifications. Access to each story is decided by ownership, not by the
+preference. See [`docs/PHASE1_FOUNDATION.md`](docs/PHASE1_FOUNDATION.md).
+
 ## Run locally
 
 Requires Node.js 22 or newer.
@@ -21,6 +28,14 @@ npm start
 
 # Isolated Playwright workflows and responsive accessibility checks
 npm run test:ui
+# Dashboard, auth preferences and responsive home page only
+npm run test:dashboard
+# AI writer studio journey (editor formatting, streaming tools, trash, versions)
+npm run test:studio
+# Character lab journey (identity, psychology, vault, simulation, graph, visuals)
+npm run test:character
+# Manga publishing + public manga reader flow only
+npm run test:manga:ui
 # Run just the responsive design checks (also available with -- --light-only)
 npm run test:design
 ```
@@ -49,11 +64,18 @@ npm run test:ui
 
 - **Knowledge graph:** searchable, filterable, draggable SVG graph; manually editable entities and relationships; writer-approved AI suggestions; conflict detection.
 - **Characters:** five psychological layers, 17 personality parameters, chapter-based state snapshots, notes, and knowledge boundaries.
+- **Character lab** (`#lab`): sixteen-field identity sheets; psychological profiles generated offline (or by a provider) and fully editable; an author-only secret vault with nine secret types, reveal conditions, reveal chapters, linked timeline events and a per-character knowledge matrix; “what would they do if…” simulation with grounding and history; an interactive relationship graph whose seven kinds evolve chapter by chapter; and a visual identity card (portrait upload or AI portrait, wardrobe, hair, expressions, proportions) with a reusable reference prompt.
 - **Secrets:** a visual knowledge matrix tracks knows, suspects, misunderstands, does not know, and has evidence; planned/actual revelations and consequences are editable.
 - **Roleplay lab:** five exploratory modes, context-aware replies, Save to Character Notes, and explicit Make Canon actions.
 - **Writing studio:** eight-stage pipeline, 15 writing modes plus custom direction, eight adjustable controls, structured scene plans, continuity checks, and writer-approved drafts.
+- **AI writer studio** (`#aiStudio`): rich-text editor with headings, dialogue, scene breaks, find/replace and autosave; a rough-work analyser that works offline; twelve streaming AI tools (grammar, narration, dialogue, description, emotion, pacing, suspense, rewrite, continue, alternatives, summary→scenes, titles) shown side-by-side for accept/reject/regenerate/undo; an editable premise → acts → chapters → scenes structure generator; recoverable story deletion; provider settings for Ollama and OpenAI-compatible servers with a real connection test and per-story generation history. Manual writing never needs a model, and no suggestion is ever applied automatically.
 - **Branches:** isolated timelines, states, secrets, chapters, and memory; compare, merge selected ideas, archive/restore, and promote with an archived backup of the original.
+- **World builder** (`#world`): the twelve-field world document (genre, history, geography, civilizations, cultures, languages, politics, technology, magic, species), the nine location kinds in a cycle-free hierarchy with secret places and reveal chapters, a searchable world bible of rules/lore/objects/history/character facts, and a timeline board with positions, dependencies, historical periods, flashbacks and alternate timelines.
+- **Story intelligence:** persistent retrieval before every AI generation ranks characters, world facts, rules, events, chapter-gated secrets, open plot threads and approved memory with visible scores and reasons; the continuity guardian adds eight world-level detectors (contradictory ages, characters in two places, timeline order, forgotten abilities, overlapping relationships, world-rule violations, premature secret reveals, repeated events) to the existing ten.
+- **Image studio** (`#imageStudio`): cover concepts generated from title, author, genre, synopsis, character, environment, art style, palette and mood (multiple concepts per request); character portraits, full-body art, model sheets, expression sheets, clothing variations and pose studies with locked visual attributes and reference images; scene illustrations from chapter text; uploads, variations, background changes, cropping, resizing and asset management. Jobs expose progress, retries and cancellation; artwork is generated without text and title/author typography is edited separately. Providers are configuration: editable ComfyUI workflows, an optional OpenAI-compatible endpoint, or the built-in offline renderer.
 - **World bible and visuals:** connected locations, objects, organizations, rules, abilities, mysteries, plot threads, and image assets.
+- **Manga studio** (`#mangaStudio`): convert an entire chapter, one scene or selected paragraphs into an editable storyboard; preview scene/panel descriptions, character positions, expressions, poses, camera angles, backgrounds, action beats, dialogue, narration and SFX before creating anything; choose from black-and-white manga, full-colour manga, anime, webtoon, graphic novel or chibi; drag, resize, reorder, add and delete panels; edit speech, thought, narration and sound-effect bubbles separately from the art; illustrate and individually regenerate panels through the provider-agnostic image engine with character appearance locks and reference images; compose auto or 1/2/3/4/6/9 page layouts; and export PDF, PNG, JPEG or a continuous vertical webtoon at 1×/1.5×/2× quality. Projects persist per branch and can be published to the existing manga reader, where prompts and authoring fields are stripped.
+- **Reading experience:** discover by genre/format, follow authors, bookmark, take spoiler-safe notes and highlights, and tune typography (size, typeface, line spacing, theme).
 
 The included **The Last Ember** project is fictional sample data. Create a new story from the workspace switcher to start with an empty graph. Data is persisted atomically to `data/store.json`; set `INKVERSE_DATA_FILE` to use another path. The data directory is ignored by Git. Export a complete story from Workspace settings.
 
@@ -158,6 +180,11 @@ The root URL shows the cinematic landing page. The existing workspace remains at
 ## Deployment and project documentation
 
 - [API documentation](docs/API.md)
+- [Advanced AI writer studio (Phase 2)](docs/PHASE2_AI_STUDIO.md)
+- [Character lab (Phase 3)](docs/PHASE3_CHARACTER_LAB.md)
+- [World builder and story intelligence (Phase 4)](docs/PHASE4_WORLD_BUILDER.md)
+- [AI image generation studio (Phase 5)](docs/PHASE5_IMAGE_STUDIO.md)
+- [Manga studio (Phase 6)](docs/PHASE6_MANGA_STUDIO.md)
 - [Deployment and Docker](docs/DEPLOYMENT.md)
 - [Data migrations](docs/MIGRATIONS.md)
 - [Contributing](CONTRIBUTING.md)
@@ -165,4 +192,4 @@ The root URL shows the cinematic landing page. The existing workspace remains at
 - [Security policy](SECURITY.md)
 - [Human-perspective UI/UX audit](HUMAN_UX_AUDIT.md)
 
-By default data persists to the atomic JSON store (`data/store.json`, schema v3, with `.bak` backups). Set `DATABASE_URL` to use PostgreSQL instead: numbered SQL migrations in `server/db/migrations/` run idempotently on startup (`npm run db:migrate` runs them manually), the store document is kept in `inkverse_store` (jsonb) with relational identity tables (`users`, `sessions`, `password_resets`, `novels`, `journal_entries`, `reading_progress`), and saves are written through with debounced upserts while the JSON file remains a local mirror. `compose.yaml` includes a health-checked PostgreSQL service wired to the app via `DATABASE_URL`. See `DATABASE_SCHEMA.md` and `docs/MIGRATIONS.md` for schema details and remaining limitations.
+By default data persists to the atomic JSON store (`data/store.json`, schema v9, with `.bak` backups). Set `DATABASE_URL` to use PostgreSQL instead: numbered SQL migrations in `server/db/migrations/` run idempotently on startup (`npm run db:migrate` runs them manually), the store document is kept in `inkverse_store` (jsonb) with relational identity tables (`users`, `sessions`, `password_resets`, `novels`, `journal_entries`, `reading_progress`), and saves are written through with debounced upserts while the JSON file remains a local mirror. `compose.yaml` includes a health-checked PostgreSQL service wired to the app via `DATABASE_URL`. See `DATABASE_SCHEMA.md` and `docs/MIGRATIONS.md` for schema details and remaining limitations.

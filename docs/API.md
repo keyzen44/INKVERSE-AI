@@ -14,6 +14,37 @@ All endpoints are under `/api`. JSON request bodies use `Content-Type: applicati
 - `POST /account/recover` — `email`; sends a recovery email when SMTP is configured.
 - `POST /account/reset` — `token`, `password`.
 
+## Dashboard, profile and preferences (Phase 1)
+
+All of these require an identity: a session cookie in accounts mode, or the
+single local workspace in local mode (401 otherwise).
+
+- `GET /dashboard` — personalised payload: greeting, workspace totals,
+  `continueWriting`, `recentStories`, `characters`, `worlds`, `reading`
+  (history + saved), `journal` (count/streak/latest), `notifications` (unread +
+  latest four), resolved `preferences`, `recentActivity` and `empty` flags.
+  Only the caller's own stories are included; reading history is limited to
+  stories that are public or owned.
+- `GET /activity?limit=` / `POST /activity` / `DELETE /activity` — recent
+  "opened" feed. `POST` takes `{kind: story|chapter|character|world|journal|reader|manga,
+  refId, novelId?, chapterId?, label?}`, rejects a novel you do not own (404),
+  collapses repeats of the same item within five minutes and keeps the newest
+  120 events per user.
+- `GET /profile` — `{user, profile, preferences}`.
+- `PATCH /profile` — `name`, `penName`, `bio`, `pronouns`, `website`, `avatarUrl`;
+  URLs must be `http(s)`. Unknown fields are rejected (400).
+- `GET /preferences` — defaults merged with saved values.
+- `PATCH /preferences` — partial update by group (`theme`, `reader`, `writing`,
+  `dashboard`). Unknown groups/keys and out-of-range values are rejected.
+- `GET /account/sessions` — `{sessions:[{hashPrefix, current, created, expires}]}`.
+- `POST /account/sessions/revoke` — `{hashPrefix}`; 404 when it is not yours.
+- `POST /account/logout-all` — revokes every session for the caller.
+
+Roles (`writer` / `reader` / `both`) are **preferences**: they are accepted by
+`POST /account/register` and `PATCH /account`, but no route grants or denies
+access based on them. Story access is decided by ownership, which returns 404
+for another account's story.
+
 ## Stories and writing
 
 - `GET /novels`, `POST /novels`, `GET/PATCH/DELETE /novels/:id`.
@@ -28,6 +59,94 @@ All endpoints are under `/api`. JSON request bodies use `Content-Type: applicati
 - `POST /novels/:id/studio/generations` — saved draft history; never canonical automatically.
 - `GET /novels/:id/manuscript?format=md|txt|pdf|docx|epub`.
 - `POST /novels/:id/memory`; `PATCH/DELETE /novels/:id/memory/:memoryId` — classifications `CANON`, `DRAFT`, `AI SUGGESTION`, `SECRET`, `RETCONNED`.
+
+## Advanced AI writer studio (Phase 2 build-out)
+
+Distinct from the earlier "Phase 2 — 3D world building" section below: this is
+the writer studio shipped as `docs/PHASE2_AI_STUDIO.md`. Every route requires an
+identity and an owned story (404 otherwise); every suggestion is a proposal.
+
+- `GET/PUT /novels/:id/structure` — premise, synopsis, themes, subplots and
+  `acts → chapters → scenes` (≤ 6 acts, ≤ 12 chapters/act, ≤ 8 scenes/chapter).
+- `POST /novels/:id/structure/generate` — `{mode: "auto" | "ai" | "template",
+  instructions?}`; `template` never calls a model.
+- `POST /novels/:id/structure/chapters` — materialise the saved structure into
+  chapters + scenes (idempotent).
+- `POST /novels/:id/rough-work/analyze` — `{text}`; deterministic, no provider.
+  Returns `characters`, `locations`, `events`, `conflict`, `emotions`,
+  `progression`, `missing`.
+- `POST /novels/:id/rough-work/transform` — `{text, instructions?}`; SSE prose.
+- `POST /novels/:id/ai/tools/:tool` — `{selection?, instructions?, where?}`;
+  SSE `start / token / done / error`. Tools: `improve-grammar`,
+  `enhance-narration`, `generate-dialogue`, `expand-description`,
+  `emotional-depth`, `improve-pacing`, `generate-suspense`,
+  `rewrite-selection`, `continue-story`, `alternative-versions`,
+  `summary-to-scenes`, `chapter-titles`. Never writes the chapter.
+- `GET /novels/:id/ai/history` — newest 40 generations with
+  `status ∈ streaming | suggested | accepted | rejected | dismissed |
+  cancelled | error`.
+- `POST /novels/:id/ai/history/:generationId/status` — `{status}` (author's
+  decision) and `DELETE /novels/:id/ai/history` — clear the list.
+- `GET /novels/:id/chapters/:chapterId/versions`,
+  `POST /novels/:id/chapters/:chapterId/restore` — `{version}`; a restore keeps
+  the replaced text as a new version.
+- `PATCH /novels/:id/meta` — title, genre, category, status, series, tags
+  (≤ 10), description. Validated against `STORY_CATEGORIES`.
+- `DELETE /novels/:id` — soft delete into the trash; returns
+  `{trashed: true, restore: "POST /api/trash/:id/restore"}`.
+- `GET /trash`, `POST /trash/:id/restore`, `DELETE /trash/:id` — purge requires
+  `{confirm: true}`. The trash keeps the newest 50 stories.
+- `GET/PUT /ai/runtime` — provider, baseUrl, model, temperature (0–1.5),
+  maxTokens; the response includes the discovered `runtime.models`.
+- `POST /ai/runtime/test` — one real completion with the configured model.
+
+Error bodies always carry a lowercase `code`: `provider_unconfigured` (503),
+`provider_invalid_json`, `provider_error`, `cancelled`, `validation`.
+
+SSE contract: `start {generationId, provider, model, temperature}`,
+`token {delta}`, `done {generationId, text, provider, model, usage, latencyMs}`,
+`error {message, code}`.
+
+## Character lab (Phase 3 build-out)
+
+Author-only; every route is scoped to the story's owner (another account gets
+`404`) and vault access requires an identity (`401`).
+
+- `GET /novels/:id/characters/:characterId/lab` — identity, psychology, visual
+  fields, reference prompt, simulations and summary counts.
+- `PUT …/lab/identity` — name, role and the sixteen profile fields (age, species,
+  gender, occupation, appearance, personality, background, family, skills,
+  abilities, weaknesses, goals, motivations, beliefs, habits, speech patterns).
+- `POST …/lab/psychology/generate` — `{mode: "auto" | "ai" | "local"}`; generates
+  and saves an editable profile. `503 provider_unconfigured` for `ai` without a
+  provider, `502 provider_invalid_json` for unreadable model JSON.
+- `PUT …/lab/psychology` — manual edits (personality analysis, fears, desires,
+  insecurities, emotional triggers, moral boundaries, decision-making,
+  internal conflicts, development). Legacy keys stay in sync.
+- `POST …/lab/simulate` — `{question, mode?, chapter?, temperature?}`; returns
+  `{simulation: {answer, reasoning, grounding, mode, provider, model, chapter},
+  history}`. Keeps the newest 20 per character.
+- `PUT …/lab/visual` — `{portrait?, clothing, hairstyle, expressions, proportions,
+  notes}`; portraits are validated as PNG/JPEG/WebP/GIF under 2 MB. Returns the
+  refreshed `referencePrompt`.
+- `GET /novels/:id/vault` — secrets with kind, description, reveal conditions,
+  planned/actual reveal chapter, related story events, and derived
+  `knowers` / `suspects` / `unaware` / `evidence` / `misinformed` lists.
+- `POST /novels/:id/vault` — `{title, kind, description, revealConditions,
+  revealChapter, storyEvents?, knowledge?}`.
+- `PATCH /novels/:id/vault/:secretId` — same fields plus `revealedChapter` and
+  `notes`; `DELETE …/vault/:secretId`.
+- `GET /novels/:id/relationship-graph?chapter=N` — nodes, edges (kind, label,
+  strength, sinceChapter, secret, history), kinds and chapters.
+- `POST /novels/:id/relationships/:relationshipId/evolve` — `{chapter, kind,
+  label, note}`; later chapters keep the change, earlier chapters keep the
+  original state.
+
+Secret types: secret identity, hidden past, secret motivation, unknown ability,
+family secret, hidden relationship, unrevealed information, false belief, future
+revelation. Relationship kinds: family, friendship, rivalry, romantic, alliance,
+betrayal, secret. Reader payloads never include vault, psychology, profile or
+`lab` data.
 
 ## AI and visuals
 
@@ -195,3 +314,124 @@ Built on the existing reader community items (comments/reviews/ratings/likes/fol
 - `GET /api/monetization/status` — `{ provider, mode, configured, legalTaxConfirmed, ready, enabled, blockers }` (configuration booleans only; secrets never returned). Blockers: no provider (`INKVERSE_PAYMENTS_PROVIDER`), missing Stripe key, or legal/tax not acknowledged (`INKVERSE_LEGAL_TAX_CONFIRMED=1`).
 - `GET /api/novels/:id/monetization`; `PATCH …/monetization/settings { supportIntent, message }` — enabling support is refused (400 + blockers) until ready.
 - `POST …/monetization/checkout-intent { amountCents? }` — 403 when support is off, 503 `payments_disabled` when not ready, sandbox-mode intent (no charges) when the sandbox provider is ready, 503 `provider_not_wired` for live providers. The validated body accepts no card fields — raw card data cannot be submitted or stored.
+
+## Phase 4 — world builder and story intelligence (`server/world-builder.js`)
+
+All routes are branch-scoped (`?branchId=` or `branchId` in the body) and
+owner-scoped like the rest of `/api/novels/*`.
+
+### World document and locations
+
+- `GET /novels/:id/world` → `{ world (12 fields), fields[], completeness, updated, locations, timeline }`.
+- `PUT /novels/:id/world` — partial update of `name, description, genre, history, geography, civilizations[], cultures[], languages[], politics, technology, magic, species[]`. Omitted fields keep their value; unknown fields 400.
+- `GET /novels/:id/locations` → `{ locations[], tree[], kinds[], warnings[], counts }`.
+- `POST /novels/:id/locations` `{ name, kind: continent|country|city|village|building|forest|mountain|ocean|secret, description?, parentId?, secret?, revealChapter?, region? }`; `PATCH/DELETE …/locations/:locationId`. Loops and self-parents 400; unknown parents 404; deleting a parent reparents its children.
+
+### World bible
+
+- `GET /novels/:id/world-bible?q=` → `{ sections[], items[], counts, total }` across world rules (world/magic/lore), character facts, locations, approved relationships, timeline events, historical events and objects.
+- `POST …/world-bible/entries` `{ kind: rule|magic|lore|object|history, title, summary?, detail?, forbidden[]?, chapterId? }`; `PATCH/DELETE …/entries/:entryId`.
+
+### Timeline
+
+- `GET /novels/:id/timeline-board?timeline=main|all|:timelineId` → ordered events with `dependsOnTitles`, characters, period/location/timeline names, `periods[]`, `timelines[]` and `warnings[]` (`dependency-cycle`, `dependency-after`, `missing-dependency`, `flashback-without-period`, `missing-period`).
+- `POST/PATCH/DELETE …/timeline/events[/:eventId]` `{ title, chapter, date?, description?, type: Story event|Historical|Planned|Flashback|Future, order?, importance?, flashback?, periodId?, timelineId?, locationId?, characterIds[]?, entityIds[]?, dependsOn[]? }`. Dependency loops and self-dependencies are 400 and never half-applied.
+- `POST …/timeline/events/:eventId/dependencies { dependsOn[] }`.
+- `GET/POST/PATCH/DELETE …/timeline/periods[/:periodId]` `{ name, description?, start?, end? }`; deleting a period clears it from events.
+- `GET/POST/PATCH/DELETE …/timeline/timelines[/:timelineId]` `{ name, description?, basedOn?, branchChapter? }`; `main` cannot be renamed or deleted, and deleting an alternate timeline removes its events only.
+
+### Retrieval and vector storage
+
+- `POST /novels/:id/context/preview` `{ chapterId?, query?, limit? 1–50, includeHidden? }` → ranked `items[]` (`score`, `lexical`, `semantic`, `reason`, `secret`, `hidden`), `counts`, `chapter`, `embedding`, `lines[]`, `vector { stored, storage }`. Secrets appear only when `actualChapter || plannedChapter <= chapter` unless `includeHidden` is true (author preview).
+- `GET /api/context/vector/status` → `{ available, storage: in-process|pgvector, reason?, model: local-hash-256, dimensions: 256 }`; never throws.
+- `POST /api/context/vector/setup` (admin) → creates the `vector` extension and `context_embeddings`; 400 `postgres_required` on the JSON store, 409 `pgvector_unavailable` when the database cannot support it.
+
+### Continuity guardian
+
+`GET /novels/:id/consistency` and `POST …/consistency/analyze` now include the
+Phase 4 issue kinds documented in [PHASE4_WORLD_BUILDER.md](PHASE4_WORLD_BUILDER.md#5-story-continuity-guardian):
+`age-inconsistency`, `location-conflict`, `timeline-cycle`, `timeline-order`,
+`timeline-missing-dependency`, `timeline-unknown-period`,
+`timeline-unknown-branch`, `flashback-without-period`, `forgotten-ability`,
+`relationship-conflict`, `world-rule-violation`, `world-rule-conflict`,
+`secret-known-early` and `duplicate-event`.
+
+## Phase 5 — AI image generation studio (`server/image-studio.js`)
+
+Full behaviour, workflow placeholders and provider configuration are documented
+in [PHASE5_IMAGE_STUDIO.md](PHASE5_IMAGE_STUDIO.md). All story routes are
+branch-scoped (`?branchId=` or `branchId` in the body) and owner-scoped.
+
+### Provider configuration and storage
+
+- `GET /images/providers` → `{ active, model, providers[], workflow, defaults, settings, storage, kinds, views, lockable, sizes }`. `active` is resolved from saved settings and environment; the built-in renderer is always configured.
+- `PUT /images/settings` `{ provider?: auto|comfyui|openai|local, retries?: 0–3, comfyui?: { baseUrl, checkpoint, workflow, negative, steps, cfg, denoise }, openai?: { model, baseUrl } }` → status. Workflow JSON is validated immediately; API keys are never stored.
+- `GET /images/providers/:provider/models` → `{ models[] }` from the provider (empty when it cannot enumerate).
+- `GET /images/storage` → `{ images, files, bytes, limitBytes, remainingBytes, percent, provider }`.
+- `POST /images/storage/prune { keepNewest?: 0–400 }` → `{ removed, freedBytes, storage }`; starred and derived images are never pruned.
+
+### Generation (asynchronous)
+
+All generation routes return `202 { job }`; poll `GET /novels/:id/images/jobs/:jobId` → `{ job, images[] }`.
+
+- `POST /novels/:id/images/cover` `{ title?, author?, genre?, synopsis?, mainCharacter?, environment?, artStyle?, palette[]?, mood?, size?, count? 1–4, provider?, seed?, maxAttempts? }`.
+- `POST /novels/:id/images/character` `{ characterId, view?: portrait|full-body|sheet|expressions|clothing|pose, outfit?, expression?, pose?, artStyle?, palette[]?, mood?, size?, count?, referenceAssetIds[]?, lockAttributes[]?, provider?, seed? }`. The character's saved visual lock is merged automatically.
+- `POST /novels/:id/images/scene` `{ chapterId?, text?, locationId?, characterIds[]?, artStyle?, palette[]?, mood?, environment?, size?, count?, provider?, seed? }`; at least a chapter or scene text is required.
+- `GET /novels/:id/images/jobs?branchId=` → `{ jobs[] }`.
+- `POST /novels/:id/images/jobs/:jobId/cancel` → cancels queued or running work (provider request aborted, ComfyUI interrupted).
+- `POST /novels/:id/images/jobs/:jobId/retry` → re-queues a failed or cancelled job (400 for succeeded jobs).
+
+Job shape: `{ id, status: queued|running|succeeded|failed|cancelled, progress, count, imageIds[], provider, model, width, height, seed, attempts, maxAttempts, error { code, message } | null, editMode, createdAt, startedAt, finishedAt, durationMs }`.
+
+### Images and editing
+
+- `GET /novels/:id/images?kind=&entityId=` → `{ images[], storage, total }`; `GET …/images/:imageId` → `{ image }`.
+- `POST …/images/upload { dataUrl, name?, referenceFor? }` → `201 { image, job, storage }`. PNG/JPEG/WebP only, magic-byte checked, ≤8 MB; the route accepts a larger JSON limit than the rest of the API.
+- `POST …/images/:imageId/regenerate { prompt?, count?, seed?, provider? }`, `…/variations { count? 1–4, strength? }`, `…/background { background, palette[]?, mood?, seed? }` → `202 { job }`. Background changes are `img2img` for ComfyUI workflows that load an image, `regenerate` otherwise.
+- `POST …/images/:imageId/crop { x, y, width, height }` → `201 { image, storage }`; the rectangle must fit inside the source PNG.
+- `POST …/images/:imageId/resize { width 32–4096, height 32–4096, fit?: cover|contain }` → `201 { image, storage }`.
+- `PATCH …/images/:imageId { name?, tags[]?, starred?, entityId?, typography?: { title, author, visible, font, position: top|center|bottom, colour } }` → `{ image }`.
+- `DELETE …/images/:imageId` → `{ ok, id, storage }`; deletes the stored file and resets a story cover that pointed at it.
+- `POST …/images/:imageId/apply-cover { title?, author? }` → `{ image, cover, typography }`; marks the file public, creates a Cover asset and sets `novel.cover`.
+- `POST …/images/:imageId/apply-asset { entityId?, type?: Cover|Character portrait|Reference }` → `{ asset, image }`.
+
+Image shape includes `id, fileId, url, name, kind: cover|character|scene|upload|derived, source, view, width, height, bytes, mime, provider, model, seed, prompt, negative, recipe, consistency { entityId, characterName, locked[], references[], promptHash } | null, referenceNames[], editMode, parentId, rootId, jobId, entityId, chapterId, tags[], starred, typography, public, created`.
+
+### Visual consistency locks
+
+- `GET /novels/:id/characters/:characterId/image-lock` → `{ lock, referenceAssets[], candidates[], lockable[] }`.
+- `PUT /novels/:id/characters/:characterId/image-lock { attributes[] (face, hair, eyes, skin, build, age, outfit, scars, accessories, palette), referenceAssetIds[] (assets or image ids, ≤6), notes? }` → `{ lock, lockable }`. Unknown attributes are rejected (400); unknown references are 404.
+
+## Phase 6 — Manga studio (`server/manga-studio.js`)
+
+Full behaviour, analysis fields, styles and exports are documented in
+[PHASE6_MANGA_STUDIO.md](PHASE6_MANGA_STUDIO.md). Routes are branch-scoped
+(`?branchId=` or `branchId` in the body), owner-scoped, and add to the existing
+`branch.data.mangaProjects` array. The legacy `/manga/*` routes remain.
+
+### Sources and analysis
+
+- `GET /novels/:id/manga-studio/sources?branchId=` → `{ chapters[{ id, number, title, paragraphs[{ index, preview }], scenes[{ id, title, paragraphCount, paragraphs[] }] }], styles[], layouts[], pageLayouts[], directions[], bubbleKinds[] }`.
+- `POST /novels/:id/manga-studio/analyze { source?, chapterId?, sceneId?, selectedParagraphs[]?, paragraphStart?, paragraphEnd?, text?, style?, layout?, maxPanels? 1–24, mode?: auto|ai|local }` → `{ analysis, panels[], style, layout, consistencyRefs[], sources }`. Does **not** create a project.
+- `POST /novels/:id/manga-studio/projects` — same body plus `title?` and `pageLayout?` → `201 { project }`.
+
+Analysis shape: `{ scope, chapterId, chapterNumber, sceneId, sceneTitle, paragraphRange, totalParagraphs, words, panels, sceneSummary, setting, mood, characters[], locations[], actionBeats[], dialogueLines, engine: local|ai|local-fallback, notes[] }`.
+
+Panel shape adds `order, sceneDescription, description, action, camera, expression, pose, background, characters[{ id, name, appearance, locked[], referenceAssetIds[], placement }], position, dialogue[{ speaker, text, kind: speech|thought|narration|sfx }], speech[], narration[], sfx[], size, width, height, bubbleSlot, prompt, image, imageId, seed, provider, model, imageWidth, imageHeight, monochrome, consistency, illustratedAt, regenCount, source`.
+
+### Projects and panels
+
+- `GET /novels/:id/manga-studio/projects` → `{ projects[] }` with `panelCount` and `illustrated`.
+- `GET /novels/:id/manga-studio/projects/:projectId` → `{ project }`.
+- `PATCH …/projects/:projectId { title?, style?, layout?, pageLayout?, readingDirection?, synopsis?, pageBackground? }` → `{ project }`; style changes recompose every panel prompt.
+- `POST …/projects/:projectId/panels { afterPanelId?, description? }` → `201 { project, panel }`.
+- `PATCH …/projects/:projectId/panels/:panelId { sceneDescription?, description?, action?, camera?, expression?, pose?, background?, bubbleSlot?, size?, width? 20–100, height? 120–1200, dialogue[]?, speech[]?, characterIds[]?, image?, imageId?, prompt?, seed? }` → `{ project, panel }`; without `prompt`, the server recomposes it from the edited fields.
+- `DELETE …/projects/:projectId/panels/:panelId` → `{ project }`.
+- `POST …/projects/:projectId/reorder { panelIds[] }` → `{ project }`; must be every panel id exactly once.
+- `POST …/projects/:projectId/panels/:panelId/regenerate { illustrate?, seed?, provider? }` → `{ project, panel, illustrated }`.
+- `POST …/projects/:projectId/panels/:panelId/illustrate { provider?: comfyui|openai|local, seed?, referenceAssetIds[]? }` → `{ project, panel, provider, seed }`. Resolves current character image locks, uses the Phase 5 engine, stores the file and records consistency.
+
+### Publication
+
+- `POST …/projects/:projectId/publish { published, synopsis?, readingDirection? }` → `{ project, publication }`. Requires an illustrated panel and a public/unlisted story. Toggles panel file visibility; published projects use the existing `/api/reader/:id/manga*` routes and `publicManga` strips authoring fields.
+

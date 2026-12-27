@@ -5,6 +5,320 @@ The platform shipped in three phases on top of the original writing studio;
 each phase landed behind the full test suite (server tests, typecheck,
 production build, Playwright UI checks).
 
+## 2026-12-26 — Phase 6: Manga studio
+
+Prose becomes an editable manga in one workspace, with every step under the
+author's control.
+
+- **Story-to-manga conversion** (`server/manga-studio.js`): adapt an entire
+  chapter, an individual scene or selected paragraph ranges; preview the
+  analysis before creating a project; derive scene summary, mood, setting,
+  cast, panel visuals, character positions, expressions, poses, camera angles,
+  backgrounds, action beats, dialogue, narration and SFX; redact secrets the
+  panel cast does not know.
+- **Provider analysis with safe fallback**: `auto` asks the configured text
+  provider, validates and merges its panels field-by-field, and falls back to
+  the deterministic analyser with a visible note if the provider is unavailable.
+- **Storyboard editor** (`#mangaStudio`): 20–100% panel widths, 120–1200 px
+  heights, drag-and-drop and keyboard reordering, add-after, delete, live page
+  composition, auto or 1/2/3/4/6/9 page layouts, reading direction, page
+  background, and six art styles — black-and-white manga, full-colour manga,
+  anime, webtoon, graphic novel and chibi.
+- **Image-engine integration**: panel illustration and individual regeneration
+  use the Phase 5 provider resolution (ComfyUI, OpenAI-compatible or built-in
+  renderer), resolve current character image locks at illustration time, pass
+  reference images, record a consistency hash, and keep text out of the art.
+  Black-and-white manga is post-processed to grayscale locally.
+- **Bubbles and SFX**: speech, thought, narration and sound effects are edited
+  as structured data and drawn by the page exporter, never baked into artwork.
+- **Export**: multi-page PDF, PNG/JPEG pages (single file or ZIP), and a
+  continuous vertical webtoon strip at 1×, 1.5× or 2× quality; export tests
+  assert PNG dimensions and JPEG/PDF signatures.
+- **Persistence and publishing**: projects live in `branch.data.mangaProjects`,
+  survive restarts, are owner/branch scoped, and publish through the existing
+  reader once the story is public and at least one panel is illustrated.
+  Public files are readable anonymously; private files stay owner-only.
+- **Tests**: `tests/manga-studio.test.js` (19 tests) and
+  `scripts/manga-studio-ui.mjs`; full suite **207/207**, typecheck, production
+  build, and all Playwright UI suites green. No migration is required (JSON
+  store remains v10, migrations 001–010).
+
+## 2026-12-26 — Phase 5: AI image generation studio
+
+Every visual surface for a story, generated through a provider the author
+chooses and stored with the story.
+
+- **Provider-agnostic engine** (`server/image-providers.js`): ComfyUI with
+  editable workflow templates and model/step/cfg settings, an optional
+  OpenAI-compatible image endpoint, and a built-in offline renderer that is
+  always available. No provider is hardcoded; selecting an unconfigured
+  provider falls back to the renderer instead of dead-ending a job.
+- **Cover generator**: title, author, genre, synopsis, main character,
+  environment, art style, colour palette and mood feed the prompt, and each
+  request generates 1–4 distinct concepts. Title/author typography is stored
+  separately from the artwork and can be re-edited at any time.
+- **Character art**: portraits, full-body art, character sheets, expression
+  sheets, clothing variations and pose studies. Canonical descriptions, locked
+  attributes and reference images are merged into every render and recorded on
+  each image (`consistency.locked`, references, prompt hash).
+- **Scene illustrations** from a chapter's text, with the characters present
+  and location added to the prompt.
+- **Editing**: regeneration, variations, background changes, uploads
+  (magic-byte validated), server-side cropping and resizing, starring, tagging,
+  deletion, applying covers and linking assets. Derived images keep parent and
+  root ids so originals are never overwritten.
+- **Jobs and processing**: queued generation with progress, automatic retries,
+  cancellation (including aborting the provider request and ComfyUI
+  `/interrupt`), restart recovery, per-account storage quotas, pruning and a
+  storage report.
+- **Persistence**: images live in `novel.imageAssets`, jobs in
+  `data.imageJobs`, provider settings in `data.imageSettings`; JSON schema v10
+  and migration `010_image_studio.sql` mirror the metadata into PostgreSQL.
+- **Verification**: `tests/image-studio.test.js` (12 tests, including a fake
+  ComfyUI for failure/cancellation) and `scripts/image-ui.mjs` (Playwright +
+  axe at 1440 px and 390 px).
+
+## 2026-12-26 — Phase 4: world builder and story intelligence
+
+A connected fictional universe on top of the story graph, plus the memory and
+continuity machinery that keeps generated prose inside it.
+
+- **World document** (`src/WorldBible.tsx`, `server/world-builder.js`, sidebar
+  **World bible** → `#world`): twelve editable fields — name, description,
+  genre, historical background, geography, civilizations, cultures, languages,
+  political systems, technology, magic systems and species — with completeness
+  tracking and partial saves that never wipe other fields.
+- **Locations**: the nine requested kinds (continent, country, city, village,
+  building, forest, mountain, ocean, secret), a cycle-free parent hierarchy,
+  secret flags and reveal chapters, and author-facing warnings for missing
+  parents and loops. Locations stay graph entities, so every existing surface
+  reads them.
+- **World bible**: one aggregated repository of world rules (world/magic/lore
+  with forbidden phrases), character facts, locations, relationships, timeline
+  and historical events, objects and lore, searchable by keyword.
+- **Timeline management**: chronological ordering by position, event
+  dependencies with loop rejection, character participation, location links,
+  historical periods, flashbacks anchored to periods, and alternate timelines
+  with per-branch boards and warnings for order conflicts.
+- **Continuity guardian**: eight new detectors inside the existing analyzer —
+  contradictory ages, a character in two places at once, timeline cycles and
+  inverted dependencies, forgotten abilities, overlapping relationship kinds,
+  world-rule violations and contradictory rules, secrets on the page before
+  their reveal chapter, and repeated/conflicting events. Each issue names the
+  chapter, entities, evidence and a suggested resolution.
+- **Persistent AI memory**: retrieval now ranks characters, world facts, rules,
+  locations, events, chapter-gated secrets, unresolved plot threads and
+  approved memory before every AI tool, with deterministic 256-dimension local
+  embeddings, per-item scores and human reasons, and a
+  `POST /novels/:id/context/preview` endpoint plus an **AI context** tab that
+  shows exactly what the model will be told.
+- **pgvector, optional**: `GET /api/context/vector/status` and admin
+  `POST /api/context/vector/setup` create `context_embeddings` when the
+  database supports vectors; otherwise retrieval stays in process and the JSON
+  store remains the source of truth (schema **v9** unchanged, migration
+  `009_world_intelligence.sql`).
+- **Tests**: `tests/world.test.js` (8 tests: world data, locations, bible,
+  timeline, seeded contradictions, timeline ordering, retrieval accuracy and
+  gating, cross-account isolation) and `scripts/world-ui.mjs` (Playwright + axe
+  at 1440 px and 390 px). `npm test` 176/176; the full UI suite passes.
+
+## 2026-12-26 — Phase 3: character lab
+
+An advanced character creation and management system. Manual work needs no
+model; AI generation and simulation are optional and everything generated stays
+editable.
+
+- **Character creation** (`src/CharacterLab.tsx`, `server/character-lab.js`,
+  sidebar **Character lab**): name plus age, species, gender, occupation,
+  physical appearance, personality, background, family, skills, abilities,
+  weaknesses, goals, motivations, beliefs, habits and speech patterns, written
+  to the character's profile so every existing surface reads the same data.
+- **Psychological profile**: local deterministic generation from the identity
+  fields, or a provider answering strict JSON that is validated and merged with
+  the draft; unreadable JSON is rejected instead of partially applied. All nine
+  fields (analysis, fears, desires, insecurities, emotional triggers, moral
+  boundaries, decision-making, internal conflicts, development) are editable and
+  mirrored onto the legacy psychology keys.
+- **Secret vault**: nine secret types with description, reveal conditions,
+  planned and actual reveal chapters, related timeline events, and a per-character
+  knowledge matrix that yields knowers, suspects, evidence, misinformed and
+  unaware lists. CRUD under `/vault`; author-only on the server.
+- **Simulation**: asks what a character would do and answers from their
+  established material with explicit reasoning and grounding, offline or through
+  a provider; the newest 20 predictions are kept per character. The
+  in-character interview moved into the same tab and keeps Save to Character
+  Notes and Make Canon.
+- **Relationship graph**: seven kinds (family, friendship, rivalry, romantic,
+  alliance, betrayal, secret), an SVG graph with a chapter selector, node focus
+  and keyboard access, plus an evolve endpoint that records changes from a
+  chapter onward while earlier chapters keep the original connection.
+- **Visual identity**: portrait uploads (validated PNG/JPEG/WebP/GIF ≤ 2 MB), AI
+  portraits, clothing, hairstyles, expressions, body proportions, and a
+  reference prompt rebuilt from identity + visuals for consistent future image
+  generation; the JSON reference sheet still works.
+- **Security**: vault and lab routes require an identity and story ownership
+  (404 for another account, 401 anonymous); `publicCharacter()` strips
+  everything but name, role, description and avatar, and the public reader
+  payload is asserted to contain no secret titles, descriptions or psychology.
+- **Tests**: `tests/character-lab.test.js` (9) — identity, psychology local/AI/
+  broken JSON, simulation local + provider prompts, vault metadata and
+  permissions, public-reader redaction, relationship evolution at two chapters,
+  visual reference prompt, restart persistence. New `scripts/character-ui.mjs`
+  drives the whole lab in a browser, scans axe and checks all tabs at 390 px.
+  Suite total 168/168; `npm run test:ui` and `npm run test:character` include it.
+- **Docs**: `docs/PHASE3_CHARACTER_LAB.md`; API, migrations, README and this
+  changelog updated. No SQL migration is needed (characters persist as jsonb).
+
+## 2026-12-26 — Phase 2: advanced AI writer studio
+
+A professional, model-agnostic writing environment on top of the studio. AI is
+optional throughout: the editor, structure templates, rough-work analysis,
+version history and trash all work with no provider configured, and no
+suggestion is ever applied automatically.
+
+- **AI writer studio** (`src/AiStudio.tsx`, `src/aistudio.css`, `#aiStudio`,
+  sidebar **AI studio**): tabbed surface for compose, tools, structure, rough
+  work, stories and AI settings, with a chapter rail and inline editor.
+- **Rich text editor** (`src/RichEditor.tsx`): headings, paragraphs,
+  blockquotes, bold/italic/underline, dialogue spans, scene breaks, lists,
+  find & replace, word count, undo/redo, 1.5 s autosave with
+  unsaved/saving/saved states and `Ctrl/⌘+S`. The selection is captured on
+  `selectionchange` and formatting collapses to the range end, so toolbar
+  clicks and scene breaks no longer swallow the author's text. `b`/`i` are
+  normalised to `strong`/`em` by both sanitisers, so formatting round-trips
+  through save/load unchanged.
+- **Rough work analyser** (`server/rough-work.js`): deterministic, offline
+  extraction of characters, locations, events, conflict, emotions, progression
+  and missing details from notes, fragment sentences and bullets, plus an SSE
+  transform into prose that preserves every fact.
+- **Twelve streaming AI tools** (`POST /novels/:id/ai/tools/:tool`): grammar,
+  narration, dialogue, description, emotional depth, pacing, suspense,
+  rewrite-selection, continue-story, alternative versions, summary→scenes and
+  chapter titles. Suggestions stream into a two-pane comparison with accept,
+  reject, regenerate and undo-previous-apply; accepting writes through the
+  normal editor save path and records a new chapter version.
+- **Structure generator** (`server/writing-studio.js`): editable premise,
+  synopsis, themes, subplots and acts → chapters → scenes, generated by AI
+  (validated JSON) or a deterministic template, then materialised into chapters
+  and scenes idempotently.
+- **Recoverable deletion**: `DELETE /novels/:id` moves the story to the trash
+  with its chapters, `POST /trash/:id/restore` brings it back, and
+  `DELETE /trash/:id` demands `confirm: true` plus the typed title.
+- **Providers** (`server/providers.js`): Ollama and OpenAI-compatible chat
+  streaming with `AbortSignal` cancellation, model discovery, temperature and
+  token limits, `GET/PUT /ai/runtime` and a real `POST /ai/runtime/test`.
+  Errors always carry a lowercase code (`provider_unconfigured`,
+  `provider_invalid_json`, `provider_error`, `cancelled`, `validation`).
+- **Database**: migration `008_writing_studio.sql` adds `ai_generations`
+  (FK-cascading, status-checked, indexed). JSON store schema → **v9** (`trash`,
+  `aiSettings`, per-novel `aiHistory`).
+- **Tests**: `tests/writing-studio.test.js` (14) covering tools, streaming,
+  cancellation, structure, rough work, trash and versions; the PostgreSQL
+  engine test now covers the `ai_generations` mirror and cascade; new
+  `scripts/studio-ui.mjs` drives the full browser journey against a real server
+  and a fake streaming provider (editor formatting, find/replace, accept,
+  reject, structure, trash/restore, connection test, axe 0, 390 px). Suite
+  total 159/159; `npm run test:ui` and `npm run test:studio` include it.
+- **Docs**: `docs/PHASE2_AI_STUDIO.md`; API, migrations and README updated.
+
+## 2026-12-26 — Phase 1: application foundation
+
+Multi-user foundation on top of the existing studio, without replacing any
+working surface (all earlier suites still pass).
+
+- **Personalised dashboard** (`src/Dashboard.tsx`, `src/dashboard.css`,
+  `GET /api/dashboard`): greeting, workspace totals, daily-goal ring, continue
+  writing, recently opened stories, character and world projects, reading
+  history, saved stories, private-journal streak, notifications with
+  mark-all-read, four quick creation actions, loading/empty/error/guest states.
+  Reachable at `#dashboard`, after sign-in, and from the sidebar.
+- **Domain modules** (`src/modules/**` + `registry.ts`): typed API clients for
+  auth, profile, home, reader, writer, characters, world, manga, AI, journal,
+  publishing and notifications; the shell navigation is now derived from the
+  registry instead of an inline list.
+- **Roles are preferences, not permissions**: removed the reader-role write
+  gate in `server/security.js`; access is ownership-based (404 for another
+  account's story). New tests assert a Reader can write their own story and
+  still cannot touch someone else's.
+- **Profile + preferences API**: `GET/PATCH /api/profile` (pen name, bio,
+  pronouns, website, avatar) and `GET/PATCH /api/preferences` (theme, reading,
+  writing goal/autosave, seven dashboard toggles) with strict validation,
+  persisted server-side and mirrored into the reader's local keys once per
+  change.
+- **Sessions**: active-session list with per-device revoke
+  (`src/modules/auth/SessionsPanel.tsx`), alongside the existing logout-all and
+  password-reset invalidation.
+- **Activity feed**: `GET/POST/DELETE /api/activity` powers "continue writing"
+  and "recently opened", with ownership checks, five-minute de-duplication and a
+  120-event cap.
+- **Database**: migration `007_foundation.sql` adds `profiles`,
+  `user_preferences`, `activity_events`, `story_scenes`, `worlds` and
+  `story_assets` with FK cascades and indexes; the mirror now also populates
+  `users`, `sessions` and `journal_entries`. JSON store schema → **v8**
+  (`activity`). Verified against real PostgreSQL semantics (PGlite), including
+  cascades.
+- **Tests**: `tests/foundation.test.js` (9), a PostgreSQL mirror test, and
+  `scripts/dashboard-ui.mjs` (browser: create story, continue writing, role
+  switch, preferences persistence, responsive 390/768, axe 0 violations).
+  Suite total 145/145; `npm run test:ui` includes the dashboard suite.
+- **Docs**: `docs/PHASE1_FOUNDATION.md`; API, migrations, acceptance checklist,
+  feature checklist and the Phase 0 audit updated to match the new contract.
+
+Still open from the Phase 0 audit: the journal `public` option and
+`GET /api/reader/journals/:id` (privacy decision), journal encryption, semantic
+memory, AI settings page, coverage/linter.
+
+## 2026-12-26 — Manga publishing, public manga reader, chapter exports
+
+Closes the largest remaining blueprint gap (modules E5/H3 and acceptance
+criteria “Manga can be exported as a complete chapter” and “Readers can
+access manga and novels”) — manga existed only as an authoring surface.
+
+- **Manga publishing** (`server/manga.js`): projects carry
+  `publication { published, publishedAt, synopsis }` and a
+  `readingDirection`; `PATCH /api/novels/:id/manga/:projectId/publication`
+  refuses to publish without generated artwork or before the story itself
+  is public/unlisted, and unpublishing keeps the studio copy.
+  `PATCH …/manga/:projectId` edits title/style/layout/direction/synopsis.
+- **Public manga API** (`server/reader.js`): `GET /api/reader/:id/manga`
+  and `/…/manga/:projectId` return a reader projection that omits image
+  prompts, chapter source prose and character appearance locks; progress
+  and bookmarks live per reader (`POST …/manga/:projectId/progress`,
+  `GET /api/reader-manga-library`). Manga-only stories (no published
+  prose) are now readable, and discovery accepts `format=manga|novel`.
+- **Manga reader** (`src/MangaReader.tsx`, `src/reader.css`): page-by-page
+  and continuous-scroll modes, zoom (80–200 %), RTL/LTR/vertical
+  direction with direction-aware keyboard paging, fullscreen, live
+  progress, bookmarking, and speech/thought/narration/SFX bubbles drawn
+  as text over the artwork. Reachable from the story page, Discover
+  (Manga badge/filter) and Reader Dashboard → “Continue manga”.
+- **Chapter exports** (`src/VisualStudio.tsx`): the studio now composes
+  every panel into 1024×1536 pages with 1/2/3/4/6/9-panel grids (or a
+  webtoon strip) and exports PNG pages (ZIP when multi-page), JPEG pages,
+  a chapter **PDF** via `pdf-lib`, or a single webtoon PNG. Bubble type,
+  bubble position and panel emphasis are stored per panel and rendered
+  during composition, so exported text never inherits image spelling.
+- **Reader typography**: typeface (serif/sans/mono/system) and line
+  spacing controls alongside the existing font size and theme, persisted
+  locally.
+- **Discover**: format filter, “Manga available” badge, chapter-count
+  pluralisation fix.
+- **Store/migrations**: `mangaReading` collection plus additive
+  `publication`/`readingDirection` defaults for older manga projects.
+- **Tests**: `tests/manga-reader.test.js` (10 checks: publish guards,
+  ownership, leak-free projections, progress/bookmark validation,
+  unpublish, private-story isolation, manga-only stories) and
+  `scripts/manga-ui.mjs` (real-browser discovery → reader → dashboard →
+  studio publish/export flow, wired into `npm run test:ui`).
+  Suite 125 → 135 server tests; typecheck, build, smoke, design/axe
+  (120 scans) and 104 interaction checks all green.
+- **Docs**: new `docs/ACCEPTANCE_CHECKLIST.md` maps all 42 blueprint
+  acceptance criteria to code, tests and honest status.
+- **Hardening after the first CI run**: reading position is now flushed
+  on unmount (not only after the debounce), so leaving the reader never
+  loses the page; the QA workflow surfaces a failed browser suite as
+  readable check annotations. Linux and Windows CI both pass.
+
 ## 2026-12-25 — Realism upgrade for the Character Creator
 
 - **Realistic figure builder** (`docs/realism-upgrade-plan.md`; before/after

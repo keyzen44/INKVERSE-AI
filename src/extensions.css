@@ -6,3 +6,13 @@
 @media(max-width:850px){.journal-layout{grid-template-columns:1fr}.reader-grid{grid-template-columns:repeat(2,1fr)}.draft-compare{grid-template-columns:1fr}.public-shell>header{padding:0 18px}.public-shell>header nav{gap:12px}.public-shell>header nav button{font-size:11px}.public-shell>main{padding:25px 15px}.reader-book img{width:90px;height:125px}}
 @media(max-width:520px){.reader-grid{grid-template-columns:1fr}.account-card,.journal-list,.journal-editor{padding:16px}.reader-book{padding:15px;gap:13px}.reader-book h2{font-size:17px}.reader-controls{flex-direction:column}.publication-chapter{align-items:flex-start;flex-direction:column}.public-shell>header .brand{padding:0}.public-shell>header nav button:first-child{display:none}}
 .manga-editor.layout-webtoon{grid-template-columns:1fr;grid-template-rows:none;height:520px;overflow-y:auto}
+
+/* Manga studio: publish + richer panel controls */
+.field-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+.manga-publish{margin-top:18px;padding:16px;border:1px solid var(--border,#303247);border-radius:10px;background:var(--surface-2,#151329);display:grid;gap:12px}
+.manga-publish h3{display:flex;align-items:center;gap:7px;margin:0;font-size:15px}
+.manga-publish p{margin:0}
+.manga-published-note{display:flex;align-items:center;gap:7px;margin:0;font-size:12px;color:#8ff0cf}
+[data-theme="light"] .manga-published-note{color:#086b55}
+.manga-editor.layout-4,.manga-editor.layout-6{grid-template-columns:1fr 1fr}
+.manga-editor.layout-9{grid-template-columns:repeat(3,1fr)}

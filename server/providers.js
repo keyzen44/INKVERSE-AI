@@ -369,7 +369,7 @@ async function readStreamLines(response, onLine, limit = 1024 * 1024) {
  * candidate is the full accumulated text ('' when a configured secret is
  * echoed — callers must not persist streamed text when candidate is '').
  */
-export async function providerChatStream(messages, { model, temperature = 0.8, secrets = [], env = process.env, fetchImpl = fetch, onToken = () => {} } = {}) {
+export async function providerChatStream(messages, { model, temperature = 0.8, secrets = [], env = process.env, fetchImpl = fetch, onToken = () => {}, signal = null } = {}) {
   const config = textProviderConfig(env);
   if (!config.configured) return { candidate: '', provider: 'local', usage: null };
   const started = performance.now();
@@ -385,7 +385,10 @@ export async function providerChatStream(messages, { model, temperature = 0.8, s
     const response = await fetchImpl(target, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}) },
-      body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(timeoutMs(env)),
+      body: JSON.stringify(body), redirect: 'error',
+      // Cancellation: the caller's AbortSignal (client disconnect) aborts the
+      // provider request as soon as it fires; the timeout still applies.
+      signal: signal ? (typeof AbortSignal.any === 'function' ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs(env))]) : signal) : AbortSignal.timeout(timeoutMs(env)),
     });
     if (!response.ok) throw new Error('AI provider unavailable.');
     await readStreamLines(response, line => {
@@ -412,6 +415,32 @@ export async function providerChatStream(messages, { model, temperature = 0.8, s
     record(config.id, false, started, error?.message || 'provider error');
     throw error;
   }
+}
+
+/* ---------------- Model discovery ---------------- */
+
+/**
+ * List the models the configured text provider currently serves (Ollama
+ * /api/tags, OpenAI-compatible /models). Used by the AI settings panel so model
+ * selection is a real choice rather than a free-text field only.
+ */
+export async function providerModels({ env = process.env, fetchImpl = fetch, timeout = 5000 } = {}) {
+  const config = textProviderConfig(env);
+  if (!config.configured) return { provider: 'local', models: [] };
+  validateProviderUrl(config.baseUrl);
+  const isOllama = config.id === 'ollama';
+  const target = new URL(isOllama ? `${config.baseUrl.replace(/\/$/, '')}/api/tags` : `${config.baseUrl.replace(/\/$/, '')}/models`);
+  const response = await fetchImpl(target, {
+    headers: config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {},
+    redirect: 'error',
+    signal: AbortSignal.timeout(timeout),
+  });
+  if (!response.ok) throw new Error(`The provider would not list models (${response.status}).`);
+  const payload = await response.json().catch(() => ({}));
+  const models = isOllama
+    ? (payload.models || []).map(model => model?.name).filter(Boolean)
+    : (payload.data || []).map(model => model?.id).filter(Boolean);
+  return { provider: config.id, models: [...new Set(models)].slice(0, 60) };
 }
 
 /* ---------------- Connection testing ---------------- */

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CONTROL_KEYS, ENTITY_TYPES, KNOWLEDGE, MODES, STYLES } from './seed.js';
+import { CHARACTER_SECRET_KINDS, CONTROL_KEYS, ENTITY_TYPES, KNOWLEDGE, MODES, RELATIONSHIP_KINDS, STYLES } from './seed.js';
 import { detectConflicts } from './engine.js';
 import { MEMORY_KINDS, PLOT_BEATS } from './memory.js';
 import { fail, safeId } from './security.js';
@@ -19,12 +19,27 @@ const list = (validator, max = 100, unique = true) => (value, label) => { if (!A
 const boolValue = (value, label) => { if (typeof value !== 'boolean') throw bad(label); return value; };
 const object = (value, label) => { if (!plain(value) || Object.keys(value).length > 100) throw bad(label); return value; };
 const stringMap = (max = 2000) => (value, label) => { const result = object(value, label); for (const [key, item] of Object.entries(result)) { identifier(key, label); result[key] = text(max)(item, `${label} ${key}`); } return result; };
+const knowledgeMap = (value, label) => { const result = object(value, label); for (const [key, status] of Object.entries(result)) { identifier(key, label); if (!KNOWLEDGE.includes(status)) throw bad(label); } return result; };
 const assetTypes = ['Cover', 'Character portrait', 'Reference'];
+const imageSizes = ['1024x1536', '1536x1024', '1024x1024', '768x1024', '512x768', '1280x720'];
+const imageProviders = ['auto', 'comfyui', 'openai', 'local'];
+const imageViews = ['portrait', 'full-body', 'sheet', 'expressions', 'clothing', 'pose'];
+const imageLockAttributes = ['face', 'hair', 'eyes', 'skin', 'build', 'age', 'outfit', 'scars', 'accessories', 'palette'];
+const mangaStudioStyles = ['Black-and-white manga', 'Full-colour manga', 'Anime', 'Webtoon', 'Graphic novel', 'Chibi'];
+const mangaStudioLayouts = ['page', 'webtoon'];
+const mangaPageLayouts = ['auto', '1', '2', '3', '4', '6', '9'];
+const mangaDirections = ['rtl', 'ltr', 'vertical'];
+const dataUrl = (value, label) => {
+  if (typeof value !== 'string' || value.length > 12 * 1024 * 1024 || !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(value)) throw fail(400, 'Use a PNG, JPEG or WebP image under 8 MB.');
+  return value;
+};
 const eventTypes = ['Story event', 'Historical', 'Planned', 'Flashback', 'Future'];
+const locationKinds = ['continent', 'country', 'city', 'village', 'building', 'forest', 'mountain', 'ocean', 'secret'];
+const bibleEntryKinds = ['rule', 'magic', 'lore', 'object', 'history'];
 const chapterStatuses = ['Draft', 'In progress', 'Complete'];
 const scoreKeys = ['trust', 'emotionalStability', 'loyalty', 'confidence', 'motivation', 'physicalCondition'];
-const profileKeys = ['nickname','age','birthday','gender','pronouns','species','occupation','background','height','build','hair','eyes','facialFeatures','clothing','voice','bodyLanguage','distinguishingMarks','strengths','weaknesses','habits','fears','motivations','values','beliefs','emotionalTriggers','communicationStyle','childhood','internalConflicts','insecurities','defenseMechanisms','contradictions','vulnerabilities','desires','regrets','family','education','relationships','events','achievements','failures','secrets','secretIdentities','hiddenRelationships','secretMotivations','unrevealedBackstories','plannedBetrayals','futureRevelations','arcs','personalityChanges','relationshipChanges','emotionalProgression','turningPoints'];
-const psychologyKeys = ['publicIdentity', 'privateIdentity', 'hiddenIdentity', 'subconsciousConflicts', 'evolution', 'coreDesire', 'externalGoal', 'internalNeed', 'greatestFear', 'deepestRegret', 'personalValues', 'moralBoundaries', 'emotionalVulnerabilities', 'defenseMechanisms', 'trustPatterns', 'communicationStyle', 'senseOfHumor', 'conflictResponse', 'stressResponse', 'decisionMaking', 'selfImage', 'publicReputation'];
+const profileKeys = ['nickname','age','birthday','gender','pronouns','species','occupation','background','height','build','hair','eyes','facialFeatures','clothing','voice','bodyLanguage','distinguishingMarks','strengths','weaknesses','habits','fears','motivations','values','beliefs','emotionalTriggers','communicationStyle','childhood','internalConflicts','insecurities','defenseMechanisms','contradictions','vulnerabilities','desires','regrets','family','education','relationships','events','achievements','failures','secrets','secretIdentities','hiddenRelationships','secretMotivations','unrevealedBackstories','plannedBetrayals','futureRevelations','arcs','personalityChanges','relationshipChanges','emotionalProgression','turningPoints','appearance','personality','skills','abilities','goals','speechPatterns'];
+const psychologyKeys = ['publicIdentity', 'privateIdentity', 'hiddenIdentity', 'subconsciousConflicts', 'evolution', 'coreDesire', 'externalGoal', 'internalNeed', 'greatestFear', 'deepestRegret', 'personalValues', 'moralBoundaries', 'emotionalVulnerabilities', 'defenseMechanisms', 'trustPatterns', 'communicationStyle', 'senseOfHumor', 'conflictResponse', 'stressResponse', 'decisionMaking', 'selfImage', 'publicReputation', 'personalityAnalysis', 'fears', 'desires', 'insecurities', 'emotionalTriggers', 'internalConflicts', 'development'];
 
 function image(value, label) {
   if (typeof value !== 'string' || value.length > 3 * 1024 * 1024) throw bad(label);
@@ -197,9 +212,90 @@ const schemas = {
   'PATCH /api/novels/:id/monetization/settings': { supportIntent: boolValue, message: text(500) },
   'POST /api/novels/:id/monetization/checkout-intent': { amountCents: integer(50, 1000000) },
   'POST /api/novels/:id/graph/reset': {},
+
+  // Phase 2 — advanced AI writer studio
+  'PATCH /api/novels/:id/meta': { title: text(160, 1), genre: text(80), description: text(4000), category: text(60), tags: list(text(32), 10, false), series: text(120), status: choice(['draft', 'in-progress', 'revising', 'complete', 'archived']) },
+  'PUT /api/novels/:id/structure': { structure: object, premise: text(4000), synopsis: text(4000), themes: list(text(80), 8, false), subplots: list(object, 8), acts: list(object, 6), climax: object, resolution: object },
+  'POST /api/novels/:id/structure/generate': { mode: choice(['auto', 'ai', 'template']), acts: integer(1, 6), chaptersPerAct: integer(1, 12) },
+  'POST /api/novels/:id/structure/chapters': { structure: object },
+  'POST /api/novels/:id/rough-work/analyze': { text: text(60000), chapterId: nullable(identifier) },
+  'POST /api/novels/:id/rough-work/transform': { text: text(20000), chapterId: nullable(identifier), instruction: text(800) },
+  'POST /api/novels/:id/context/preview': { chapterId: nullable(identifier), query: text(2000), limit: integer(1, 50), includeHidden: boolValue },
+  'POST /api/novels/:id/ai/tools/:tool': { chapterId: nullable(identifier), characterId: nullable(identifier), selection: text(8000), text: text(24000), instruction: text(1500), tone: text(120), model: text(120), temperature: finite(0, 1.5) },
+  'POST /api/novels/:id/ai/history/:generationId/status': { status: choice(['accepted', 'rejected', 'dismissed']) },
+  'DELETE /api/trash/:id': { confirm: boolValue },
+  'PUT /api/ai/runtime': { model: nullable(text(120)), temperature: finite(0, 1.5) },
+
+  // Phase 3 — character lab
+  'PUT /api/novels/:id/characters/:characterId/lab/identity': { name: text(160, 1), role: text(160), age: text(80), species: text(120), gender: text(120), occupation: text(160), appearance: text(3000), personality: text(3000), background: text(3000), family: text(2000), skills: text(2000), abilities: text(2000), weaknesses: text(2000), goals: text(2000), motivations: text(2000), beliefs: text(2000), habits: text(2000), speechPatterns: text(2000) },
+  'POST /api/novels/:id/characters/:characterId/lab/psychology/generate': { mode: choice(['auto', 'ai', 'local']) },
+  'PUT /api/novels/:id/characters/:characterId/lab/psychology': { personalityAnalysis: text(3000), fears: text(2000), desires: text(2000), insecurities: text(2000), emotionalTriggers: text(2000), moralBoundaries: text(2000), decisionMaking: text(2000), internalConflicts: text(2000), development: text(2000) },
+  'POST /api/novels/:id/characters/:characterId/lab/simulate': { question: text(2000, 1), mode: choice(['auto', 'ai', 'local']), chapter: nullable(integer(1, 10000)), temperature: finite(0, 1.5) },
+  'PUT /api/novels/:id/characters/:characterId/lab/visual': { portrait: nullable(value => value === '' ? null : image(value, 'portrait')), clothing: text(2000), hairstyle: text(2000), expressions: text(2000), proportions: text(2000), notes: text(2000) },
+  'POST /api/novels/:id/vault': { title: text(160, 1), kind: choice(CHARACTER_SECRET_KINDS), description: text(4000), revealConditions: text(4000), revealChapter: integer(1, 10000), storyEvents: list(identifier, 50, false), knowledge: knowledgeMap },
+  'PATCH /api/novels/:id/vault/:secretId': { title: text(160, 1), kind: choice(CHARACTER_SECRET_KINDS), description: text(4000), revealConditions: text(4000), revealChapter: integer(1, 10000), revealedChapter: nullable(integer(1, 10000)), storyEvents: list(identifier, 50, false), knowledge: knowledgeMap, notes: text(4000) },
+  'POST /api/novels/:id/relationships/:relationshipId/evolve': { chapter: integer(0, 10000), kind: choice(RELATIONSHIP_KINDS), label: text(100, 1), note: text(1000) },
+  'POST /api/novels/:id/relationships': { from: identifier, to: identifier, label: text(100, 1), description: text(3000), strength: integer(0, 100), fromChapter: integer(0), toChapter: integer(0), kind: choice(RELATIONSHIP_KINDS) },
+  'PATCH /api/novels/:id/relationships/:relationshipId': { label: text(100, 1), description: text(3000), status: choice(['approved', 'suggested', 'rejected']), strength: integer(0, 100), fromChapter: integer(0), toChapter: integer(0), kind: choice(RELATIONSHIP_KINDS) },
+
+  // Phase 4 — world builder and story intelligence
+  'PUT /api/novels/:id/world': {
+    name: text(160), description: text(4000), genre: text(80), history: text(6000), geography: text(6000),
+    civilizations: list(text(120), 40, false), cultures: list(text(120), 40, false), languages: list(text(120), 40, false),
+    politics: text(4000), technology: text(4000), magic: text(6000), species: list(text(120), 40, false),
+  },
+  'POST /api/novels/:id/locations': { name: text(160, 1), description: text(3000), kind: choice(locationKinds), parentId: nullable(identifier), secret: boolValue, revealChapter: nullable(integer(1, 100000)), region: text(120) },
+  'PATCH /api/novels/:id/locations/:locationId': { name: text(160, 1), description: text(3000), kind: choice(locationKinds), parentId: nullable(identifier), secret: boolValue, revealChapter: nullable(integer(1, 100000)), region: text(120) },
+  'POST /api/novels/:id/world-bible/entries': { kind: choice(bibleEntryKinds), title: text(160, 1), summary: text(5000), detail: text(4000), forbidden: list(text(160), 20, false), chapterId: nullable(identifier) },
+  'PATCH /api/novels/:id/world-bible/entries/:entryId': { kind: choice(bibleEntryKinds), title: text(160, 1), summary: text(5000), detail: text(4000), forbidden: list(text(160), 20, false), chapterId: nullable(identifier) },
+  'POST /api/novels/:id/timeline/events': { title: text(200, 1), chapter: integer(1, 100000), date: text(120), description: text(5000), type: choice(eventTypes), order: nullable(finite(0, 100000)), importance: integer(1, 5), flashback: boolValue, periodId: nullable(identifier), timelineId: identifier, locationId: nullable(identifier), characterIds: list(identifier, 60, false), entityIds: list(identifier, 100, false), dependsOn: list(identifier, 50, false) },
+  'PATCH /api/novels/:id/timeline/events/:eventId': { title: text(200, 1), chapter: integer(1, 100000), date: text(120), description: text(5000), type: choice(eventTypes), order: nullable(finite(0, 100000)), importance: integer(1, 5), flashback: boolValue, periodId: nullable(identifier), timelineId: identifier, locationId: nullable(identifier), characterIds: list(identifier, 60, false), entityIds: list(identifier, 100, false), dependsOn: list(identifier, 50, false) },
+  'POST /api/novels/:id/timeline/events/:eventId/dependencies': { dependsOn: list(identifier, 50, false) },
+  'POST /api/novels/:id/timeline/periods': { name: text(160, 1), description: text(3000), start: text(120), end: text(120) },
+  'PATCH /api/novels/:id/timeline/periods/:periodId': { name: text(160, 1), description: text(3000), start: text(120), end: text(120) },
+  'POST /api/novels/:id/timeline/timelines': { name: text(160, 1), description: text(3000), basedOn: nullable(identifier), branchChapter: nullable(integer(1, 100000)) },
+  'PATCH /api/novels/:id/timeline/timelines/:timelineId': { name: text(160, 1), description: text(3000), basedOn: nullable(identifier), branchChapter: nullable(integer(1, 100000)) },
+
+  // Phase 5 — AI image generation studio
+  'PUT /api/images/settings': { provider: choice(imageProviders), retries: integer(0, 3), comfyui: object, openai: object },
+  'POST /api/images/storage/prune': { keepNewest: integer(0, 400) },
+  'POST /api/novels/:id/images/cover': { title: text(160), author: text(120), genre: text(80), synopsis: text(3000), mainCharacter: text(600), environment: text(600), artStyle: text(120), palette: list(text(40), 8, false), mood: text(60), size: choice(imageSizes), count: integer(1, 4), provider: choice(imageProviders), seed: integer(0, 2147483647), maxAttempts: integer(1, 3) },
+  'POST /api/novels/:id/images/character': { characterId: identifier, view: choice(imageViews), outfit: text(400), expression: text(200), pose: text(200), artStyle: text(120), palette: list(text(40), 8, false), mood: text(60), size: choice(imageSizes), count: integer(1, 4), provider: choice(imageProviders), seed: integer(0, 2147483647), maxAttempts: integer(1, 3), referenceAssetIds: list(identifier, 6), lockAttributes: list(choice(imageLockAttributes), 10, false) },
+  'POST /api/novels/:id/images/scene': { chapterId: nullable(identifier), sceneId: nullable(identifier), text: text(4000), locationId: nullable(identifier), characterIds: list(identifier, 6, false), artStyle: text(120), palette: list(text(40), 8, false), mood: text(60), environment: text(400), size: choice(imageSizes), count: integer(1, 4), provider: choice(imageProviders), seed: integer(0, 2147483647), maxAttempts: integer(1, 3) },
+  'POST /api/novels/:id/images/upload': { dataUrl, name: text(160), referenceFor: nullable(identifier) },
+  'PATCH /api/novels/:id/images/:imageId': { name: text(160, 1), tags: list(text(32), 12, false), starred: boolValue, entityId: nullable(identifier), typography: object },
+  'POST /api/novels/:id/images/:imageId/regenerate': { prompt: text(3000), count: integer(1, 4), seed: integer(0, 2147483647), provider: choice(imageProviders), maxAttempts: integer(1, 3) },
+  'POST /api/novels/:id/images/:imageId/variations': { count: integer(1, 4), strength: finite(0, 1), seed: integer(0, 2147483647), provider: choice(imageProviders) },
+  'POST /api/novels/:id/images/:imageId/background': { background: text(600, 1), palette: list(text(40), 8, false), mood: text(60), seed: integer(0, 2147483647) },
+  'POST /api/novels/:id/images/:imageId/crop': { x: integer(0, 8192), y: integer(0, 8192), width: integer(1, 8192), height: integer(1, 8192) },
+  'POST /api/novels/:id/images/:imageId/resize': { width: integer(32, 4096), height: integer(32, 4096), fit: choice(['cover', 'contain']) },
+  'POST /api/novels/:id/images/:imageId/apply-cover': { title: text(160), author: text(120) },
+  'POST /api/novels/:id/images/:imageId/apply-asset': { entityId: nullable(identifier), type: choice(assetTypes) },
+  'PUT /api/novels/:id/characters/:characterId/image-lock': { attributes: list(choice(imageLockAttributes), 10, false), referenceAssetIds: list(identifier, 6), notes: text(500) },
+
+  // Phase 6 — manga studio
+  'POST /api/novels/:id/manga-studio/analyze': { source: choice(['chapter', 'scene', 'selection']), chapterId: nullable(identifier), sceneId: nullable(identifier), paragraphStart: integer(1, 10000), paragraphEnd: integer(1, 10000), selectedParagraphs: list(integer(1, 10000), 500), text: text(50000), style: choice(mangaStudioStyles), layout: choice(mangaStudioLayouts), pageLayout: choice(mangaPageLayouts), maxPanels: integer(1, 24), mode: choice(['auto', 'ai', 'local']) },
+  'POST /api/novels/:id/manga-studio/projects': { title: text(120), source: choice(['chapter', 'scene', 'selection']), chapterId: nullable(identifier), sceneId: nullable(identifier), paragraphStart: integer(1, 10000), paragraphEnd: integer(1, 10000), selectedParagraphs: list(integer(1, 10000), 500), text: text(50000), style: choice(mangaStudioStyles), layout: choice(mangaStudioLayouts), pageLayout: choice(mangaPageLayouts), maxPanels: integer(1, 24), mode: choice(['auto', 'ai', 'local']) },
+  'PATCH /api/novels/:id/manga-studio/projects/:projectId': { title: text(120), style: choice(mangaStudioStyles), layout: choice(mangaStudioLayouts), pageLayout: choice(mangaPageLayouts), readingDirection: choice(mangaDirections), synopsis: text(2000), pageBackground: text(20) },
+  'POST /api/novels/:id/manga-studio/projects/:projectId/panels': { afterPanelId: nullable(identifier), description: text(2000) },
+  'PATCH /api/novels/:id/manga-studio/projects/:projectId/panels/:panelId': { sceneDescription: text(2000), description: text(2000), action: text(600), camera: text(80), expression: text(120), pose: text(120), background: text(600), bubbleSlot: choice(['auto', 'left', 'right', 'top', 'bottom']), size: choice(['auto', 'wide', 'tall', 'full']), width: integer(20, 100), height: integer(120, 1200), dialogue: list(object, 8), speech: list(object, 8), characterIds: list(identifier, 6), image: text(4500000), imageId: identifier, prompt: text(3000), seed: integer(0, 2147483647) },
+  'POST /api/novels/:id/manga-studio/projects/:projectId/reorder': { panelIds: list(identifier, 200) },
+  'POST /api/novels/:id/manga-studio/projects/:projectId/panels/:panelId/regenerate': { illustrate: boolValue, seed: integer(0, 2147483647), provider: choice(imageProviders) },
+  'POST /api/novels/:id/manga-studio/projects/:projectId/panels/:panelId/illustrate': { provider: choice(imageProviders), seed: integer(0, 2147483647), referenceAssetIds: list(identifier, 6) },
+  'POST /api/novels/:id/manga-studio/projects/:projectId/publish': { published: boolValue, synopsis: text(2000), readingDirection: choice(mangaDirections) },
 };
 const required = {
-  'POST /api/novels': ['title'], 'POST /api/novels/:id/entities': ['name', 'type'], 'POST /api/novels/:id/relationships': ['from', 'to', 'label'], 'POST /api/novels/:id/secrets': ['title'], 'POST /api/novels/:id/chapters': ['title'], 'POST /api/novels/:id/chat': ['characterId', 'message'], 'POST /api/novels/:id/chat/:messageId/notes': ['characterId'], 'POST /api/novels/:id/chat/:messageId/canon': ['characterId'], 'POST /api/novels/:id/branches': ['name'], 'POST /api/novels/:id/branches/:branchId/merge': ['ideas'], 'POST /api/novels/:id/events': ['title'], 'POST /api/novels/:id/memory': ['text'], 'POST /api/novels/:id/assets': ['name', 'url'], 'POST /api/novels/:id/memories': ['title', 'body'], 'POST /api/novels/:id/plot': ['name'], 'POST /api/novels/:id/plot/:versionId/nodes': ['title'], 'POST /api/novels/:id/plot/:versionId/nodes/:nodeId/connect': ['targetNodeId'], 'POST /api/novels/:id/plot/:versionId/nodes/:nodeId/disconnect': ['targetNodeId'], 'POST /api/novels/:id/coauthor': ['action'], 'POST /api/novels/:id/worlds3d': ['name'], 'POST /api/novels/:id/worlds3d/:worldId/objects': ['name'], 'PUT /api/novels/:id/worlds3d/:worldId/layout': ['objects'], 'POST /api/novels/:id/worlds3d/:worldId/objects/:objectId/connect': ['targetObjectId'], 'POST /api/novels/:id/worlds3d/:worldId/objects/:objectId/disconnect': ['targetObjectId'], 'POST /api/novels/:id/characters/:characterId/design/outfits': ['name', 'params'], 'POST /api/novels/:id/scenes3d/from-template': ['templateId'],
+  'POST /api/novels': ['title'], 'POST /api/novels/:id/entities': ['name', 'type'], 'POST /api/novels/:id/relationships': ['from', 'to', 'label'], 'POST /api/novels/:id/secrets': ['title'], 'POST /api/novels/:id/vault': ['title'], 'POST /api/novels/:id/chapters': ['title'], 'POST /api/novels/:id/chat': ['characterId', 'message'], 'POST /api/novels/:id/chat/:messageId/notes': ['characterId'], 'POST /api/novels/:id/chat/:messageId/canon': ['characterId'], 'POST /api/novels/:id/branches': ['name'], 'POST /api/novels/:id/branches/:branchId/merge': ['ideas'], 'POST /api/novels/:id/events': ['title'], 'POST /api/novels/:id/memory': ['text'], 'POST /api/novels/:id/assets': ['name', 'url'], 'POST /api/novels/:id/memories': ['title', 'body'], 'POST /api/novels/:id/plot': ['name'], 'POST /api/novels/:id/plot/:versionId/nodes': ['title'], 'POST /api/novels/:id/plot/:versionId/nodes/:nodeId/connect': ['targetNodeId'], 'POST /api/novels/:id/plot/:versionId/nodes/:nodeId/disconnect': ['targetNodeId'], 'POST /api/novels/:id/coauthor': ['action'], 'POST /api/novels/:id/worlds3d': ['name'], 'POST /api/novels/:id/worlds3d/:worldId/objects': ['name'], 'PUT /api/novels/:id/worlds3d/:worldId/layout': ['objects'], 'POST /api/novels/:id/worlds3d/:worldId/objects/:objectId/connect': ['targetObjectId'], 'POST /api/novels/:id/worlds3d/:worldId/objects/:objectId/disconnect': ['targetObjectId'], 'POST /api/novels/:id/characters/:characterId/design/outfits': ['name', 'params'], 'POST /api/novels/:id/scenes3d/from-template': ['templateId'],
+  'POST /api/novels/:id/locations': ['name'],
+  'POST /api/novels/:id/world-bible/entries': ['kind', 'title'],
+  'POST /api/novels/:id/timeline/events': ['title'],
+  'POST /api/novels/:id/timeline/events/:eventId/dependencies': ['dependsOn'],
+  'POST /api/novels/:id/timeline/periods': ['name'],
+  'POST /api/novels/:id/timeline/timelines': ['name'],
+  'POST /api/novels/:id/images/upload': ['dataUrl'],
+  'POST /api/novels/:id/images/:imageId/crop': ['width', 'height'],
+  'POST /api/novels/:id/images/:imageId/resize': ['width', 'height'],
+  'POST /api/novels/:id/images/:imageId/background': ['background'],
   'POST /api/rooms': ['novelId', 'name'],
   'POST /api/rooms/:roomId/invites': ['email'],
   'POST /api/rooms/:roomId/invites/accept': ['token'],
@@ -227,7 +323,9 @@ export function validateRequest(req, store) {
   if (body.branchId !== undefined) identifier(body.branchId, 'branch ID');
   if (req.query.branchId !== undefined) identifier(req.query.branchId, 'branch ID');
   if (body.branchId && req.query.branchId && body.branchId !== req.query.branchId) throw fail(400, 'Conflicting branch IDs.');
-  const novel = req.params.id ? store.novel(req.params.id) : null;
+  // Only /api/novels/* routes treat `:id` as a story id. Trash, rooms and reader
+  // routes carry their own ids (a trashed story is deliberately not in store.novels).
+  const novel = String(req.route?.path || '').startsWith('/api/novels') && req.params.id ? store.novel(req.params.id) : null;
   const current = novel ? getBranch(novel, body.branchId || req.query.branchId || novel.activeBranchId || novel.mainBranchId) : null;
   if (current) req.inkverseBranchId = current.id;
   if (modelUpload) return; // raw model bytes: identifiers/branch checked above, payload validated by the upload handler
@@ -253,6 +351,10 @@ export function validateRequest(req, store) {
   if (['POST /api/novels/:id/secrets', 'POST /api/novels/:id/assets', 'PATCH /api/novels/:id/assets/:assetId'].includes(key) && body.entityId) entity(current.data, body.entityId);
   if (['POST /api/novels/:id/chat', 'POST /api/novels/:id/chat/:messageId/notes', 'POST /api/novels/:id/chat/:messageId/canon'].includes(key)) entity(current.data, body.characterId, 'Character', true);
   if (key === 'POST /api/novels/:id/characters/:characterId/state') entity(current.data, req.params.characterId, 'Character', true);
+  if (String(req.route?.path || '').includes('/characters/:characterId/lab/')) entity(current.data, req.params.characterId, 'Character', true);
+  if (['POST /api/novels/:id/vault', 'PATCH /api/novels/:id/vault/:secretId'].includes(key) && body.knowledge) for (const id of Object.keys(body.knowledge)) entity(current.data, id, 'Character', true);
+  if (['POST /api/novels/:id/vault', 'PATCH /api/novels/:id/vault/:secretId'].includes(key) && body.storyEvents) for (const id of body.storyEvents) { if (!(current.data.timeline || []).some(event => event.id === id)) throw fail(404, 'Story event not found.'); }
+  if (key === 'POST /api/novels/:id/relationships/:relationshipId/evolve' && !(current.data.relationships || []).some(item => item.id === req.params.relationshipId)) throw fail(404, 'Connection not found.');
   if (key === 'PATCH /api/novels/:id/secrets/:secretId') {
     if ((body.characterId !== undefined) !== (body.knowledge !== undefined)) throw fail(400, 'Provide both characterId and knowledge.');
     if (body.characterId) entity(current.data, body.characterId, 'Character', true);
