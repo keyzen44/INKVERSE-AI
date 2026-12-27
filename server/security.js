@@ -65,7 +65,7 @@ export function securityMiddleware(config, store) {
     // Reader projections and individual files are public reads: attach the
     // caller when a session exists (so private files stay owner-only) but do
     // not require authentication for public files or published manga.
-    const publicRead = (normalized === '/api/reader' || ((normalized.startsWith('/api/reader/') || normalized.startsWith('/api/files/')) && ['GET', 'HEAD'].includes(req.method)));
+    const publicRead = (normalized === '/api/reader' || ((normalized.startsWith('/api/reader/') || normalized.startsWith('/api/files/')) && ['GET', 'HEAD'].includes(req.method)) || (normalized.startsWith('/api/reader/') && normalized.endsWith('/share') && req.method === 'POST'));
     const authorization = req.get('authorization');
     const token = authorization?.startsWith('Bearer ') ? authorization.slice(7) : '';
     if (authorization && (!token || token.length > 4096)) return next(fail(401, 'A valid bearer token is required.'));

@@ -87,6 +87,7 @@ and **all `GET /api/reader/*`**.
 | `studio3d.js` | 40 | 3D worlds, scenes, terrain/city generation, props, weather, characters/models, timeline 3D |
 | `intelligence.js` | 23 | Memory API (`/memories`, `/memory-context`, `/suggest`), consistency, plot versions, analysis |
 | `reader.js` | 21 | Public discovery, novel + manga reading projections, progress, library, preview tokens |
+| `reader-universe.js` | 24 | Phase 7 discovery (trending, categories, popular authors, recommendations), reading history, reading lists, shares, author follows and writer publishing workflow |
 | `rooms.js` | 19 | Collaboration rooms, membership, comments, suggestions, SSE presence |
 | `companion.js` | 16 | AI companion/assistant threads and persona state |
 | `accounts.js` | 14 | Registration, login, sessions, reset/verify, account update, deletion |
@@ -101,7 +102,7 @@ and **all `GET /api/reader/*`**.
 | `monetization.js` | 4 | Disabled-by-design payment surface |
 | `animatic.js` | 3 | Panel timing plan for the animatic player |
 
-**242 routes, zero duplicate method+path pairs.** API versioning does not exist; treat
+**266 routes, zero duplicate method+path pairs.** API versioning does not exist; treat
 `/api/*` as the stable contract and add new endpoints rather than reshaping old ones.
 
 ## 4. Data model

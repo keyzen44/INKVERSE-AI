@@ -6,7 +6,7 @@ export interface Secret { id: string; title: string; description: string; entity
 export interface Chapter { id: string; number: number; title: string; status: string; content: string; updated: string; revision?: number; versions?: { id: string; title: string; content: string; created: string; revision: number }[]; scenes?: { id: string; title: string; content: string }[]; }
 export interface StoryEvent { id: string; title: string; chapter: number; date: string; description: string; entityIds: string[]; type: string; }
 export interface Message { id: string; role: 'writer' | 'character'; text: string; created: string; mode?: string; saved?: boolean; canon?: boolean; }
-export interface Branch { id: string; name: string; description: string; forkChapter: number; status: string; created: string; consequences: string[]; }
+export interface Branch { id: string; name: string; description: string; forkChapter: number; status: string; created: string; consequences: string[]; data?: StoryData; }
 export interface Conflict { id: string; type: string; severity: string; title: string; description: string; chapter: number; entityIds: string[]; suggestion: string; secretId?: string; characterId?: string; eventId?: string; }
 export interface Asset { id: string; name: string; type: string; url: string; entityId?: string | null; }
 export interface StoryData { entities: Entity[]; relationships: Relationship[]; secrets: Secret[]; chapters: Chapter[]; timeline: StoryEvent[]; chats: Record<string, Message[]>; notes: any[]; memory: any[]; dismissedConflicts: string[]; assets: Asset[]; studio?: { goal?: number; notes?: string; generations?: { id: string; prompt: string; draft: string; style: string; provider: string; created: string }[] }; }

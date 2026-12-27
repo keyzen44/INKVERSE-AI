@@ -204,6 +204,17 @@ const schemas = {
   'POST /api/reader/:id/companion/notes': { chapterId: nullable(identifier), text: text(4000, 1), token: nullable(text(200)) },
   'PATCH /api/reader/:id/companion/notes/:noteId': { text: text(4000, 1), token: nullable(text(200)) },
   'POST /api/reader/:id/companion/questions': { text: text(500, 1), chapterId: nullable(identifier), token: nullable(text(200)) },
+  // Phase 7 — reader universe, reading history, reading lists and publishing
+  'POST /api/reader/:id/progress': { chapterId: identifier, progress: finite(0, 100), token: nullable(text(200)) },
+  'POST /api/reader/:id/share': { channel: choice(['copy', 'native', 'social']), token: nullable(text(200)) },
+  'POST /api/reader/authors/:authorId/follow': {},
+  'POST /api/reading-lists': { name: text(120, 1), description: text(500) },
+  'PATCH /api/reading-lists/:id': { name: text(120, 1), description: text(500) },
+  'POST /api/reading-lists/:id/stories': { novelId: identifier },
+  'POST /api/publishing/stories/:id/publish': { visibility: choice(['public', 'unlisted']), warnings: list(text(80), 15) },
+  'POST /api/publishing/stories/:id/unpublish': {},
+  'POST /api/publishing/stories/:id/chapters/:chapterId/publish': { publishAt: nullable(text(40)) },
+  'POST /api/publishing/stories/:id/chapters/:chapterId/unpublish': {},
   // Phase 3 — community collections
   'POST /api/collections': { name: text(120, 1) },
   'PATCH /api/collections/:collectionId': { name: text(120, 1) },
@@ -308,6 +319,9 @@ const required = {
   'POST /api/reader/:id/companion/highlights': ['chapterId', 'text'],
   'POST /api/reader/:id/companion/notes': ['text'],
   'POST /api/reader/:id/companion/questions': ['text'],
+  'POST /api/reader/:id/progress': ['chapterId'],
+  'POST /api/reading-lists': ['name'],
+  'POST /api/reading-lists/:id/stories': ['novelId'],
   'POST /api/collections': ['name'],
   'POST /api/collections/:collectionId/items': ['novelId'],
 };
