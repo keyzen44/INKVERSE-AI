@@ -9,3 +9,6 @@ data/
 artifacts/
 playwright-report/
 test-results/
+
+# Generated journal key when INKVERSE_JOURNAL_KEY is unset
+.journal-key

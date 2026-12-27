@@ -3,6 +3,7 @@ import path from 'node:path';
 import { makeSeed } from './seed.js';
 import { initializePositions } from './graph.js';
 import { seedOriginals } from './originals/index.js';
+import { migrateLegacyJournal } from './journal-crypto.js';
 
 export class Store {
   constructor(file = process.env.INKVERSE_DATA_FILE || path.resolve('data/store.json'), options = {}) {
@@ -11,7 +12,7 @@ export class Store {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     try { this.data = JSON.parse(fs.readFileSync(file, 'utf8')); }
     catch (error) { if (error.code !== 'ENOENT') throw error; this.data = { novels: [makeSeed()] }; this.save(); }
-    if (this.migrateData()) { this.backup(); this.save(); }
+    if (this.migrateData()) { const journalMigrated = this.journalMigrated; this.backup(); this.save(); if (journalMigrated) this.scrubJournalBackup(); }
     if (options.originals !== false) this.originalsResult = seedOriginals(this.data);
     if (this.originalsResult?.added.length || this.originalsResult?.updated.length || this.originalsResult?.authorAdded) this.save();
   }
@@ -19,6 +20,7 @@ export class Store {
   /** Idempotent additive schema migrations (v1 -> v2 -> v3). Returns true when anything changed. */
   migrateData() {
     let migrated = false;
+    this.journalMigrated = false;
     const schema = this.data.schemaVersion || 1;
     if (schema < 2) { this.data.schemaVersion = 2; migrated = true; }
     if (schema < 3) { this.data.schemaVersion = 3; migrated = true; }
@@ -31,6 +33,7 @@ export class Store {
     if (schema < 10) { this.data.schemaVersion = 10; migrated = true; }
     if (schema < 11) { this.data.schemaVersion = 11; migrated = true; }
     for (const key of ['accounts', 'sessions', 'passwordResets', 'emailVerifications', 'files', 'journals', 'reading', 'readingHistory', 'mangaReading', 'community', 'notifications', 'collections', 'storyShares', 'activity', 'trash']) if (!Array.isArray(this.data[key])) { this.data[key] = []; migrated = true; }
+    for (const entry of this.data.journals) if (migrateLegacyJournal(entry, this.file)) { migrated = true; this.journalMigrated = true; }
     if (!this.data.aiUsage || typeof this.data.aiUsage !== 'object' || Array.isArray(this.data.aiUsage)) { this.data.aiUsage = {}; migrated = true; }
     if (!this.data.aiSettings || typeof this.data.aiSettings !== 'object' || Array.isArray(this.data.aiSettings)) { this.data.aiSettings = {}; migrated = true; }
     if (!this.data.aiUsageByUser || typeof this.data.aiUsageByUser !== 'object' || Array.isArray(this.data.aiUsageByUser)) { this.data.aiUsageByUser = {}; migrated = true; }
@@ -83,6 +86,30 @@ export class Store {
   async closePostgres() { await this.postgres?.close(); }
 
   backup() { if (fs.existsSync(this.file)) { const temporary = `${this.file}.bak.tmp`; fs.copyFileSync(this.file, temporary); fs.renameSync(temporary, `${this.file}.bak`); } }
+  /** Remove matching journal entries from the pre-change backup as well. */
+  purgeJournalBackup(predicate) {
+    const file = `${this.file}.bak`;
+    if (!fs.existsSync(file)) return;
+    try {
+      const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (!Array.isArray(data.journals)) return;
+      const kept = data.journals.filter(entry => !predicate(entry));
+      if (kept.length === data.journals.length) return;
+      data.journals = kept;
+      fs.writeFileSync(file, JSON.stringify(data, null, 2));
+    } catch { /* a malformed backup is not a reason to fail the live deletion */ }
+  }
+  /** A pre-migration backup must not preserve plaintext journal content. */
+  scrubJournalBackup() {
+    const file = `${this.file}.bak`;
+    if (!fs.existsSync(file)) return;
+    try {
+      const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (!Array.isArray(data.journals)) return;
+      for (const entry of data.journals) migrateLegacyJournal(entry, this.file);
+      fs.writeFileSync(file, JSON.stringify(data, null, 2));
+    } catch { try { fs.unlinkSync(file); } catch { /* best effort */ } }
+  }
   save() {
     const temporary = `${this.file}.tmp`;
     fs.writeFileSync(temporary, JSON.stringify(this.data, null, 2));

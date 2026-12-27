@@ -43,7 +43,7 @@ risk-reducing, and all make later phases cheaper.
 
 | Work | Detail | Files |
 |---|---|---|
-| 1.1 Journal privacy | Remove the `public` privacy option and the unauthenticated `GET /api/reader/journals/:id`; migrate any existing `privacy: 'public'` rows to `private` with a one-line audit note. Add a test that asserts the route is gone and journals are unreachable anonymously. | `src/Journal.tsx`, `server/journal.js`, `tests/platform.test.js`, migration `007` |
+| 1.1 Journal privacy ✅ Phase 8 | Remove the `public` privacy option and the unauthenticated `GET /api/reader/journals/:id`; migrate any existing `privacy: 'public'` rows to `private` with a one-line audit note. Add a test that asserts the route is gone and journals are unreachable anonymously. | `src/Journal.tsx`, `server/journal.js`, `tests/platform.test.js`, migration `007` |
 | 1.2 Mode parity | Give `Rough Notes to Story`, `Narration Generation`, `Story Continuation` real offline branches in `engine.js`, and add a unit test that every UI mode resolves to a non-generic draft. | `server/engine.js`, `src/Writing.tsx`, new `tests/engine-modes.test.js` |
 | 1.3 One memory API | Choose `data.memory` as canonical; keep `/memories*` and `/memory-context`, delete the legacy `/memory*` surface and its UI call sites, migrate `novel.memories` content once. | `server/index.js`, `server/intelligence.js`, `src/Memory.tsx` |
 | 1.4 Environment truth | Complete `.env.example` (Ollama, ComfyUI, S3, storage provider, upload dir, SMTP, pgvector, trust proxy, auth mode) with a "safe self-host" comment block; fail closed if `NODE_ENV=production` and auth mode is unset. | `.env.example`, `server/security.js`, `docs/DEPLOYMENT.md` |

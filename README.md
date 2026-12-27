@@ -38,6 +38,8 @@ npm run test:character
 npm run test:manga:ui
 # Run just the responsive design checks (also available with -- --light-only)
 npm run test:design
+# Private journal: encryption, reload/unlock, attachments, export, delete
+npm run test:journal
 ```
 
 The browser tests use a temporary store and do not modify your workspace. They start production when `dist/index.html` exists, otherwise development; set `INKVERSE_UI_MODE=development` to override. Set `INKVERSE_URL` to test an existing server (destructive graph tests are skipped). Linux can use the bundled Chromium; on Windows/macOS run `npx playwright install chromium` once, or set `INKVERSE_BROWSER_EXECUTABLE`.
@@ -168,7 +170,7 @@ Configure SMTP variables for password recovery email. `INKVERSE_DEV_RECOVERY=tru
 
 - The writing studio supports debounced autosave, session recovery, revision conflicts, 30-version history, chapter reordering, scenes, rich-text mode, search/replace, focus mode, notes, goals, and PDF/DOCX/EPUB/Markdown/TXT export.
 - Only explicitly published chapters from the main storyline are exposed through `/api/reader`. Private and unlisted stories are not listed publicly; unlisted previews require an opaque token. Scheduled chapters stay hidden until their publication time.
-- Journals default to private. Shared entries are visible only to selected account emails; public entries require explicit selection. AI reflection is opt-in per entry and requires an explicit request.
+- Journals are private-only: daily entries, a calendar, search, moods, personal notes, encrypted image attachments and optional voice-to-text. Every payload is AES-256-GCM encrypted at rest and can additionally be encrypted on the client with a passphrase before it leaves the browser. The optional AI assistant requires saved per-entry consent plus an explicit request, and journal text never enters stories, story memory, character profiles, public search or reader recommendations. See [`docs/PHASE8_PRIVATE_JOURNAL.md`](./docs/PHASE8_PRIVATE_JOURNAL.md).
 - Manga and cover generation require a configured image provider. The UI shows setup instructions when unavailable; uploads, layout editing, speech bubbles, and PNG export remain available.
 - The Manga studio can build a persisted storyboard from any chapter or scene (`POST /api/novels/:id/manga/storyboard`): panels get camera, expression, pose, and background direction, dialogue is extracted as editable speech-bubble text (never baked into image prompts), unknown secrets are redacted, and panels can be edited, reordered, regenerated, and exported as pages or a vertical webtoon. Styles include Japanese manga, Anime, Manhwa, Webtoon, Western comics, Black and white, Grayscale, and Full colour.
 - The Cover designer exports a front cover or a full front + spine + back wrap (2048px) with editable title/author typography and genre palettes.
@@ -193,4 +195,4 @@ The root URL shows the cinematic landing page. The existing workspace remains at
 - [Security policy](SECURITY.md)
 - [Human-perspective UI/UX audit](HUMAN_UX_AUDIT.md)
 
-By default data persists to the atomic JSON store (`data/store.json`, schema v11, with `.bak` backups). Set `DATABASE_URL` to use PostgreSQL instead: numbered SQL migrations in `server/db/migrations/` run idempotently on startup (`npm run db:migrate` runs them manually), the store document is kept in `inkverse_store` (jsonb) with relational identity tables (`users`, `sessions`, `password_resets`, `novels`, `journal_entries`, `reading_progress`), and saves are written through with debounced upserts while the JSON file remains a local mirror. `compose.yaml` includes a health-checked PostgreSQL service wired to the app via `DATABASE_URL`. See `DATABASE_SCHEMA.md` and `docs/MIGRATIONS.md` for schema details and remaining limitations.
+By default data persists to the atomic JSON store (`data/store.json`, schema v11, with `.bak` backups). Journal payloads are encrypted with `INKVERSE_JOURNAL_KEY` (or the generated `data/.journal-key`); back up that key separately and never commit it. Set `DATABASE_URL` to use PostgreSQL instead: numbered SQL migrations in `server/db/migrations/` run idempotently on startup (`npm run db:migrate` runs them manually), the store document is kept in `inkverse_store` (jsonb) with relational identity tables (`users`, `sessions`, `password_resets`, `novels`, `journal_entries`, `reading_progress`), and saves are written through with debounced upserts while the JSON file remains a local mirror. `compose.yaml` includes a health-checked PostgreSQL service wired to the app via `DATABASE_URL`. See `DATABASE_SCHEMA.md` and `docs/MIGRATIONS.md` for schema details and remaining limitations.

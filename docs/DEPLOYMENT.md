@@ -24,6 +24,7 @@ The compose file mounts `inkverse-data` at `/app/data`. It defaults to account m
 - Set `INKVERSE_ALLOWED_ORIGINS` only for explicitly trusted cross-origin frontends.
 - Keep `INKVERSE_DEV_RECOVERY` off.
 - Use a persistent volume and external backups. The JSON store is single-process; do not run multiple replicas against the same file.
+- Set `INKVERSE_JOURNAL_KEY` from a secret manager (or protect the generated `data/.journal-key` with OS permissions), and back the key up separately from the store. Losing it makes encrypted journal entries unrecoverable.
 - Configure monitoring at the reverse proxy and periodically test restoration from backups.
 
 ## CI

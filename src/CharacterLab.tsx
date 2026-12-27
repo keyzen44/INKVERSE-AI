@@ -133,6 +133,9 @@ export default function CharacterLabPage() {
           ))}
         </div>
 
+        {/* Keep every tab's aria-controls target in the DOM while its panel is inactive. */}
+        {TABS.filter(item => item.id !== tab).map(item => <div key={item.id} id={`cl-panel-${item.id}`} hidden />)}
+
         {loading && !lab && <div className="card cl-loading"><LoaderCircle size={18} className="spin" aria-hidden="true" />Loading {character?.name}…</div>}
 
         {tab === 'identity' && lab && character && <IdentityPanel key={`identity-${character.id}`} lab={lab} story={story} characterId={character.id} toast={toast} onSaved={loadLab} />}

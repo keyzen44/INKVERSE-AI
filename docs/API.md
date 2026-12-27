@@ -10,7 +10,7 @@ All endpoints are under `/api`. JSON request bodies use `Content-Type: applicati
 - `POST /account/login` — `email`, `password`.
 - `POST /account/logout` — invalidate the current session.
 - `PATCH /account` — `name`, `role`, `bio`; password changes require `currentPassword` and `password`.
-- `DELETE /account` — requires `password`; deletes owned stories and journal entries.
+- `DELETE /account` — requires `password`; deletes owned stories and journal entries (including encrypted payloads and backup copies).
 - `POST /account/recover` — `email`; sends a recovery email when SMTP is configured.
 - `POST /account/reset` — `token`, `password`.
 
@@ -167,9 +167,20 @@ betrayal, secret. Reader payloads never include vault, psychology, profile or
 - `GET /novels/:id/characters/:characterId/reference-sheet` — profile, psychology, state/history, relationships, and only secrets the character knows at the latest chapter.
 - `GET /novels/:id/family-tree` — characters and approved Parent/Child/Sibling/Spouse links.
 
-## Journal statistics
+## Private journal (Phase 8)
+Every journal route is owner-only. In accounts mode an unauthenticated request is `401` and another account receives `404` for an entry id (existence is not disclosed). There is no shared, public or `/reader/journals/:id` route.
+- `GET /journal?q=` — the caller's entries (newest first); search covers title, content, notes, mood and tags. Client-encrypted entries remain locked and are not included in search results.
+- `GET /journal/stats` — current/longest writing streak, entries this week, mood/tag counts and the number of client-encrypted entries for the caller.
+- `GET /journal/calendar?month=YYYY-MM` — `{ month, days: [{ date, count }], entries }` for the caller's calendar view.
+- `POST /journal` — `{ title, content, date?, mood?, tags?, notes?, attachments?, aiConsent? }`; private by default, always private in storage. Alternatively send `{ date?, clientEncrypted: true, clientCipher }` with a browser-encrypted payload.
+- `GET/PATCH/DELETE /journal/:id` — owner-scoped. `privacy` may only be `private`; `shares` is rejected with `400`. Deleting removes the encrypted payload and scrubs the pre-change backup.
+- `GET /journal/:id/export?format=txt|md|json` — owner export; client-encrypted entries return `409` until unlocked in the browser.
+- `GET /journal/export?format=json|md|txt` — owner export of all entries. Client-encrypted entries are exported as locked envelopes with a notice, never as plaintext.
+- `POST /journal/:id/reflect` — requires saved `aiConsent: true` and request `consent: true`; returns `403` without both consents, `409` for client-encrypted text, and `503` when no text provider is configured.
+- `POST /journal/:id/assist { action, consent }` — `grammar|summarize|reflection|prompt|assist|themes`; the same dual-consent gate. Results are returned to the caller and are never persisted or added to story memory.
+- `POST /journal/assistant { action: monthly-summary|themes-month, month, consent: true }` — processes only entries in that month that have saved AI consent and are readable by the server. The response is not saved automatically.
 
-- `GET /journal/stats` — current/longest writing streak, entries this week, mood and tag counts for the signed-in user's own entries.
+**Attachments** are inline encrypted images inside the journal payload (PNG/JPEG/WebP, up to 1.8 MB each, three per entry, 2 MB total). They are never written as separate public files. **AI providers** receive journal text only through the explicit consent gates above; journal text never enters story memory, character profiles, public search, reader recommendations or publication.
 
 ## Reader and publishing
 
@@ -202,14 +213,6 @@ All discovery endpoints are public and use the same `visible()` + `publicChapter
 - `POST /publishing/stories/:id/chapters/:chapterId/publish { publishAt?: ISO|null }` — owner-only; publish now or schedule a release. Scheduled chapters stay invisible until `publishAt`.
 - `POST /publishing/stories/:id/chapters/:chapterId/unpublish` — owner-only; returns one chapter to draft.
 - `GET /publishing/studio` — identity required; the caller's stories with visibility, public/scheduled/draft counts, per-chapter status, word counts and preview token. Draft text is visible to the owner only.
-
-## Journal
-
-- `GET/POST /journal`; `GET/PATCH/DELETE /journal/:id`.
-- Entries default to `private`; `shared` entries accept selected account emails; `public` entries are explicitly opt-in.
-- `GET /journal/:id/export` — authorized TXT export.
-- `POST /journal/:id/reflect` — requires both saved `aiConsent: true` and request `consent: true`; returns 503 when the provider is unavailable.
-- `GET /reader/journals/:id` — public journal projection only.
 
 ## Intelligence (Phase 1): memory, consistency, co-author, plot
 

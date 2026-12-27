@@ -23,7 +23,7 @@
  */
 import crypto from 'node:crypto';
 import { fail } from './security.js';
-import { computeJournalStats } from './journal.js';
+import { computeJournalStats, journalSummary } from './journal.js';
 
 const uid = prefix => `${prefix}-${crypto.randomUUID()}`;
 const nowIso = () => new Date().toISOString();
@@ -169,7 +169,7 @@ export function attachFoundation(app, store) {
   const profileOf = user => ({ name: user.name, penName: user.penName || '', bio: user.bio || '', pronouns: user.pronouns || '', website: user.website || '', avatarUrl: user.avatarUrl || '' });
 
   const journalSection = (userId, preferences) => {
-    const entries = (store.data.journals || []).filter(entry => entry.ownerId === userId);
+    const entries = (store.data.journals || []).filter(entry => entry.ownerId === userId).map(entry => journalSummary(entry, store.file));
     const stats = computeJournalStats(entries);
     const latest = entries.slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))[0] || null;
     return {
