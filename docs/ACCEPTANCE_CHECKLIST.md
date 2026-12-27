@@ -1,4 +1,4 @@
-# Blueprint acceptance checklist — 42 criteria, evidence-bound
+# Blueprint acceptance checklist — 48 criteria, evidence-bound
 
 This maps §18 of the product blueprint (“Final Product Acceptance
 Checklist”) onto the code that implements each item, the test that
@@ -6,9 +6,10 @@ proves it, and the honest status. Statuses are **Done**, **Partial**
 (ships, with a documented limit) or **Not built**.
 
 Last verified: 2026-12-26, branch `arena/973128f2-inkverse-ai`.
-Gates re-run for this table: `npm run typecheck`, `npm run build`,
-`npm test` (135/135), `npm run test:ui` (smoke + manga reader/studio +
-design/axe + 104 interaction checks).
+Gates re-run for this table (Phase 7): `npm run typecheck`, `npm run build`,
+`npm test` (212/212), and `npm run test:ui` (smoke, manga, design/axe,
+104 interactions, dashboard, studio, character, world, image, manga studio,
+reader universe and publishing).
 
 ---
 
@@ -56,7 +57,7 @@ design/axe + 104 interaction checks).
 | 4.5 | Images can be downloaded | Done | Cover PNG/wrap export, panel PNGs, page sheets, webtoon strip |
 | 4.6 | Manga can be exported as a complete chapter | Done (new) | Phase 6 exporter composes 1024×1536 pages at 1×/1.5×/2× quality: **PNG pages (ZIP when >1)**, **JPEG pages**, **chapter PDF** (`pdf-lib`), **webtoon strip**; verified in `scripts/manga-studio-ui.mjs` and `scripts/manga-ui.mjs` |
 
-## 5. Reader and publishing — 6/6 Done (this cycle added the manga reader)
+## 5. Reader and publishing — 12/12 Done (Phase 7 completed the reader universe)
 
 | # | Criterion | Status | Evidence |
 |---|---|---|---|
@@ -66,6 +67,12 @@ design/axe + 104 interaction checks).
 | 5.4 | Reading progress is saved | Done | Text: `POST /api/reader/:id/library`; **manga (new)**: `POST /api/reader/:id/manga/:projectId/progress`, surfaced in Reader Dashboard → “Continue manga” (`GET /api/reader-manga-library`) |
 | 5.5 | Writers can publish individual chapters | Done | `PATCH /novels/:id/publication` (private/unlisted/public, per-chapter `published`, scheduled `publishAt`, preview token) |
 | 5.6 | Readers can access manga and novels | Done (new) | Manga publishing (`PATCH /novels/:id/manga/:projectId/publication`), public routes `GET /api/reader/:id/manga[/:projectId]`, and `src/MangaReader.tsx`: page-by-page or continuous scroll, zoom, RTL/LTR/vertical, keyboard paging, fullscreen, bubbles rendered as text. Manga-only stories (no published prose) are readable. |
+| 5.7 | Readers can discover trending, categories, popular authors and recommendations | Done | `GET /api/reader/discover`, `/trending`, `/categories`, `/popular-authors`, `/recommendations`; `src/ReaderUniverse.tsx` discovery sections, category chips and clear-category control |
+| 5.8 | Readers can view and resume their own reading history | Done | `POST /api/reader/:id/progress`, `GET /api/reader/history`; Reader Dashboard history and Resume; history is private and drops unpublished chapters |
+| 5.9 | Readers can organise saved stories into named reading lists | Done | `GET/POST /api/reading-lists`, `PATCH/DELETE /api/reading-lists/:id`, add/remove story; owner-scoped, public stories only, verified in `scripts/reader-universe-ui.mjs` |
+| 5.10 | Readers can follow authors and share stories | Done | `GET/POST /api/reader/authors/:authorId/follow`, `GET /api/reader/following`, `POST /api/reader/:id/share`; public shares never include a preview token |
+| 5.11 | Novels can be read without distractions and with accessible contrast | Done | Focus mode (`documentElement.dataset.readerFocus`) hides public shell; dark/light/sepia terms pass axe scans at 1440 px and 390 px |
+| 5.12 | Writers can publish, schedule, update and unpublish explicitly | Done | Publishing studio (`src/Publishing.tsx`) calls `POST /api/publishing/stories/:id/publish|unpublish` and per-chapter publish/schedule; “Update published content” edits the visible revision; verified in `scripts/publishing-ui.mjs` |
 
 ## 6. Journal and security — 6/6 Done
 
@@ -91,7 +98,7 @@ design/axe + 104 interaction checks).
 
 ---
 
-## What is still honestly absent (not part of the 42, tracked as backlog)
+## What is still honestly absent (not part of the 48, tracked as backlog)
 
 - **Audiobook / TTS narration** — no speech provider wired (blueprint §13 “AI Voice Narration”, Medium priority).
 - **Story translation** — generation language can be set per request, but there is no dedicated translate-a-chapter workflow.

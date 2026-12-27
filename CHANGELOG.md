@@ -1,9 +1,42 @@
 # Changelog
 
 All notable changes to INKVERSE-AI. Dates use the project timeline (UTC).
-The platform shipped in three phases on top of the original writing studio;
-each phase landed behind the full test suite (server tests, typecheck,
+The platform has shipped in successive phases on top of the original writing
+studio; each phase landed behind the full test suite (server tests, typecheck,
 production build, Playwright UI checks).
+
+## 2026-12-26 — Phase 7: Reader universe and publishing
+
+The reader becomes a complete public platform, and writers get explicit
+control over every publication change.
+
+- **Discovery** (`server/reader-universe.js`, `src/ReaderUniverse.tsx`):
+  trending from honest public engagement, recently published chapters,
+  category/genre facets, popular authors, personalised recommendations for
+  signed-in readers and a following feed. Public projections reuse the existing
+  `visible()` and `publicChapters()` gates, so drafts never leak.
+- **Reading history and lists**: `POST /api/reader/:id/progress` records a
+  private history; `GET /api/reader/history` resumes and drops chapters that
+  are no longer public. Named reading lists (`/api/reading-lists`) are
+  owner-scoped and accept only public stories.
+- **Following and sharing**: author follow is a notification-producing action;
+  `POST /api/reader/:id/share` returns canonical, token-safe links with a
+  native-share/copy fallback.
+- **Reading experience**: focus mode, dark/light/sepia contrast-tested themes,
+  typeface and spacing controls, aggregate rating display, a rating control and
+  add-to-reading-list on the story page.
+- **Publishing studio** (`src/Publishing.tsx`): explicit publish/unpublish,
+  visibility and content warnings, per-chapter publish/schedule/unpublish,
+  publication summary with public/scheduled/draft counts, preview links, an
+  explicit “Update published content” revision editor, manga chapter
+  publication and the reader moderation queue. Unpublishing preserves
+  chapters, lists and history while returning the story to private draft.
+- **Data**: JSON store **v11** adds additive `readingHistory` and `storyShares`
+  arrays; no SQL migration is required (migrations 001–010 unchanged).
+- **Tests**: `tests/reader-universe.test.js` (5 tests), full suite **212/212**,
+  typecheck, production build, all Playwright suites plus
+  `scripts/reader-universe-ui.mjs` and `scripts/publishing-ui.mjs` (4 and 2
+  axe scans respectively, 0 errors/warnings).
 
 ## 2026-12-26 — Phase 6: Manga studio
 

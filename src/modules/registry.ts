@@ -40,8 +40,8 @@ export const domains: DomainModule[] = [
   { id: 'manga', label: 'Manga & image studio', description: 'Prose-to-manga storyboards, illustrated panels, speech bubbles, narration, sound effects, page composition, cover concepts, character art and scene illustrations.', views: ['mangaStudio', 'assets', 'assets3d', 'imageStudio'], server: ['manga.js', 'manga-studio.js', 'visuals.js', 'image-studio.js', 'image-providers.js'] },
   { id: 'ai', label: 'AI Creative Engine', description: 'Provider configuration, generation modes, memory retrieval and quality guards.', views: ['writing', 'aiStudio', 'lab'], server: ['providers.js', 'engine.js', 'memory.js', 'writing-studio.js', 'rough-work.js'] },
   { id: 'journal', label: 'Personal Journal', description: 'Owner-only entries, sharing, consent-gated reflection and export.', views: ['journal'], server: ['journal.js'] },
-  { id: 'reader', label: 'Reader experience', description: 'Discovery, novel and manga reading, library, community and reviews.', views: ['reader', 'community'], server: ['reader.js', 'community.js', 'manga.js'] },
-  { id: 'publishing', label: 'Publishing', description: 'Publication scopes, chapter scheduling, exports and preview links.', views: ['overview'], server: ['index.js', 'studio.js', 'reader.js'] },
+  { id: 'reader', label: 'Reader experience', description: 'Discovery, novel and manga reading, library, history, reading lists, community and reviews.', views: ['reader', 'community'], server: ['reader.js', 'reader-universe.js', 'community.js', 'manga.js'] },
+  { id: 'publishing', label: 'Publishing', description: 'Draft and publish stories, schedule chapters, update published text, unpublish and share preview links.', views: ['overview'], server: ['index.js', 'studio.js', 'reader.js', 'reader-universe.js'] },
   { id: 'notifications', label: 'Notifications', description: 'Reader/writer events, unread counts and read state.', views: ['dashboard'], server: ['reader.js', 'jobs.js'] },
 ];
 

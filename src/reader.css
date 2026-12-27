@@ -47,3 +47,112 @@
 @media(max-width:650px){.manga-bubble{font-size:12px;max-width:80%}.manga-reader-controls{gap:8px}.manga-reader-bar .button{flex:1}}
 .reader-manga-row{align-items:center}
 .reader-manga-row span{flex:1;min-width:180px}
+
+/* ---- Phase 7 — reader universe, discovery, reading lists & publishing ---- */
+.reader-universe{display:flex;flex-direction:column;gap:24px;margin:0 0 26px}
+.reader-universe-section{display:flex;flex-direction:column;gap:12px}
+.reader-section-heading{display:flex;gap:14px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
+.reader-section-heading h2{display:flex;align-items:center;gap:7px;margin:0;font-size:1.05rem}
+.reader-section-heading h3{margin:0;font-size:.95rem}
+.reader-section-heading p{margin:3px 0 0}
+.reader-section-heading .eyebrow{margin:0 0 2px}
+.reader-universe-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+.reader-universe-card{display:flex;gap:10px;text-align:left;padding:9px;border:1px solid var(--border,#303247);border-radius:10px;background:var(--surface-2,#151329);color:var(--text,#e7edf6);cursor:pointer;transition:border-color .2s,transform .2s;min-width:0}
+.reader-universe-card:hover{border-color:#8d76ed;transform:translateY(-2px)}
+.reader-universe-card img{width:62px;height:90px;object-fit:cover;border-radius:6px;flex:none;background:#0d0c1a}
+.reader-universe-card-copy{display:flex;flex-direction:column;gap:2px;min-width:0}
+.reader-universe-card-copy strong{overflow-wrap:anywhere;font-size:.9rem}
+.reader-universe-card-copy small,.reader-universe-card-copy em{overflow-wrap:anywhere;color:var(--muted,#8492a8);font-size:11px;line-height:1.45;font-style:normal}
+.reader-universe-card-copy em{color:#a58bff;margin-top:2px}
+[data-theme="light"] .reader-universe-card-copy em{color:#5b3faf}
+.reader-chips{display:flex;gap:8px;flex-wrap:wrap}
+.reader-chip{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--border,#303247);border-radius:999px;background:transparent;color:var(--text,#e7edf6);padding:7px 11px;font-size:12px;cursor:pointer}
+.reader-chip:hover,.reader-chip:focus-visible{border-color:#9b83ff;background:#39305a;color:#fff}
+.reader-chip span{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:#272338;color:var(--muted,#8492a8);font-size:10px}
+[data-theme="light"] .reader-chip span{background:#e8e2f5;color:#4d3d76}
+.reader-authors-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
+.reader-author-card{display:flex;flex-direction:column;gap:8px;padding:13px}
+.reader-author-card-head{display:flex;gap:9px;align-items:center;min-width:0}
+.reader-author-card-head h3{margin:0;font-size:.95rem;overflow-wrap:anywhere}
+.reader-author-card-head small{display:block;color:var(--muted,#8492a8);font-size:11px}
+.reader-author-card-stories{display:flex;flex-direction:column;gap:5px;border-top:1px solid var(--border,#303247);padding-top:7px}
+.reader-author-card-stories button{display:flex;justify-content:space-between;gap:8px;text-align:left;background:transparent;border:0;color:var(--text,#e7edf6);padding:4px 0;cursor:pointer;font-size:12px}
+.reader-author-card-stories button:hover{color:#a58bff}
+.reader-author-card-stories span{color:var(--muted,#8492a8);font-size:11px;flex:none}
+.reader-story-tools{display:flex;flex-direction:column;gap:12px;margin:0 0 16px}
+.reader-rating-summary{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.reader-rating-summary>strong{font-size:1.05rem}
+.reader-review-list{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--border,#303247);padding-top:10px}
+.reader-review-list h3{margin:0;font-size:.95rem}
+.reader-review-list article{padding:9px 11px;border:1px solid var(--border,#303247);border-radius:8px}
+.reader-review-list p{margin:4px 0 0;font-size:13px;line-height:1.55}
+.reader-list-tools{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;border-top:1px solid var(--border,#303247);padding-top:11px}
+.reader-list-tools .field{min-width:190px;flex:1}
+.reader-share-url{overflow-wrap:anywhere;user-select:all}
+.reader-reading-tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:16px 0 4px;padding:10px 0;border-bottom:1px solid var(--border,#303247)}
+.reader-reading-tools .reader-progress{flex:1;min-width:140px;height:7px;border-radius:999px;background:#272338;overflow:hidden}
+.reader-reading-tools .reader-progress i{display:block;height:100%;background:linear-gradient(90deg,#7b5cff,#54d5b5);transition:width .25s}
+.reader-library-universe{display:flex;flex-direction:column;gap:14px;margin:0 0 20px}
+.reader-history-list{display:flex;flex-direction:column;gap:7px;margin-top:8px}
+.reader-history-row,.reader-list-row{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;border-top:1px solid var(--border,#303247);padding-top:7px}
+.reader-history-row span{display:flex;flex-direction:column;gap:2px;min-width:180px;flex:1}
+.reader-history-row small{color:var(--muted,#8492a8);font-size:11px}
+.reader-list-create{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin:8px 0}
+.reader-list-create .field{min-width:190px;flex:1}
+.reader-lists-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-top:8px}
+.reader-list-card{border:1px solid var(--border,#303247);border-radius:9px;padding:11px}
+.reader-list-card h3{margin:0;font-size:.95rem;overflow-wrap:anywhere}
+.reader-list-row button:first-child{display:flex;flex-direction:column;gap:1px;text-align:left;background:transparent;border:0;color:var(--text,#e7edf6);padding:2px 0;cursor:pointer;font-size:13px;min-width:0}
+.reader-list-row button:first-child:hover{color:#a58bff}
+.reader-list-row small{color:var(--muted,#8492a8);font-size:11px}
+
+/* Distraction-free reading: only the chapter, controls and navigation remain. */
+html[data-reader-focus="true"] .public-shell>header,
+html[data-reader-focus="true"] .public-shell .page-heading,
+html[data-reader-focus="true"] .public-shell .reader-author,
+html[data-reader-focus="true"] .public-shell .reader-book,
+html[data-reader-focus="true"] .public-shell .reader-manga-list,
+html[data-reader-focus="true"] .public-shell .reader-story-tools,
+html[data-reader-focus="true"] .public-shell .reader-world,
+html[data-reader-focus="true"] .public-shell .reader-characters,
+html[data-reader-focus="true"] .public-shell .reader-comments,
+html[data-reader-focus="true"] .public-shell .reader-tabs,
+html[data-reader-focus="true"] .public-shell .page-toolbar,
+html[data-reader-focus="true"] .public-shell .reader-universe,
+html[data-reader-focus="true"] .public-shell .reader-library-universe,
+html[data-reader-focus="true"] .public-shell .reader-grid,
+html[data-reader-focus="true"] .public-shell .info-banner{display:none!important}
+html[data-reader-focus="true"] .public-shell main{max-width:980px;margin:0 auto;padding-top:20px}
+html[data-reader-focus="true"] .reader-chapter{margin:0;box-shadow:none}
+html[data-reader-focus="true"] .reader-reading-tools{border-bottom:0}
+@media(max-width:650px){.reader-universe-grid{grid-template-columns:1fr}.reader-authors-grid,.reader-lists-grid{grid-template-columns:1fr}.reader-list-tools,.reader-list-create{align-items:stretch}.reader-list-tools .button,.reader-list-create .button{width:100%}.reader-reading-tools .button{width:100%}}
+
+/* Reading-theme contrast: the chapter card is light/sepia, but the reading
+   companion keeps the app card surface so its text must keep card colours. */
+.reader-chapter.light .reader-reading-tools>span,
+.reader-chapter.sepia .reader-reading-tools>span{color:#33281e}
+.reader-chapter.light .reader-companion,
+.reader-chapter.sepia .reader-companion{color:var(--text,#e7edf6)}
+.reader-chapter.light .reader-companion .field>span,
+.reader-chapter.sepia .reader-companion .field>span{color:var(--muted,#8492a8)}
+.reader-chapter.light .reader-companion .muted,
+.reader-chapter.sepia .reader-companion .muted{color:var(--muted,#8492a8)}
+
+/* ---- Phase 7 — writer-facing publishing studio ---- */
+.publishing-studio{display:flex;flex-direction:column;gap:18px}
+.publishing-summary{display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid var(--border,#303247);border-radius:10px;background:var(--surface-2,#151329)}
+.publishing-summary-head{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
+.publishing-summary h3{margin:0;font-size:1rem}
+.publishing-summary p{margin:3px 0 0}
+.publishing-stats{display:flex;gap:14px;flex-wrap:wrap;color:var(--muted,#8492a8);font-size:12px}
+.publishing-stats strong{color:var(--text,#e7edf6)}
+.publishing-chapter{align-items:flex-start}
+.publishing-chapter-copy{flex:1;min-width:220px}
+.publishing-chapter-copy label{align-items:flex-start}
+.publishing-chapter-copy label>span{display:flex;flex-direction:column;gap:2px}
+.publishing-chapter-copy small{color:var(--muted,#8492a8);font-size:11px;line-height:1.45}
+.publishing-chapter-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.publishing-chapter-actions input[type=datetime-local]{max-width:210px}
+.publishing-editor{display:flex;flex-direction:column;gap:10px;padding:12px;border:1px solid var(--border,#303247);border-radius:9px}
+.publishing-editor textarea{font-family:Georgia,serif;line-height:1.65}
+@media(max-width:650px){.publishing-chapter{flex-direction:column}.publishing-chapter-actions{justify-content:stretch}.publishing-chapter-actions input[type=datetime-local]{max-width:none;width:100%}.publishing-chapter-actions .button{width:100%}}

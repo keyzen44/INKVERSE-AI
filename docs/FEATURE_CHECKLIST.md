@@ -5,6 +5,12 @@ commit `40f8e3a`. No source files were changed to produce this document.
 
 Status legend — evidence is a file, route, test or QA harness, never a promise:
 
+> **Phase 7 refresh.** Rows 9.1–9.9 and 10.3a were re-evidenced when the
+> reader universe and publishing studio shipped. The historical F/P/M totals
+> below describe the Phase 0/1 audit baseline; see
+> [`PHASE7_READER_UNIVERSE.md`](./PHASE7_READER_UNIVERSE.md) for the current
+> reader and publishing status.
+
 | Code | Meaning |
 |---|---|
 | **F** Fully implemented | Ships, persists to the backend, has a test or QA check |
@@ -148,16 +154,19 @@ table needs correcting in light of this audit.
 
 | # | Feature | Status | Evidence |
 |---|---|---|---|
-| 9.1 | Discovery: search, genre, sort, pagination, format filter | F | `GET /api/reader` |
-| 9.2 | Novel reading interface with typography preferences | F | `src/Reader.tsx`: font size, line height, measure, theme |
+| 9.1 | Discovery: search, genre, category, sort, pagination, format filter | F | `GET /api/reader`, `GET /api/reader/catalog`, `src/ReaderUniverse.tsx` |
+| 9.2 | Novel reading interface with typography preferences | F | `src/Reader.tsx`: font size, line height, typeface, dark/light/sepia theme |
 | 9.3 | Manga reader (page / continuous, zoom, RTL/LTR/vertical, keyboard, fullscreen) | F | `src/MangaReader.tsx`, `tests/manga-reader.test.js` (10 tests) |
-| 9.4 | Reading progress, including manga | F | `reading_progress`, both progress endpoints |
-| 9.5 | Personal library / bookmarks | F | `POST /api/reader/:id/library` |
-| 9.6 | Follow authors, ratings, reviews, comments | F | `community.js`, `Community.tsx` |
-| 9.7 | Writer–reader interaction (reply to reviews) | P | comments and reviews are readable/writable; no author reply thread |
-| 9.8 | Reader-controlled image quality / data-saver | M | zoom only; no quality selector |
-| 9.9 | Offline reading / downloads | M | not in blueprint's MVP, still absent |
-| 9.10 | Interactive branching reader | M | branches are authoring-side only |
+| 9.4 | Reading progress and private reading history | F | `POST /api/reader/:id/progress`, `GET /api/reader/history`, `reading_progress` mirror |
+| 9.5 | Personal library, bookmarks and named reading lists | F | `POST /api/reader/:id/library`, `/api/reading-lists`; `src/ReaderUniverse.tsx` |
+| 9.6 | Follow authors, ratings, reviews, comments, notifications | F | `community.js`, `reader-universe.js`, `Community.tsx`, Reader detail rating/review UI |
+| 9.7 | Trending, categories, popular authors, personalised recommendations | F | `/api/reader/discover`, `/trending`, `/categories`, `/popular-authors`, `/recommendations` |
+| 9.8 | Story sharing (native share / copy link, token-safe) | F | `POST /api/reader/:id/share`, detail “Share story” |
+| 9.9 | Distraction-free reading mode | F | `src/Reader.tsx` + `src/reader.css` focus mode; Escape exits |
+| 9.10 | Writer–reader interaction (reply to reviews) | P | comments and reviews are readable/writable; no author reply thread |
+| 9.11 | Reader-controlled image quality / data-saver | M | zoom only; no quality selector |
+| 9.12 | Offline reading / downloads | M | not in blueprint's MVP, still absent |
+| 9.13 | Interactive branching reader | M | branches are authoring-side only |
 
 ## 10. Module I — Writer workspace & publishing
 
@@ -165,7 +174,8 @@ table needs correcting in light of this audit.
 |---|---|---|---|
 | 10.1 | Dashboard with project hierarchy (novel → branch → chapter → scene) | F | `src/Overview.tsx`, `src/App.tsx` tree |
 | 10.2 | Productivity stats (word counts, goals) | P | word goal + per-chapter counts; no writing streak for novels (streaks exist for journal only) |
-| 10.3 | Publish scopes: private / unlisted / public / scheduled / serialized | F | `PATCH /novels/:id/publication`, per-chapter `published`, `publishAt`, preview tokens; `jobs.js` publishes due chapters and notifies followers |
+| 10.3 | Publish scopes: private / unlisted / public / scheduled / serialized | F | `PATCH /novels/:id/publication`, `POST /api/publishing/stories/:id/publish|unpublish`, per-chapter publish/schedule, preview tokens; `jobs.js` publishes due chapters and notifies followers |
+| 10.3a | Explicit draft saving and updating published content | F | `GET /api/publishing/studio`, publishing modal revision editor, existing chapter version history |
 | 10.4 | Export DOCX / PDF / EPUB / MD / TXT | F | `server/studio.js` (pdf-lib, docx, epub, markdown, text/plain) |
 | 10.5 | Export with metadata/cover embedded in EPUB | P | EPUB is generated; cover/metadata embedding is minimal |
 | 10.6 | Real-time collaboration (rooms, presence, suggestions) | P | `server/rooms.js` (19 routes) + SSE + `src/Rooms.tsx`; no CRDT/OT, and A1's last-write-wins storage caps this |

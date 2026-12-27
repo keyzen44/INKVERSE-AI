@@ -118,7 +118,15 @@ provides genuine benefit; hot entities are additionally indexed relationally.
   `branch.data.mangaProjects`, the same additive array used by earlier manga
   storyboards. No new Postgres mirror or JSON schema version is required;
   panel image files use the existing `files`/image-asset storage and quota.
-  The JSON store remains **v10** and the migration list remains **001–010**.
+  The migration list remains **001–010**.
+
+- **Phase 7 — JSON v11, no SQL migration.** Reader history
+  (`data.readingHistory`, newest 500 events per reader) and aggregate story
+  shares (`data.storyShares`) are additive document arrays. They live in the
+  `inkverse_store.data` jsonb document and do not need a relational mirror, so
+  the migration list remains **001–010**. Older documents are backfilled with
+  empty arrays on boot; reading records gain optional progress timestamps when
+  the reader next reads a chapter.
 
 - **009_world_intelligence** — Phase 4: opt-in vector storage for persistent
   story memory. Creates `context_embeddings` (`novel_id`, `item_id`, `kind`,

@@ -220,7 +220,7 @@ test('preferences validate, drive dashboard sections and survive a restart', { t
   assert.equal(afterRestart.data.preferences.theme, 'light');
   assert.equal(afterRestart.data.preferences.writing.dailyGoal, 1200);
   const stored = JSON.parse(fs.readFileSync(restarted.file, 'utf8'));
-  assert.equal(stored.schemaVersion, 10);
+  assert.equal(stored.schemaVersion, 11);
   assert.equal(stored.accounts.find(user => user.email === 'alice@example.com').preferences.writing.dailyGoal, 1200);
   const dashAfter = await request(restarted, '/dashboard', { cookie: alice.cookie });
   assert.equal(dashAfter.data.stats.stories, 1);

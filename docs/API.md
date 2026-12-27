@@ -175,12 +175,33 @@ betrayal, secret. Reader payloads never include vault, psychology, profile or
 
 - `GET /reader/authors/:authorId` — public author profile (pen name, bio, follower count, published novels only; no email).
 - `GET/PATCH /novels/:id/publication` — owner-only settings; `visibility` is `private`, `unlisted`, or `public`; chapter settings contain `published` and optional ISO `publishAt`.
-- `GET /reader?q=&genre=&page=&limit=` — public discovery, paginated.
-- `GET /reader/:id` and `GET /reader/:id/chapters/:chapterId` — public or token-authorized unlisted content only.
+- `GET /reader?q=&genre=&category=&format=&page=&limit=&sort=recent|featured` — public discovery, paginated. `category` matches a collection or genre; private/unlisted work never appears.
+- `GET /reader/:id` and `GET /reader/:id/chapters/:chapterId` — public or token-authorized unlisted content only. Chapter content is returned only for chapters that are published and due.
 - `GET/POST /reader/:id/community` — comments, reviews, ratings, likes, and author follows.
 - `POST /reader/:id/report` — report a community item.
 - `PATCH /reader/:id/moderate/:itemId` — author moderation.
-- `GET /reader-library`; `POST /reader/:id/library` — bookmarks and reading progress.
+- `GET /reader-library`; `POST /reader/:id/library` — bookmarks and legacy reading progress.
+- `GET /reader/:id/rating-summary` — average, count, distribution and the caller's rating (public).
+- Reviews are returned by `GET /reader/:id/community`; hidden/reported items are excluded.
+
+### Phase 7 — reader universe (`server/reader-universe.js`)
+
+All discovery endpoints are public and use the same `visible()` + `publicChapters()` gate as the reader. Every summary is a public projection; manuscript text for hidden chapters, private notes, secrets and journals is never included.
+
+- `GET /reader/discover` — `{ featured, trending, recent, categories, popularAuthors, recommendations, viewer, note }`. Trending is an honest engagement score from public chapters, likes, ratings, reviews and saved reading progress, not page views. Anonymous recommendations fall back to trending; signed-in recommendations use public reading records, ratings, likes and followed authors.
+- `GET /reader/catalog?q=&genre=&category=&format=&sort=trending|popular|featured|recent&page=&limit=` — full public catalogue filters and facet counts.
+- `GET /reader/trending?limit=`; `GET /reader/recent?limit=`; `GET /reader/categories`; `GET /reader/popular-authors?limit=`; `GET /reader/recommendations`.
+- `POST /reader/:id/progress { chapterId, progress?: 0–100, token? }` — identity required; validates that the chapter is currently public, updates the caller's reading record, appends private history and returns `{ record, event }`. The final public chapter records 100%.
+- `GET /reader/history?limit=` — identity required; private, newest first, only chapters that are still public. Unpublishing a story removes it from every reader's public history projection.
+- `POST /reader/:id/share { channel?: copy|native|social, token? }` — accessible public/unlisted stories only; returns canonical URL (public shares never include a token, unlisted shares require the token), title, text and aggregate share count.
+- `GET /reader/authors/:authorId/follow`; `POST /reader/authors/:authorId/follow` — follower state/toggle; following notifies the author.
+- `GET /reader/following` — identity required; followed authors and their public stories/latest chapters.
+- `GET /reading-lists`; `POST /reading-lists { name, description? }`; `PATCH/DELETE /reading-lists/:id`; `POST /reading-lists/:id/stories { novelId }`; `DELETE /reading-lists/:id/stories/:novelId` — private reading lists backed by the existing `collections` records; only public stories can be added.
+- `POST /publishing/stories/:id/publish { visibility?: public|unlisted, warnings? }` — owner-only; publishes a story, sets `publishedAt` on first publication and notifies followers when public chapters are live.
+- `POST /publishing/stories/:id/unpublish` — owner-only; returns the story to private draft while preserving chapters, lists and history.
+- `POST /publishing/stories/:id/chapters/:chapterId/publish { publishAt?: ISO|null }` — owner-only; publish now or schedule a release. Scheduled chapters stay invisible until `publishAt`.
+- `POST /publishing/stories/:id/chapters/:chapterId/unpublish` — owner-only; returns one chapter to draft.
+- `GET /publishing/studio` — identity required; the caller's stories with visibility, public/scheduled/draft counts, per-chapter status, word counts and preview token. Draft text is visible to the owner only.
 
 ## Journal
 
