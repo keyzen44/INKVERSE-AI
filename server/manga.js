@@ -10,7 +10,7 @@ const branchOf = (store, req) => { const novel = store.novel(req.params.id); ret
 const touch = (store, novel) => { novel.updated = new Date().toISOString(); store.save(); };
 const projectsOf = branch => { branch.data.mangaProjects ||= []; return branch.data.mangaProjects; };
 
-export const MANGA_STYLES = ['Japanese manga', 'Anime', 'Manhwa', 'Webtoon', 'Western comics', 'Black and white', 'Grayscale', 'Full colour'];
+export const MANGA_STYLES = ['Japanese manga', 'Black-and-white manga', 'Full-colour manga', 'Anime', 'Manhwa', 'Webtoon', 'Graphic novel', 'Western comics', 'Chibi', 'Black and white', 'Grayscale', 'Full colour'];
 export const MANGA_LAYOUTS = ['page', 'webtoon'];
 /** Reading direction for published manga (blueprint E2/E3). */
 export const MANGA_DIRECTIONS = ['rtl', 'ltr', 'vertical'];

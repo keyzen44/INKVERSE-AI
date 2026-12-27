@@ -401,3 +401,37 @@ Image shape includes `id, fileId, url, name, kind: cover|character|scene|upload|
 
 - `GET /novels/:id/characters/:characterId/image-lock` → `{ lock, referenceAssets[], candidates[], lockable[] }`.
 - `PUT /novels/:id/characters/:characterId/image-lock { attributes[] (face, hair, eyes, skin, build, age, outfit, scars, accessories, palette), referenceAssetIds[] (assets or image ids, ≤6), notes? }` → `{ lock, lockable }`. Unknown attributes are rejected (400); unknown references are 404.
+
+## Phase 6 — Manga studio (`server/manga-studio.js`)
+
+Full behaviour, analysis fields, styles and exports are documented in
+[PHASE6_MANGA_STUDIO.md](PHASE6_MANGA_STUDIO.md). Routes are branch-scoped
+(`?branchId=` or `branchId` in the body), owner-scoped, and add to the existing
+`branch.data.mangaProjects` array. The legacy `/manga/*` routes remain.
+
+### Sources and analysis
+
+- `GET /novels/:id/manga-studio/sources?branchId=` → `{ chapters[{ id, number, title, paragraphs[{ index, preview }], scenes[{ id, title, paragraphCount, paragraphs[] }] }], styles[], layouts[], pageLayouts[], directions[], bubbleKinds[] }`.
+- `POST /novels/:id/manga-studio/analyze { source?, chapterId?, sceneId?, selectedParagraphs[]?, paragraphStart?, paragraphEnd?, text?, style?, layout?, maxPanels? 1–24, mode?: auto|ai|local }` → `{ analysis, panels[], style, layout, consistencyRefs[], sources }`. Does **not** create a project.
+- `POST /novels/:id/manga-studio/projects` — same body plus `title?` and `pageLayout?` → `201 { project }`.
+
+Analysis shape: `{ scope, chapterId, chapterNumber, sceneId, sceneTitle, paragraphRange, totalParagraphs, words, panels, sceneSummary, setting, mood, characters[], locations[], actionBeats[], dialogueLines, engine: local|ai|local-fallback, notes[] }`.
+
+Panel shape adds `order, sceneDescription, description, action, camera, expression, pose, background, characters[{ id, name, appearance, locked[], referenceAssetIds[], placement }], position, dialogue[{ speaker, text, kind: speech|thought|narration|sfx }], speech[], narration[], sfx[], size, width, height, bubbleSlot, prompt, image, imageId, seed, provider, model, imageWidth, imageHeight, monochrome, consistency, illustratedAt, regenCount, source`.
+
+### Projects and panels
+
+- `GET /novels/:id/manga-studio/projects` → `{ projects[] }` with `panelCount` and `illustrated`.
+- `GET /novels/:id/manga-studio/projects/:projectId` → `{ project }`.
+- `PATCH …/projects/:projectId { title?, style?, layout?, pageLayout?, readingDirection?, synopsis?, pageBackground? }` → `{ project }`; style changes recompose every panel prompt.
+- `POST …/projects/:projectId/panels { afterPanelId?, description? }` → `201 { project, panel }`.
+- `PATCH …/projects/:projectId/panels/:panelId { sceneDescription?, description?, action?, camera?, expression?, pose?, background?, bubbleSlot?, size?, width? 20–100, height? 120–1200, dialogue[]?, speech[]?, characterIds[]?, image?, imageId?, prompt?, seed? }` → `{ project, panel }`; without `prompt`, the server recomposes it from the edited fields.
+- `DELETE …/projects/:projectId/panels/:panelId` → `{ project }`.
+- `POST …/projects/:projectId/reorder { panelIds[] }` → `{ project }`; must be every panel id exactly once.
+- `POST …/projects/:projectId/panels/:panelId/regenerate { illustrate?, seed?, provider? }` → `{ project, panel, illustrated }`.
+- `POST …/projects/:projectId/panels/:panelId/illustrate { provider?: comfyui|openai|local, seed?, referenceAssetIds[]? }` → `{ project, panel, provider, seed }`. Resolves current character image locks, uses the Phase 5 engine, stores the file and records consistency.
+
+### Publication
+
+- `POST …/projects/:projectId/publish { published, synopsis?, readingDirection? }` → `{ project, publication }`. Requires an illustrated panel and a public/unlisted story. Toggles panel file visibility; published projects use the existing `/api/reader/:id/manga*` routes and `publicManga` strips authoring fields.
+

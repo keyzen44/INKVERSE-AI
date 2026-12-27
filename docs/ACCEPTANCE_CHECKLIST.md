@@ -49,12 +49,12 @@ design/axe + 104 interaction checks).
 
 | # | Criterion | Status | Evidence |
 |---|---|---|---|
-| 4.1 | Novel scenes can be converted to storyboards | Done | `POST /novels/:id/manga/storyboard` (`server/manga.js` `buildStoryboard`) from a chapter or scene, with panel count control |
+| 4.1 | Novel scenes can be converted to storyboards | Done | `server/manga-studio.js` adapts a whole chapter, one scene or selected paragraphs with analysis preview; legacy `POST /novels/:id/manga/storyboard` remains |
 | 4.2 | Character reference images can be reused | Done | Character reference sheets/outfit locks (`server/consistency-lock.js`, `src/ConsistencyLock.tsx`); panel prompts carry the approved appearance lock and drift is verifiable |
-| 4.3 | Users can edit panels and dialogues | Done | Panel PATCH (prompt, camera, expression, pose, background, image), bubble **type** (speech/thought/narration/SFX), **position**, **panel emphasis**, reorder, regenerate — `src/VisualStudio.tsx` |
+| 4.3 | Users can edit panels and dialogues | Done | Phase 6 panel editor (`src/MangaStudio.tsx`): visual/action/camera/expression/pose/background, speech/thought/narration/SFX with speaker and bubble placement, width/height, character references, drag reorder, add/delete, individual regenerate |
 | 4.4 | Cover generation works | Done | Cover designer (`src/VisualStudio.tsx` cover mode) with composited typography, front + full wrap, saved as the story cover |
 | 4.5 | Images can be downloaded | Done | Cover PNG/wrap export, panel PNGs, page sheets, webtoon strip |
-| 4.6 | Manga can be exported as a complete chapter | Done (new) | `src/VisualStudio.tsx` `exportManga()` composes every panel into 1024×1536 pages: **PNG pages (ZIP when >1)**, **JPEG pages**, **chapter PDF** (`pdf-lib`), **webtoon strip**; verified in `scripts/manga-ui.mjs` |
+| 4.6 | Manga can be exported as a complete chapter | Done (new) | Phase 6 exporter composes 1024×1536 pages at 1×/1.5×/2× quality: **PNG pages (ZIP when >1)**, **JPEG pages**, **chapter PDF** (`pdf-lib`), **webtoon strip**; verified in `scripts/manga-studio-ui.mjs` and `scripts/manga-ui.mjs` |
 
 ## 5. Reader and publishing — 6/6 Done (this cycle added the manga reader)
 

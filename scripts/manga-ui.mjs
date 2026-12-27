@@ -127,7 +127,7 @@ try {
 
   // --- Studio: saved storyboard, publish state, export formats ------------------------
   await page.goto(`${base}/#assets`, { waitUntil: 'networkidle' });
-  await page.getByRole('button', { name: 'Manga studio', exact: true }).click();
+  await page.getByRole('main').getByRole('button', { name: 'Manga studio', exact: true }).click();
   await page.getByLabel('Open a storyboard').selectOption(project.id);
   // Wait for the control itself: the static help copy also contains "Published",
   // so waiting for that text would race the freshly loaded publish state.

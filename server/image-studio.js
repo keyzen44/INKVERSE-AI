@@ -223,6 +223,114 @@ async function removeStoredImage(store, storage, image) {
   }
 }
 
+/* ------------------------------------------------- reusable generation */
+
+/** Read a reference image from a data URL or a stored file (used by other studios). */
+export async function readReferenceBuffer(store, storage, source) {
+  if (!source) return null;
+  if (typeof source === 'string' && source.startsWith('data:image/')) {
+    const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/.exec(source);
+    if (!match) return null;
+    const buffer = Buffer.from(match[2], 'base64');
+    return buffer.length && buffer.length <= MAX_IMAGE_BYTES ? { buffer, mime: `image/${match[1]}` } : null;
+  }
+  if (typeof source === 'string' && source.startsWith('/api/files/')) {
+    const fileId = source.slice('/api/files/'.length);
+    const file = (store.data.files || []).find(item => item.id === fileId);
+    if (!file) return null;
+    try {
+      const buffer = await storage.get(file.storageKey);
+      return { buffer, mime: file.mime };
+    } catch { return null; }
+  }
+  return null;
+}
+
+/** Resolve story assets or image ids into reference buffers + PNG palettes. */
+export async function resolveStoryReferences(store, storage, novel, data, ids = []) {
+  const references = [];
+  for (const id of ids.slice(0, 6)) {
+    const asset = (data.assets || []).find(item => item.id === id);
+    const image = (novel.imageAssets || []).find(item => item.id === id);
+    const source = asset?.url || (image ? `/api/files/${image.fileId}` : null);
+    const loaded = await readReferenceBuffer(store, storage, source);
+    references.push({
+      id, name: asset?.name || image?.name || id,
+      buffer: loaded?.buffer || null, mime: loaded?.mime || null,
+      colours: loaded?.mime === 'image/png' && loaded.buffer ? paletteOf(decodePng(loaded.buffer)).palette.slice(0, 4) : [],
+    });
+  }
+  return references;
+}
+
+/** Persist a generated buffer into storage, the files table and the story. */
+export async function saveGeneratedImage(store, storage, { novel, identity, job = {}, recipe, buffer, mime, provider, model, seed, width, height, prompt, negative, references = [], meta, consistency, typography }) {
+  if (!novel.imageAssets) novel.imageAssets = [];
+  if (novel.imageAssets.length >= MAX_IMAGES_PER_NOVEL) throw Object.assign(fail(413, `A story can hold at most ${MAX_IMAGES_PER_NOVEL} images. Delete some first.`), { code: 'image_limit', retryable: false });
+  const used = bytesOf(store, identity);
+  if (used + buffer.length > quotaBytes()) throw Object.assign(fail(413, 'Your image storage quota is full. Delete older images or raise INKVERSE_IMAGE_QUOTA_MB.'), { code: 'image_quota_exceeded', retryable: false });
+  const imageId = uid('image');
+  const fileId = crypto.randomUUID();
+  const ext = mime === 'image/png' ? 'png' : mime === 'image/jpeg' ? 'jpg' : 'webp';
+  const storageKey = `${identity}/images/${fileId}.${ext}`;
+  await storage.put(storageKey, buffer);
+  const file = { id: fileId, ownerId: identity, name: `${recipe.kind} artwork`, mime, size: buffer.length, storageKey, public: false, category: 'image', created: nowIso() };
+  store.data.files.push(file);
+  const image = {
+    id: imageId, novelId: novel.id, ownerId: identity, fileId,
+    name: recipe.name || (recipe.kind === 'cover' ? `Cover concept ${novel.imageAssets.length + 1}` : `${recipe.kind === 'character' ? (recipe.characterName || 'Character') : recipe.kind} artwork ${novel.imageAssets.length + 1}`),
+    kind: recipe.kind, source: 'generated', view: recipe.view || null,
+    width, height, bytes: buffer.length, mime, provider, model, seed,
+    prompt, negative, recipe: { ...recipe, typography: undefined },
+    referenceIds: (job.referenceIds || []), referenceNames: references.map(item => item.name),
+    consistency: consistency || null, typography: typography || null,
+    jobId: job.id || null, parentId: job.parentId || null, rootId: job.rootId || job.parentId || imageId,
+    chapterId: recipe.chapterId || null, entityId: recipe.characterId || null, sceneId: recipe.sceneId || null,
+    providerMeta: meta || null, editMode: job.editMode || null, tags: [], starred: false, created: nowIso(),
+  };
+  novel.imageAssets.unshift(image);
+  novel.updated = nowIso();
+  return image;
+}
+
+/**
+ * Generate one image for another studio (manga panels). Resolves the same
+ * provider settings/preferences as the image studio, applies references and
+ * stores the result with the story.
+ */
+export async function generateImageForStory({ store, storage, novel, identity = 'local', recipe = {}, request = {}, provider: requestedProvider, references = [], consistency = null, typography = null }) {
+  const settings = imageSettingsFor(store, identity);
+  const provider = resolveImageProvider(requestedProvider ? { ...settings, provider: requestedProvider } : settings, process.env);
+  const prepared = {
+    prompt: request.prompt || '', negative: request.negative || DEFAULT_NEGATIVE,
+    width: Math.max(64, Math.min(4096, Math.round(Number(request.width) || 1024))),
+    height: Math.max(64, Math.min(4096, Math.round(Number(request.height) || 1024))),
+    seed: Number.isFinite(Number(request.seed)) ? Number(request.seed) : Math.floor(Math.random() * 1_000_000_000),
+    denoise: Number(request.denoise ?? 0.75), reference: request.reference || references.find(item => item.buffer) || null,
+  };
+  const call = {
+    prompt: prepared.prompt, negative: prepared.negative, width: prepared.width, height: prepared.height,
+    seed: prepared.seed, denoise: prepared.denoise, kind: recipe.kind || 'scene', view: recipe.view || null,
+    palette: request.palette || recipe.palette || [], mood: recipe.mood || request.mood || '', genre: recipe.genre || '',
+    accentText: request.accentText || '', figures: request.figures ?? 1,
+    referenceColours: references.flatMap(item => item.colours).slice(0, 6),
+    reference: prepared.reference, signal: request.signal,
+  };
+  const result = provider.id === 'comfyui'
+    ? await generateComfy({ config: provider, request: call, signal: request.signal })
+    : provider.id === 'openai'
+      ? await generateOpenAi({ config: provider, request: call, signal: request.signal })
+      : generateLocal({ request: call });
+  const image = await saveGeneratedImage(store, storage, {
+    novel, identity, job: { id: request.jobId || uid('imgjob'), parentId: request.parentId || null, editMode: request.editMode || null },
+    recipe, buffer: result.buffer, mime: result.mime, provider: provider.id, model: result.model,
+    seed: prepared.seed, width: prepared.width, height: prepared.height,
+    prompt: prepared.prompt, negative: prepared.negative, references, meta: result.meta, consistency, typography,
+  });
+  store.save();
+  return { image, provider: provider.id, model: result.model, seed: prepared.seed, width: prepared.width, height: prepared.height, references };
+}
+
 /* ---------------------------------------------------------------- routes */
 
 export function attachImageStudio(app, store, storage = createStorage()) {
@@ -267,41 +375,8 @@ export function attachImageStudio(app, store, storage = createStorage()) {
 
   /* --------------------------------------------------------- references */
 
-  async function loadReferenceBuffer(source) {
-    if (!source) return null;
-    if (typeof source === 'string' && source.startsWith('data:image/')) {
-      const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/.exec(source);
-      if (!match) return null;
-      const buffer = Buffer.from(match[2], 'base64');
-      return buffer.length && buffer.length <= MAX_IMAGE_BYTES ? { buffer, mime: `image/${match[1]}` } : null;
-    }
-    if (typeof source === 'string' && source.startsWith('/api/files/')) {
-      const fileId = source.slice('/api/files/'.length);
-      const file = (store.data.files || []).find(item => item.id === fileId);
-      if (!file) return null;
-      try {
-        const buffer = await storage.get(file.storageKey);
-        return { buffer, mime: file.mime };
-      } catch { return null; }
-    }
-    return null;
-  }
-
-  async function resolveReferences(data, novel, ids) {
-    const references = [];
-    for (const id of ids.slice(0, 6)) {
-      const asset = (data.assets || []).find(item => item.id === id);
-      const image = (novel.imageAssets || []).find(item => item.id === id);
-      const source = asset?.url || (image ? `/api/files/${image.fileId}` : null);
-      const loaded = await loadReferenceBuffer(source);
-      references.push({
-        id, name: asset?.name || image?.name || id,
-        buffer: loaded?.buffer || null, mime: loaded?.mime || null,
-        colours: loaded?.mime === 'image/png' && loaded.buffer ? paletteOf(decodePng(loaded.buffer)).palette.slice(0, 4) : [],
-      });
-    }
-    return references;
-  }
+  const loadReferenceBuffer = source => readReferenceBuffer(store, storage, source);
+  const resolveReferences = (data, novel, ids) => resolveStoryReferences(store, storage, novel, data, ids);
 
   /* -------------------------------------------------------------- jobs */
 
@@ -412,34 +487,7 @@ export function attachImageStudio(app, store, storage = createStorage()) {
     }
   }
 
-  async function saveImage({ novel, identity, job, recipe, buffer, mime, provider, model, seed, width, height, prompt, negative, references, meta, consistency, typography }) {
-    if (!novel.imageAssets) novel.imageAssets = [];
-    if (novel.imageAssets.length >= MAX_IMAGES_PER_NOVEL) throw Object.assign(fail(413, `A story can hold at most ${MAX_IMAGES_PER_NOVEL} images. Delete some first.`), { code: 'image_limit', retryable: false });
-    const used = bytesOf(store, identity);
-    if (used + buffer.length > quotaBytes()) throw Object.assign(fail(413, 'Your image storage quota is full. Delete older images or raise INKVERSE_IMAGE_QUOTA_MB.'), { code: 'image_quota_exceeded', retryable: false });
-    const imageId = uid('image');
-    const fileId = crypto.randomUUID();
-    const ext = mime === 'image/png' ? 'png' : mime === 'image/jpeg' ? 'jpg' : 'webp';
-    const storageKey = `${identity}/images/${fileId}.${ext}`;
-    await storage.put(storageKey, buffer);
-    const file = { id: fileId, ownerId: identity, name: `${recipe.kind} artwork`, mime, size: buffer.length, storageKey, public: false, category: 'image', created: nowIso() };
-    store.data.files.push(file);
-    const image = {
-      id: imageId, novelId: novel.id, ownerId: identity, fileId,
-      name: recipe.kind === 'cover' ? `Cover concept ${novel.imageAssets.length + 1}` : `${recipe.kind === 'character' ? (recipe.characterName || 'Character') : recipe.kind} artwork ${novel.imageAssets.length + 1}`,
-      kind: recipe.kind, source: 'generated', view: recipe.view || null,
-      width, height, bytes: buffer.length, mime, provider, model, seed,
-      prompt, negative, recipe: { ...recipe, typography: undefined },
-      referenceIds: (job.referenceIds || []), referenceNames: references.map(item => item.name),
-      consistency: consistency || null, typography: typography || null,
-      jobId: job.id, parentId: job.parentId || null, rootId: job.rootId || job.parentId || imageId,
-      chapterId: recipe.chapterId || null, entityId: recipe.characterId || null, sceneId: recipe.sceneId || null,
-      providerMeta: meta || null, editMode: job.editMode || null, tags: [], starred: false, created: nowIso(),
-    };
-    novel.imageAssets.unshift(image);
-    novel.updated = nowIso();
-    return image;
-  }
+  const saveImage = params => saveGeneratedImage(store, storage, params);
 
   /* ------------------------------------------------------------ prompts */
 

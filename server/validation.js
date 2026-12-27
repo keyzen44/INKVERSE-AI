@@ -25,6 +25,10 @@ const imageSizes = ['1024x1536', '1536x1024', '1024x1024', '768x1024', '512x768'
 const imageProviders = ['auto', 'comfyui', 'openai', 'local'];
 const imageViews = ['portrait', 'full-body', 'sheet', 'expressions', 'clothing', 'pose'];
 const imageLockAttributes = ['face', 'hair', 'eyes', 'skin', 'build', 'age', 'outfit', 'scars', 'accessories', 'palette'];
+const mangaStudioStyles = ['Black-and-white manga', 'Full-colour manga', 'Anime', 'Webtoon', 'Graphic novel', 'Chibi'];
+const mangaStudioLayouts = ['page', 'webtoon'];
+const mangaPageLayouts = ['auto', '1', '2', '3', '4', '6', '9'];
+const mangaDirections = ['rtl', 'ltr', 'vertical'];
 const dataUrl = (value, label) => {
   if (typeof value !== 'string' || value.length > 12 * 1024 * 1024 || !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(value)) throw fail(400, 'Use a PNG, JPEG or WebP image under 8 MB.');
   return value;
@@ -268,6 +272,17 @@ const schemas = {
   'POST /api/novels/:id/images/:imageId/apply-cover': { title: text(160), author: text(120) },
   'POST /api/novels/:id/images/:imageId/apply-asset': { entityId: nullable(identifier), type: choice(assetTypes) },
   'PUT /api/novels/:id/characters/:characterId/image-lock': { attributes: list(choice(imageLockAttributes), 10, false), referenceAssetIds: list(identifier, 6), notes: text(500) },
+
+  // Phase 6 — manga studio
+  'POST /api/novels/:id/manga-studio/analyze': { source: choice(['chapter', 'scene', 'selection']), chapterId: nullable(identifier), sceneId: nullable(identifier), paragraphStart: integer(1, 10000), paragraphEnd: integer(1, 10000), selectedParagraphs: list(integer(1, 10000), 500), text: text(50000), style: choice(mangaStudioStyles), layout: choice(mangaStudioLayouts), pageLayout: choice(mangaPageLayouts), maxPanels: integer(1, 24), mode: choice(['auto', 'ai', 'local']) },
+  'POST /api/novels/:id/manga-studio/projects': { title: text(120), source: choice(['chapter', 'scene', 'selection']), chapterId: nullable(identifier), sceneId: nullable(identifier), paragraphStart: integer(1, 10000), paragraphEnd: integer(1, 10000), selectedParagraphs: list(integer(1, 10000), 500), text: text(50000), style: choice(mangaStudioStyles), layout: choice(mangaStudioLayouts), pageLayout: choice(mangaPageLayouts), maxPanels: integer(1, 24), mode: choice(['auto', 'ai', 'local']) },
+  'PATCH /api/novels/:id/manga-studio/projects/:projectId': { title: text(120), style: choice(mangaStudioStyles), layout: choice(mangaStudioLayouts), pageLayout: choice(mangaPageLayouts), readingDirection: choice(mangaDirections), synopsis: text(2000), pageBackground: text(20) },
+  'POST /api/novels/:id/manga-studio/projects/:projectId/panels': { afterPanelId: nullable(identifier), description: text(2000) },
+  'PATCH /api/novels/:id/manga-studio/projects/:projectId/panels/:panelId': { sceneDescription: text(2000), description: text(2000), action: text(600), camera: text(80), expression: text(120), pose: text(120), background: text(600), bubbleSlot: choice(['auto', 'left', 'right', 'top', 'bottom']), size: choice(['auto', 'wide', 'tall', 'full']), width: integer(20, 100), height: integer(120, 1200), dialogue: list(object, 8), speech: list(object, 8), characterIds: list(identifier, 6), image: text(4500000), imageId: identifier, prompt: text(3000), seed: integer(0, 2147483647) },
+  'POST /api/novels/:id/manga-studio/projects/:projectId/reorder': { panelIds: list(identifier, 200) },
+  'POST /api/novels/:id/manga-studio/projects/:projectId/panels/:panelId/regenerate': { illustrate: boolValue, seed: integer(0, 2147483647), provider: choice(imageProviders) },
+  'POST /api/novels/:id/manga-studio/projects/:projectId/panels/:panelId/illustrate': { provider: choice(imageProviders), seed: integer(0, 2147483647), referenceAssetIds: list(identifier, 6) },
+  'POST /api/novels/:id/manga-studio/projects/:projectId/publish': { published: boolValue, synopsis: text(2000), readingDirection: choice(mangaDirections) },
 };
 const required = {
   'POST /api/novels': ['title'], 'POST /api/novels/:id/entities': ['name', 'type'], 'POST /api/novels/:id/relationships': ['from', 'to', 'label'], 'POST /api/novels/:id/secrets': ['title'], 'POST /api/novels/:id/vault': ['title'], 'POST /api/novels/:id/chapters': ['title'], 'POST /api/novels/:id/chat': ['characterId', 'message'], 'POST /api/novels/:id/chat/:messageId/notes': ['characterId'], 'POST /api/novels/:id/chat/:messageId/canon': ['characterId'], 'POST /api/novels/:id/branches': ['name'], 'POST /api/novels/:id/branches/:branchId/merge': ['ideas'], 'POST /api/novels/:id/events': ['title'], 'POST /api/novels/:id/memory': ['text'], 'POST /api/novels/:id/assets': ['name', 'url'], 'POST /api/novels/:id/memories': ['title', 'body'], 'POST /api/novels/:id/plot': ['name'], 'POST /api/novels/:id/plot/:versionId/nodes': ['title'], 'POST /api/novels/:id/plot/:versionId/nodes/:nodeId/connect': ['targetNodeId'], 'POST /api/novels/:id/plot/:versionId/nodes/:nodeId/disconnect': ['targetNodeId'], 'POST /api/novels/:id/coauthor': ['action'], 'POST /api/novels/:id/worlds3d': ['name'], 'POST /api/novels/:id/worlds3d/:worldId/objects': ['name'], 'PUT /api/novels/:id/worlds3d/:worldId/layout': ['objects'], 'POST /api/novels/:id/worlds3d/:worldId/objects/:objectId/connect': ['targetObjectId'], 'POST /api/novels/:id/worlds3d/:worldId/objects/:objectId/disconnect': ['targetObjectId'], 'POST /api/novels/:id/characters/:characterId/design/outfits': ['name', 'params'], 'POST /api/novels/:id/scenes3d/from-template': ['templateId'],

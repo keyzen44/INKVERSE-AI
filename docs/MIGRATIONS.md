@@ -114,6 +114,12 @@ provides genuine benefit; hot entities are additionally indexed relationally.
   (novels gain `imageAssets`; the store gains `imageSettings` and `imageJobs` —
   additive, backfilled on boot).
 
+- **Phase 6 — no migration.** Manga studio projects are stored in
+  `branch.data.mangaProjects`, the same additive array used by earlier manga
+  storyboards. No new Postgres mirror or JSON schema version is required;
+  panel image files use the existing `files`/image-asset storage and quota.
+  The JSON store remains **v10** and the migration list remains **001–010**.
+
 - **009_world_intelligence** — Phase 4: opt-in vector storage for persistent
   story memory. Creates `context_embeddings` (`novel_id`, `item_id`, `kind`,
   `body`, `embedding vector(256)`, `updated`) and a cosine index **only when the

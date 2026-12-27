@@ -90,7 +90,8 @@ and **all `GET /api/reader/*`**.
 | `rooms.js` | 19 | Collaboration rooms, membership, comments, suggestions, SSE presence |
 | `companion.js` | 16 | AI companion/assistant threads and persona state |
 | `accounts.js` | 14 | Registration, login, sessions, reset/verify, account update, deletion |
-| `manga.js` | 10 | Storyboard → panels → bubbles → publication, page composition metadata |
+| `manga.js` | 10 | Storyboard → panels → bubbles → publication, legacy page composition metadata |
+| `manga-studio.js` | 11 | Phase 6 chapter/scene/paragraph analysis → editable panels → illustration → publication |
 | `journal.js` | 9 | Private journal CRUD, sharing, consent-gated reflection, export/delete |
 | `community.js` | 9 | Likes, follows, ratings, reviews, author profiles |
 | `studio.js` | 8 | Export renderers (MD/DOCX/EPUB/PDF/TXT), richer studio operations |

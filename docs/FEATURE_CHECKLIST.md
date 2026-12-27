@@ -105,17 +105,17 @@ table needs correcting in light of this audit.
 
 | # | Feature | Status | Evidence |
 |---|---|---|---|
-| 6.1 | Novel → script/storyboard | F | `buildStoryboard` (`server/manga.js`), panel count control |
-| 6.2 | Panel prompt/camera/expression/pose/background editing | F | `src/VisualStudio.tsx` panel PATCH |
-| 6.3 | Dialogue bubbles: type, text, position | F | speech / thought / narration / SFX, bubble slots |
-| 6.4 | Reorder, delete, regenerate panel art | F | panel routes + UI |
-| 6.5 | Character-consistent panels | **P** | approved appearance locks are carried in prompts; **no reference-image conditioning** (ControlNet/IP-Adapter) so consistency is prompt-level |
-| 6.6 | Page composer | **P** | grid presets + bubble slots; no drag/resize/rotate, no crop/letterbox, no bleed or margin controls |
+| 6.1 | Novel → script/storyboard | F | `server/manga-studio.js` chapter/scene/paragraph analysis; `src/MangaStudio.tsx`; legacy `buildStoryboard` retained |
+| 6.2 | Panel prompt/camera/expression/pose/background editing | F | Phase 6 panel editor + `PATCH …/manga-studio/…/panels/:id`; prompt recomposed from fields |
+| 6.3 | Dialogue bubbles: type, text, position | F | speech / thought / narration / SFX with speaker and bubble slots, edited per panel and exported by `drawBubbles` |
+| 6.4 | Reorder, delete, regenerate panel art | F | drag-and-drop + move buttons, add-after, delete, per-panel regenerate-and-illustrate |
+| 6.5 | Character-consistent panels | F | Phase 5 image locks and reference images are resolved at illustration time and recorded in `panel.consistency`; ComfyUI workflows can load the reference |
+| 6.6 | Page composer | F | drag/reorder, width/height resize, auto flow and 1/2/3/4/6/9 presets, live page preview, bubble slots; rotation/crop/bleed are still out of scope |
 | 6.7 | Undo/redo in the composer | **M** | the 3D studio has undo/redo; `VisualStudio.tsx` does not |
-| 6.8 | Export PNG pages (ZIP), JPEG pages, chapter PDF, webtoon strip | F | `exportManga()`, `pdf-lib`, verified by `scripts/manga-ui.mjs` |
+| 6.8 | Export PNG pages (ZIP), JPEG pages, chapter PDF, webtoon strip | F | Phase 6 exporter with 1×/1.5×/2× quality, verified by `scripts/manga-studio-ui.mjs` |
 | 6.9 | Multi-chapter / whole-series export | M | per-project export only |
 | 6.10 | Animatic timing preview (bonus, beyond blueprint) | P | `server/animatic.js` + player: staged stills with camera moves, **no video file** |
-| 6.11 | Manga publication + public reading | F | `PATCH …/manga/:projectId/publication`, `src/MangaReader.tsx`, `/api/reader/:id/manga*` |
+| 6.11 | Manga publication + public reading | F | `POST …/manga-studio/…/publish`, panel file visibility, existing `src/MangaReader.tsx` and `/api/reader/:id/manga*` |
 
 ## 7. Module F — Cover / Illustration generator
 

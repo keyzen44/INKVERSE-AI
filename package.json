@@ -12,7 +12,7 @@
     "seed:originals": "node scripts/seed-originals.mjs",
     "validate:originals": "node scripts/seed-originals.mjs --validate",
     "test:originals:ui": "node scripts/originals-qa.mjs",
-    "test:ui": "node scripts/smoke.mjs && node scripts/manga-ui.mjs && node scripts/design-qa.mjs after --axe && node scripts/interactions.mjs && node scripts/dashboard-ui.mjs && node scripts/studio-ui.mjs && node scripts/character-ui.mjs && node scripts/world-ui.mjs && node scripts/image-ui.mjs",
+    "test:ui": "node scripts/smoke.mjs && node scripts/manga-ui.mjs && node scripts/design-qa.mjs after --axe && node scripts/interactions.mjs && node scripts/dashboard-ui.mjs && node scripts/studio-ui.mjs && node scripts/character-ui.mjs && node scripts/world-ui.mjs && node scripts/image-ui.mjs && node scripts/manga-studio-ui.mjs",
     "test:design": "node scripts/design-qa.mjs after --axe",
     "db:migrate": "node server/db/migrate.js",
     "db:backup": "node server/db/backup.js backup",
@@ -23,7 +23,8 @@
     "test:studio": "node scripts/studio-ui.mjs",
     "test:character": "node scripts/character-ui.mjs",
     "test:world": "node scripts/world-ui.mjs",
-    "test:image": "node scripts/image-ui.mjs"
+    "test:image": "node scripts/image-ui.mjs",
+    "test:manga:studio": "node scripts/manga-studio-ui.mjs"
   },
   "dependencies": {
     "@fontsource/inter": "^5.2.6",

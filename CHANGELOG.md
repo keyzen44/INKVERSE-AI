@@ -5,6 +5,44 @@ The platform shipped in three phases on top of the original writing studio;
 each phase landed behind the full test suite (server tests, typecheck,
 production build, Playwright UI checks).
 
+## 2026-12-26 — Phase 6: Manga studio
+
+Prose becomes an editable manga in one workspace, with every step under the
+author's control.
+
+- **Story-to-manga conversion** (`server/manga-studio.js`): adapt an entire
+  chapter, an individual scene or selected paragraph ranges; preview the
+  analysis before creating a project; derive scene summary, mood, setting,
+  cast, panel visuals, character positions, expressions, poses, camera angles,
+  backgrounds, action beats, dialogue, narration and SFX; redact secrets the
+  panel cast does not know.
+- **Provider analysis with safe fallback**: `auto` asks the configured text
+  provider, validates and merges its panels field-by-field, and falls back to
+  the deterministic analyser with a visible note if the provider is unavailable.
+- **Storyboard editor** (`#mangaStudio`): 20–100% panel widths, 120–1200 px
+  heights, drag-and-drop and keyboard reordering, add-after, delete, live page
+  composition, auto or 1/2/3/4/6/9 page layouts, reading direction, page
+  background, and six art styles — black-and-white manga, full-colour manga,
+  anime, webtoon, graphic novel and chibi.
+- **Image-engine integration**: panel illustration and individual regeneration
+  use the Phase 5 provider resolution (ComfyUI, OpenAI-compatible or built-in
+  renderer), resolve current character image locks at illustration time, pass
+  reference images, record a consistency hash, and keep text out of the art.
+  Black-and-white manga is post-processed to grayscale locally.
+- **Bubbles and SFX**: speech, thought, narration and sound effects are edited
+  as structured data and drawn by the page exporter, never baked into artwork.
+- **Export**: multi-page PDF, PNG/JPEG pages (single file or ZIP), and a
+  continuous vertical webtoon strip at 1×, 1.5× or 2× quality; export tests
+  assert PNG dimensions and JPEG/PDF signatures.
+- **Persistence and publishing**: projects live in `branch.data.mangaProjects`,
+  survive restarts, are owner/branch scoped, and publish through the existing
+  reader once the story is public and at least one panel is illustrated.
+  Public files are readable anonymously; private files stay owner-only.
+- **Tests**: `tests/manga-studio.test.js` (19 tests) and
+  `scripts/manga-studio-ui.mjs`; full suite **207/207**, typecheck, production
+  build, and all Playwright UI suites green. No migration is required (JSON
+  store remains v10, migrations 001–010).
+
 ## 2026-12-26 — Phase 5: AI image generation studio
 
 Every visual surface for a story, generated through a provider the author

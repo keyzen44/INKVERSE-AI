@@ -61,7 +61,11 @@ export function securityMiddleware(config, store) {
     if (req.method === 'OPTIONS' && sameOrigin(req, origin, config.origins)) return res.sendStatus(204);
     if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method) && (!sameOrigin(req, origin, config.origins) || req.get('sec-fetch-site') === 'cross-site')) return next(fail(403, 'Cross-origin requests are not allowed.'));
     const normalized = req.path.replace(/\/+$/, '');
-    if (['/api/health', '/api/health/ready', '/api/options', '/api/account/status', '/api/account/register', '/api/account/login', '/api/account/recover', '/api/account/reset', '/api/account/verify'].includes(normalized) || normalized === '/api/reader' || (normalized.startsWith('/api/reader/') && ['GET','HEAD'].includes(req.method))) return next();
+    if (['/api/health', '/api/health/ready', '/api/options', '/api/account/status', '/api/account/register', '/api/account/login', '/api/account/recover', '/api/account/reset', '/api/account/verify'].includes(normalized)) return next();
+    // Reader projections and individual files are public reads: attach the
+    // caller when a session exists (so private files stay owner-only) but do
+    // not require authentication for public files or published manga.
+    const publicRead = (normalized === '/api/reader' || ((normalized.startsWith('/api/reader/') || normalized.startsWith('/api/files/')) && ['GET', 'HEAD'].includes(req.method)));
     const authorization = req.get('authorization');
     const token = authorization?.startsWith('Bearer ') ? authorization.slice(7) : '';
     if (authorization && (!token || token.length > 4096)) return next(fail(401, 'A valid bearer token is required.'));
@@ -70,6 +74,7 @@ export function securityMiddleware(config, store) {
     const account = config.accounts && store ? accountAccess(store, req) : null;
     req.inkverseAuth = { admin: !config.required || Boolean(admin), projects: account ? account.projects : projects, identity: account?.identity || (config.required && token ? digest(token).toString('hex').slice(0, 16) : 'local'), user: account?.user || null };
     const activeContext = requestContext.getStore(); if (activeContext) activeContext.identity = req.inkverseAuth.identity;
+    if (publicRead) return next();
     if (normalized === '/api/account' && req.method === 'GET') return next();
     if (normalized === '/api/account/logout' && req.method === 'POST') return next();
     if (config.required && !admin && !projects.length && !account) { res.setHeader('WWW-Authenticate', 'Bearer'); return next(fail(401, 'A valid bearer token is required.')); }

@@ -191,7 +191,7 @@ if (!external) {
   await page.getByRole('heading', { name: 'QA visual', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Delete QA visual', exact: true }).click();
   await page.getByRole('heading', { name: 'QA visual', exact: true }).waitFor({ state: 'detached' });
-  await page.getByRole('button', { name: 'Manga studio', exact: true }).click();
+  await page.getByRole('main').getByRole('button', { name: 'Manga studio', exact: true }).click();
   await page.getByText('Image generation is unavailable.', { exact: false }).waitFor();
   await page.getByRole('button', { name: 'Cover designer', exact: true }).click();
   await page.getByLabel('Cover title', { exact: true }).waitFor();
