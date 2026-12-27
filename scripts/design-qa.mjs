@@ -20,7 +20,7 @@ const widths = [1440, 1280, 1024, 768, 390, 360];
 const screens = [
   ['overview', 'The Last Ember'], ['graph', 'Story knowledge graph'], ['characters', 'Characters'],
   ['secrets', 'Secret knowledge matrix'], ['timeline', 'Timeline'], ['branches', 'Story branches'],
-  ['writing', 'Writing studio'], ['lab', 'Character lab'], ['world', 'World builder'],
+  ['writing', 'Writing studio'], ['lab', 'Character lab'], ['intelligence', 'Creative intelligence'], ['world', 'World builder'],
   ['assets', 'Assets & visuals'], ['journal', 'Personal journal'], ['reader', 'Discover stories'],
   ['account', 'Welcome back'], ['landing', 'Every Universe Begins With a Thought.'],
 ];

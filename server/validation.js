@@ -15,6 +15,7 @@ const finite = (min, max) => (value, label) => { if (typeof value !== 'number' |
 const choice = values => (value, label) => { if (!values.includes(value)) throw bad(label); return value; };
 const identifier = (value, label) => { if (!safeId(value)) throw bad(label); return value; };
 const nullable = validator => (value, label) => value === null ? null : validator(value, label);
+const optionalIdentifier = (value, label) => value === null || value === '' ? null : identifier(value, label);
 const list = (validator, max = 100, unique = true) => (value, label) => { if (!Array.isArray(value) || value.length > max) throw bad(label); const items = value.map((v, i) => validator(v, `${label} item ${i + 1}`)); if (unique && new Set(items).size !== items.length) throw fail(400, `Duplicate ${label} are not allowed.`); return items; };
 const boolValue = (value, label) => { if (typeof value !== 'boolean') throw bad(label); return value; };
 const object = (value, label) => { if (!plain(value) || Object.keys(value).length > 100) throw bad(label); return value; };
@@ -235,7 +236,7 @@ const schemas = {
   'POST /api/novels/:id/ai/tools/:tool': { chapterId: nullable(identifier), characterId: nullable(identifier), selection: text(8000), text: text(24000), instruction: text(1500), tone: text(120), model: text(120), temperature: finite(0, 1.5) },
   'POST /api/novels/:id/ai/history/:generationId/status': { status: choice(['accepted', 'rejected', 'dismissed']) },
   'DELETE /api/trash/:id': { confirm: boolValue },
-  'PUT /api/ai/runtime': { model: nullable(text(120)), temperature: finite(0, 1.5) },
+  'PUT /api/ai/runtime': { model: nullable(text(120)), temperature: finite(0, 1.5), tasks: object },
 
   // Phase 3 — character lab
   'PUT /api/novels/:id/characters/:characterId/lab/identity': { name: text(160, 1), role: text(160), age: text(80), species: text(120), gender: text(120), occupation: text(160), appearance: text(3000), personality: text(3000), background: text(3000), family: text(2000), skills: text(2000), abilities: text(2000), weaknesses: text(2000), goals: text(2000), motivations: text(2000), beliefs: text(2000), habits: text(2000), speechPatterns: text(2000) },
@@ -294,6 +295,25 @@ const schemas = {
   'POST /api/novels/:id/manga-studio/projects/:projectId/panels/:panelId/regenerate': { illustrate: boolValue, seed: integer(0, 2147483647), provider: choice(imageProviders) },
   'POST /api/novels/:id/manga-studio/projects/:projectId/panels/:panelId/illustrate': { provider: choice(imageProviders), seed: integer(0, 2147483647), referenceAssetIds: list(identifier, 6) },
   'POST /api/novels/:id/manga-studio/projects/:projectId/publish': { published: boolValue, synopsis: text(2000), readingDirection: choice(mangaDirections) },
+
+  // Phase 9 — advanced AI intelligence
+  'POST /api/novels/:id/creative/twists': { chapterId: optionalIdentifier, premise: text(600), count: integer(1, 5), save: boolValue, model: text(120), temperature: finite(0, 1.5) },
+  'POST /api/novels/:id/creative/twists/generate': { chapterId: optionalIdentifier, premise: text(600), count: integer(1, 5), save: boolValue, model: text(120), temperature: finite(0, 1.5) },
+  'POST /api/novels/:id/plot-twists': { chapterId: optionalIdentifier, premise: text(600), count: integer(1, 5), save: boolValue, model: text(120), temperature: finite(0, 1.5) },
+  'POST /api/novels/:id/creative/what-if': { decision: text(600), whatIf: text(600), chapterId: optionalIdentifier, count: integer(1, 5), save: boolValue, model: text(120), temperature: finite(0, 1.5) },
+  'POST /api/novels/:id/what-if': { decision: text(600), whatIf: text(600), chapterId: optionalIdentifier, count: integer(1, 5), save: boolValue, model: text(120), temperature: finite(0, 1.5) },
+  'POST /api/novels/:id/creative/endings': { count: integer(2, 4), tone: text(80), chapterId: optionalIdentifier, model: text(120), temperature: finite(0, 1.5) },
+  'POST /api/novels/:id/creative/endings/generate': { count: integer(2, 4), tone: text(80), chapterId: optionalIdentifier, model: text(120), temperature: finite(0, 1.5) },
+  'PATCH /api/novels/:id/creative/endings/:endingId': { selected: boolValue, title: text(180, 1), summary: text(1800), beats: list(text(600), 6, false), notes: text(1500) },
+  'POST /api/novels/:id/creative/foreshadowing': { title: text(200, 1), description: text(2000), kind: text(80), plantedChapter: nullable(integer(1)), plannedChapter: nullable(integer(1)), status: choice(['open', 'planted', 'scheduled', 'revealed', 'dismissed']), note: text(1500) },
+  'PATCH /api/novels/:id/creative/foreshadowing/:clueId': { title: text(200, 1), description: text(2000), kind: text(80), plantedChapter: nullable(integer(1)), plannedChapter: nullable(integer(1)), status: choice(['open', 'planted', 'scheduled', 'revealed', 'dismissed']), note: text(1500) },
+  'POST /api/novels/:id/creative/simulations': { characterId: identifier, situation: text(1200), question: text(1200), chapterId: optionalIdentifier, mode: choice(['auto', 'ai', 'local']), model: text(120), temperature: finite(0, 1.5) },
+  'POST /api/novels/:id/creative/dialogue-analysis': { chapterId: optionalIdentifier, text: text(24000), ai: boolValue, model: text(120), temperature: finite(0, 1.5) },
+  'POST /api/novels/:id/creative/critic': { chapterId: optionalIdentifier, text: text(24000), focus: text(80), ai: boolValue, model: text(120), temperature: finite(0, 1.5) },
+  'POST /api/novels/:id/creative/memory/optimize': {},
+  'POST /api/novels/:id/creative/memory/apply': { suggestionId: text(220), id: text(220) },
+  'POST /api/novels/:id/creative/memory/summarize': { chapterId: optionalIdentifier, sentences: integer(2, 8), save: boolValue },
+  'POST /api/novels/:id/creative/branch-plan': { decision: text(500), whatIf: text(500), chapterId: optionalIdentifier, name: text(120), branchName: text(120), createBranch: boolValue },
 };
 const required = {
   'POST /api/novels': ['title'], 'POST /api/novels/:id/entities': ['name', 'type'], 'POST /api/novels/:id/relationships': ['from', 'to', 'label'], 'POST /api/novels/:id/secrets': ['title'], 'POST /api/novels/:id/vault': ['title'], 'POST /api/novels/:id/chapters': ['title'], 'POST /api/novels/:id/chat': ['characterId', 'message'], 'POST /api/novels/:id/chat/:messageId/notes': ['characterId'], 'POST /api/novels/:id/chat/:messageId/canon': ['characterId'], 'POST /api/novels/:id/branches': ['name'], 'POST /api/novels/:id/branches/:branchId/merge': ['ideas'], 'POST /api/novels/:id/events': ['title'], 'POST /api/novels/:id/memory': ['text'], 'POST /api/novels/:id/assets': ['name', 'url'], 'POST /api/novels/:id/memories': ['title', 'body'], 'POST /api/novels/:id/plot': ['name'], 'POST /api/novels/:id/plot/:versionId/nodes': ['title'], 'POST /api/novels/:id/plot/:versionId/nodes/:nodeId/connect': ['targetNodeId'], 'POST /api/novels/:id/plot/:versionId/nodes/:nodeId/disconnect': ['targetNodeId'], 'POST /api/novels/:id/coauthor': ['action'], 'POST /api/novels/:id/worlds3d': ['name'], 'POST /api/novels/:id/worlds3d/:worldId/objects': ['name'], 'PUT /api/novels/:id/worlds3d/:worldId/layout': ['objects'], 'POST /api/novels/:id/worlds3d/:worldId/objects/:objectId/connect': ['targetObjectId'], 'POST /api/novels/:id/worlds3d/:worldId/objects/:objectId/disconnect': ['targetObjectId'], 'POST /api/novels/:id/characters/:characterId/design/outfits': ['name', 'params'], 'POST /api/novels/:id/scenes3d/from-template': ['templateId'],

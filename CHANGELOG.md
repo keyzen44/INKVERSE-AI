@@ -5,6 +5,42 @@ The platform has shipped in successive phases on top of the original writing
 studio; each phase landed behind the full test suite (server tests, typecheck,
 production build, Playwright UI checks).
 
+## 2026-12-26 — Phase 9: Advanced AI intelligence
+
+A creative-intelligence workspace that tests possibilities without silently
+changing the story, with an explicit canon guard and subjective AI clearly
+labelled.
+
+- **Twists, what-ifs and endings** (`server/creative-intelligence.js`): plot
+  twist generation, consequence exploration and alternate ending versions.
+  What-ifs and ending selection never rewrite the manuscript; endings are
+  stored as separate versions with one selected preference per branch.
+- **Foreshadowing tracker**: derives secrets, plot threads, timeline events and
+  mysteries, merges manual clues, reports planted/scheduled/due/revealed state
+  and keeps derived clues read-only.
+- **Emotional graph and character simulation**: per-chapter valence, intensity
+  and tension, plus character-state points; simulation grounds predictions in
+  profile, motivations, chapter state, known secrets and bounded history.
+- **Dialogue analyzer and AI critic**: speaker attribution and voice
+  fingerprints surfaced as questions; structured critique with countable
+  metrics, interpretive indicators, confidence and caveats. The critic never
+  assigns grades or claims objective quality.
+- **Story branching**: plan first; `createBranch: true` forks the current branch
+  into a separate timeline, initializes positions/knowledge and leaves the
+  original/active branch untouched.
+- **Memory and models** (`server/ai-tasks.js`): explainable context preview,
+  reversible memory optimization/apply, extractive summaries and nine per-task
+  model/temperature profiles with request → task → identity → default
+  inheritance.
+- **Canon guard**: hidden secrets are excluded from prompts; provider output
+  mentioning an unrevealed secret is discarded and reported via
+  `filteredForCanon`. A stub-provider test proves the leak never reaches the
+  response or the store.
+- **UI** (`src/Intelligence.tsx`, `src/intelligence.css`): ten-tab workspace at
+  `#intelligence` with explicit speculative/measured/author-action framing.
+- **Tests**: `tests/creative-intelligence.test.js` (13 tests), 227/227 total
+  server tests, 128 axe scans and 110/110 interaction checks.
+
 ## 2026-12-26 — Phase 8: Private journal
 
 A personal journal that is genuinely separate from the writing and reader

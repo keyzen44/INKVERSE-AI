@@ -37,6 +37,7 @@ import { embed, persistEmbeddings } from './embeddings.js';
 import { validateRequest } from './validation.js';
 import { analyzeRoughWork } from './rough-work.js';
 import { countWords, richTextToPlain } from './richtext.js';
+import { AI_TASKS, mergeTaskConfig, publicTaskConfig, resolveTaskConfig } from './ai-tasks.js';
 
 const makeRoute = store => fn => (req, res, next) => Promise.resolve().then(() => { validateRequest(req, store); return fn(req, res); }).catch(next);
 const uid = prefix => `${prefix}-${crypto.randomUUID()}`;
@@ -576,8 +577,9 @@ export function attachWritingStudio(app, store) {
     const identity = identityOf(req) || 'local';
     const config = textProviderConfig();
     const settings = runtimeSettings(identity);
-    const model = String(req.body?.model || settings.model || '').slice(0, 120) || null;
-    const temperature = Number.isFinite(Number(req.body?.temperature)) ? Math.max(0, Math.min(1.5, Number(req.body.temperature))) : (settings.temperature ?? 0.75);
+    const taskConfig = resolveTaskConfig(store, req, 'drafting', { model: req.body?.model, temperature: req.body?.temperature });
+    const model = String(taskConfig.model || settings.model || '').slice(0, 120) || null;
+    const temperature = Number.isFinite(Number(taskConfig.temperature)) ? Math.max(0, Math.min(1.5, Number(taskConfig.temperature))) : (settings.temperature ?? 0.75);
     const generation = remember(novel, {
       id: uid('gen'), tool: tool.id, provider: config.id, model: model || config.model || '', chapterId: chapter?.id || null,
       inputChars, output: '', status: 'streaming', created: nowIso(), tokens: null, latencyMs: null, acceptedAt: null, rejectedAt: null,
@@ -666,6 +668,8 @@ export function attachWritingStudio(app, store) {
       models,
       modelError,
       config: { model: settings.model || '', temperature: settings.temperature ?? 0.75 },
+      tasks: AI_TASKS,
+      taskConfig: publicTaskConfig(settings),
       limits: { inputChars: MAX_INPUT_TEXT, history: MAX_HISTORY, trash: MAX_TRASH },
       tools: AI_TOOLS.map(({ id, label, hint, mode }) => ({ id, label, hint, mode })),
     });
@@ -685,10 +689,15 @@ export function attachWritingStudio(app, store) {
       if (!Number.isFinite(temperature) || temperature < 0 || temperature > 1.5) throw fail(400, 'Temperature must be between 0 and 1.5.');
       settings.temperature = Math.round(temperature * 100) / 100;
     }
+    if (body.tasks !== undefined) {
+      const merged = mergeTaskConfig(settings.tasks || {}, body.tasks);
+      if (Object.keys(merged).length) settings.tasks = merged;
+      else delete settings.tasks;
+    }
     store.data.aiSettings ||= {};
     store.data.aiSettings[identity] = settings;
     store.save();
-    res.json({ config: { model: settings.model || '', temperature: settings.temperature ?? 0.75 } });
+    res.json({ config: { model: settings.model || '', temperature: settings.temperature ?? 0.75 }, taskConfig: publicTaskConfig(settings), tasks: AI_TASKS });
   }));
 
   app.post('/api/ai/runtime/test', route(async (req, res) => {

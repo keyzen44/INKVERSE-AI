@@ -206,6 +206,27 @@ section is accurate.
 
 ---
 
+## P9 — Advanced AI intelligence (delivered)
+
+**Status: delivered** as Phase 9 on branch `arena/973128f2-inkverse-ai`.
+
+- `server/creative-intelligence.js` (29 routes), `server/creative-analysis.js`,
+  `server/creative-generators.js` and `server/ai-tasks.js`.
+- A ten-tab `#intelligence` workspace for twists, what-ifs, ending versions,
+  foreshadowing, emotion, character simulation, dialogue, subjective critique,
+  context preview, memory housekeeping and per-task models.
+- Canon guard: hidden secrets are excluded from prompts and provider output that
+  mentions them is discarded. What-ifs, endings and summaries never rewrite the
+  manuscript; only an explicit branch creation adds structure.
+- Verification: 13/13 Phase 9 tests, 227/227 total server tests, 128 axe scans,
+  110/110 interactions, typecheck and build.
+- Full report: [`PHASE9_ADVANCED_AI_INTELLIGENCE.md`](./PHASE9_ADVANCED_AI_INTELLIGENCE.md).
+
+## P10 — Next phase (not started)
+
+Phase 10 is specified and intentionally deferred. Do not begin it until the user
+authorizes it. The Phase 9 workspace is the current release boundary.
+
 ## Sequencing and dependencies
 
 ```
