@@ -105,6 +105,15 @@ provides genuine benefit; hot entities are additionally indexed relationally.
   **v7** (novels gain `characterLocks`, `rooms`; the store gains
   `companion` and `collections` — additive, backfilled on boot).
 
+- **010_image_studio** — Phase 5: metadata mirrors for the image studio.
+  `image_assets` (`novel_id`, `id`, kind, provider, model, file_id, width,
+  height, bytes, starred, full image jsonb, created_at, `(novel_id, kind)`
+  index) and `image_jobs` (status, kind, provider, attempts, full job jsonb,
+  status index). Binary artwork stays in the configured storage backend and is
+  served through `/api/files/:id`. The JSON store schema moved to **v10**
+  (novels gain `imageAssets`; the store gains `imageSettings` and `imageJobs` —
+  additive, backfilled on boot).
+
 - **009_world_intelligence** — Phase 4: opt-in vector storage for persistent
   story memory. Creates `context_embeddings` (`novel_id`, `item_id`, `kind`,
   `body`, `embedding vector(256)`, `updated`) and a cosine index **only when the
@@ -139,7 +148,7 @@ Operational notes:
 
 ## Verification
 
-`tests/postgres-engine.test.js` runs migrations 001–008, the mirror sync
+`tests/postgres-engine.test.js` runs all migrations (001–010), the mirror sync
 (including FK cascades), transaction rollback on failure, and backup/restore
 against real PostgreSQL semantics — via PGlite (PostgreSQL compiled to WASM)
 by default, or a real server when `INKVERSE_PG_URL` is set:

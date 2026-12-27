@@ -132,6 +132,8 @@ export function safeError(error, _req, res, _next) {
   if (status >= 500) { if (error.expose && status !== 500) return res.status(status).json(withCode({ error: error.message })); console.error('Inkverse request failed.'); return res.status(500).json({ error: 'Something went wrong. Please try again.' }); }
   const secrets = [process.env.OPENAI_API_KEY, process.env.INKVERSE_API_TOKEN].filter(Boolean);
   const known = (error.expose || (error.status && !error.code && !error.type)) && !(error instanceof URIError) && !secrets.some(secret => error.message?.includes(secret));
-  const message = error.type === 'entity.parse.failed' || error instanceof URIError ? 'Invalid request.' : status === 413 ? 'Request body is too large.' : status === 415 ? 'Use application/json for request bodies.' : known ? error.message : status === 400 ? 'Invalid request.' : status === 404 ? 'Not found.' : 'The request could not be completed.';
+  // Parser-level rejections get a neutral message; deliberate domain limits
+  // (image quota, file size) keep their actionable explanation.
+  const message = error.type === 'entity.parse.failed' || error instanceof URIError ? 'Invalid request.' : status === 413 && error.type ? 'Request body is too large.' : status === 415 && error.type ? 'Use application/json for request bodies.' : known ? error.message : status === 400 ? 'Invalid request.' : status === 404 ? 'Not found.' : 'The request could not be completed.';
   res.status(status).json(withCode({ error: message }));
 }

@@ -72,6 +72,7 @@ npm run test:ui
 - **Branches:** isolated timelines, states, secrets, chapters, and memory; compare, merge selected ideas, archive/restore, and promote with an archived backup of the original.
 - **World builder** (`#world`): the twelve-field world document (genre, history, geography, civilizations, cultures, languages, politics, technology, magic, species), the nine location kinds in a cycle-free hierarchy with secret places and reveal chapters, a searchable world bible of rules/lore/objects/history/character facts, and a timeline board with positions, dependencies, historical periods, flashbacks and alternate timelines.
 - **Story intelligence:** persistent retrieval before every AI generation ranks characters, world facts, rules, events, chapter-gated secrets, open plot threads and approved memory with visible scores and reasons; the continuity guardian adds eight world-level detectors (contradictory ages, characters in two places, timeline order, forgotten abilities, overlapping relationships, world-rule violations, premature secret reveals, repeated events) to the existing ten.
+- **Image studio** (`#imageStudio`): cover concepts generated from title, author, genre, synopsis, character, environment, art style, palette and mood (multiple concepts per request); character portraits, full-body art, model sheets, expression sheets, clothing variations and pose studies with locked visual attributes and reference images; scene illustrations from chapter text; uploads, variations, background changes, cropping, resizing and asset management. Jobs expose progress, retries and cancellation; artwork is generated without text and title/author typography is edited separately. Providers are configuration: editable ComfyUI workflows, an optional OpenAI-compatible endpoint, or the built-in offline renderer.
 - **World bible and visuals:** connected locations, objects, organizations, rules, abilities, mysteries, plot threads, and image assets.
 - **Manga studio and reader:** convert a chapter into a storyboard, generate panel artwork with character appearance locks, compose speech/thought/narration/SFX bubbles separately from the art, publish the chapter, and read it page-by-page or as a continuous webtoon with zoom, direction, bookmarks and per-reader progress. Export as PNG/JPEG pages (ZIP), chapter PDF or a webtoon strip.
 - **Reading experience:** discover by genre/format, follow authors, bookmark, take spoiler-safe notes and highlights, and tune typography (size, typeface, line spacing, theme).
@@ -182,6 +183,7 @@ The root URL shows the cinematic landing page. The existing workspace remains at
 - [Advanced AI writer studio (Phase 2)](docs/PHASE2_AI_STUDIO.md)
 - [Character lab (Phase 3)](docs/PHASE3_CHARACTER_LAB.md)
 - [World builder and story intelligence (Phase 4)](docs/PHASE4_WORLD_BUILDER.md)
+- [AI image generation studio (Phase 5)](docs/PHASE5_IMAGE_STUDIO.md)
 - [Deployment and Docker](docs/DEPLOYMENT.md)
 - [Data migrations](docs/MIGRATIONS.md)
 - [Contributing](CONTRIBUTING.md)

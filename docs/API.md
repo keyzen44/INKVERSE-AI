@@ -355,3 +355,49 @@ Phase 4 issue kinds documented in [PHASE4_WORLD_BUILDER.md](PHASE4_WORLD_BUILDER
 `timeline-unknown-branch`, `flashback-without-period`, `forgotten-ability`,
 `relationship-conflict`, `world-rule-violation`, `world-rule-conflict`,
 `secret-known-early` and `duplicate-event`.
+
+## Phase 5 — AI image generation studio (`server/image-studio.js`)
+
+Full behaviour, workflow placeholders and provider configuration are documented
+in [PHASE5_IMAGE_STUDIO.md](PHASE5_IMAGE_STUDIO.md). All story routes are
+branch-scoped (`?branchId=` or `branchId` in the body) and owner-scoped.
+
+### Provider configuration and storage
+
+- `GET /images/providers` → `{ active, model, providers[], workflow, defaults, settings, storage, kinds, views, lockable, sizes }`. `active` is resolved from saved settings and environment; the built-in renderer is always configured.
+- `PUT /images/settings` `{ provider?: auto|comfyui|openai|local, retries?: 0–3, comfyui?: { baseUrl, checkpoint, workflow, negative, steps, cfg, denoise }, openai?: { model, baseUrl } }` → status. Workflow JSON is validated immediately; API keys are never stored.
+- `GET /images/providers/:provider/models` → `{ models[] }` from the provider (empty when it cannot enumerate).
+- `GET /images/storage` → `{ images, files, bytes, limitBytes, remainingBytes, percent, provider }`.
+- `POST /images/storage/prune { keepNewest?: 0–400 }` → `{ removed, freedBytes, storage }`; starred and derived images are never pruned.
+
+### Generation (asynchronous)
+
+All generation routes return `202 { job }`; poll `GET /novels/:id/images/jobs/:jobId` → `{ job, images[] }`.
+
+- `POST /novels/:id/images/cover` `{ title?, author?, genre?, synopsis?, mainCharacter?, environment?, artStyle?, palette[]?, mood?, size?, count? 1–4, provider?, seed?, maxAttempts? }`.
+- `POST /novels/:id/images/character` `{ characterId, view?: portrait|full-body|sheet|expressions|clothing|pose, outfit?, expression?, pose?, artStyle?, palette[]?, mood?, size?, count?, referenceAssetIds[]?, lockAttributes[]?, provider?, seed? }`. The character's saved visual lock is merged automatically.
+- `POST /novels/:id/images/scene` `{ chapterId?, text?, locationId?, characterIds[]?, artStyle?, palette[]?, mood?, environment?, size?, count?, provider?, seed? }`; at least a chapter or scene text is required.
+- `GET /novels/:id/images/jobs?branchId=` → `{ jobs[] }`.
+- `POST /novels/:id/images/jobs/:jobId/cancel` → cancels queued or running work (provider request aborted, ComfyUI interrupted).
+- `POST /novels/:id/images/jobs/:jobId/retry` → re-queues a failed or cancelled job (400 for succeeded jobs).
+
+Job shape: `{ id, status: queued|running|succeeded|failed|cancelled, progress, count, imageIds[], provider, model, width, height, seed, attempts, maxAttempts, error { code, message } | null, editMode, createdAt, startedAt, finishedAt, durationMs }`.
+
+### Images and editing
+
+- `GET /novels/:id/images?kind=&entityId=` → `{ images[], storage, total }`; `GET …/images/:imageId` → `{ image }`.
+- `POST …/images/upload { dataUrl, name?, referenceFor? }` → `201 { image, job, storage }`. PNG/JPEG/WebP only, magic-byte checked, ≤8 MB; the route accepts a larger JSON limit than the rest of the API.
+- `POST …/images/:imageId/regenerate { prompt?, count?, seed?, provider? }`, `…/variations { count? 1–4, strength? }`, `…/background { background, palette[]?, mood?, seed? }` → `202 { job }`. Background changes are `img2img` for ComfyUI workflows that load an image, `regenerate` otherwise.
+- `POST …/images/:imageId/crop { x, y, width, height }` → `201 { image, storage }`; the rectangle must fit inside the source PNG.
+- `POST …/images/:imageId/resize { width 32–4096, height 32–4096, fit?: cover|contain }` → `201 { image, storage }`.
+- `PATCH …/images/:imageId { name?, tags[]?, starred?, entityId?, typography?: { title, author, visible, font, position: top|center|bottom, colour } }` → `{ image }`.
+- `DELETE …/images/:imageId` → `{ ok, id, storage }`; deletes the stored file and resets a story cover that pointed at it.
+- `POST …/images/:imageId/apply-cover { title?, author? }` → `{ image, cover, typography }`; marks the file public, creates a Cover asset and sets `novel.cover`.
+- `POST …/images/:imageId/apply-asset { entityId?, type?: Cover|Character portrait|Reference }` → `{ asset, image }`.
+
+Image shape includes `id, fileId, url, name, kind: cover|character|scene|upload|derived, source, view, width, height, bytes, mime, provider, model, seed, prompt, negative, recipe, consistency { entityId, characterName, locked[], references[], promptHash } | null, referenceNames[], editMode, parentId, rootId, jobId, entityId, chapterId, tags[], starred, typography, public, created`.
+
+### Visual consistency locks
+
+- `GET /novels/:id/characters/:characterId/image-lock` → `{ lock, referenceAssets[], candidates[], lockable[] }`.
+- `PUT /novels/:id/characters/:characterId/image-lock { attributes[] (face, hair, eyes, skin, build, age, outfit, scars, accessories, palette), referenceAssetIds[] (assets or image ids, ≤6), notes? }` → `{ lock, lockable }`. Unknown attributes are rejected (400); unknown references are 404.

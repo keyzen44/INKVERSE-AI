@@ -5,6 +5,41 @@ The platform shipped in three phases on top of the original writing studio;
 each phase landed behind the full test suite (server tests, typecheck,
 production build, Playwright UI checks).
 
+## 2026-12-26 — Phase 5: AI image generation studio
+
+Every visual surface for a story, generated through a provider the author
+chooses and stored with the story.
+
+- **Provider-agnostic engine** (`server/image-providers.js`): ComfyUI with
+  editable workflow templates and model/step/cfg settings, an optional
+  OpenAI-compatible image endpoint, and a built-in offline renderer that is
+  always available. No provider is hardcoded; selecting an unconfigured
+  provider falls back to the renderer instead of dead-ending a job.
+- **Cover generator**: title, author, genre, synopsis, main character,
+  environment, art style, colour palette and mood feed the prompt, and each
+  request generates 1–4 distinct concepts. Title/author typography is stored
+  separately from the artwork and can be re-edited at any time.
+- **Character art**: portraits, full-body art, character sheets, expression
+  sheets, clothing variations and pose studies. Canonical descriptions, locked
+  attributes and reference images are merged into every render and recorded on
+  each image (`consistency.locked`, references, prompt hash).
+- **Scene illustrations** from a chapter's text, with the characters present
+  and location added to the prompt.
+- **Editing**: regeneration, variations, background changes, uploads
+  (magic-byte validated), server-side cropping and resizing, starring, tagging,
+  deletion, applying covers and linking assets. Derived images keep parent and
+  root ids so originals are never overwritten.
+- **Jobs and processing**: queued generation with progress, automatic retries,
+  cancellation (including aborting the provider request and ComfyUI
+  `/interrupt`), restart recovery, per-account storage quotas, pruning and a
+  storage report.
+- **Persistence**: images live in `novel.imageAssets`, jobs in
+  `data.imageJobs`, provider settings in `data.imageSettings`; JSON schema v10
+  and migration `010_image_studio.sql` mirror the metadata into PostgreSQL.
+- **Verification**: `tests/image-studio.test.js` (12 tests, including a fake
+  ComfyUI for failure/cancellation) and `scripts/image-ui.mjs` (Playwright +
+  axe at 1440 px and 390 px).
+
 ## 2026-12-26 — Phase 4: world builder and story intelligence
 
 A connected fictional universe on top of the story graph, plus the memory and

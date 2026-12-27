@@ -346,6 +346,38 @@ export async function syncRelationalMirror(pool, data) {
     }
     if (lockKeys.length) await query('DELETE FROM character_locks WHERE (novel_id || chr(58) || entity_id) <> ALL($1::text[])', [lockKeys]);
     else await query('DELETE FROM character_locks');
+    const imageKeys = [];
+    for (const novel of novels) {
+      for (const image of novel.imageAssets || []) {
+        imageKeys.push(`${novel.id}:${image.id}`);
+        await query(
+          `INSERT INTO image_assets (novel_id, id, kind, provider, model, file_id, width, height, bytes, starred, data, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, COALESCE($12::timestamptz, now()))
+           ON CONFLICT (novel_id, id) DO UPDATE SET kind = EXCLUDED.kind, provider = EXCLUDED.provider, model = EXCLUDED.model,
+             file_id = EXCLUDED.file_id, width = EXCLUDED.width, height = EXCLUDED.height, bytes = EXCLUDED.bytes,
+             starred = EXCLUDED.starred, data = EXCLUDED.data`,
+          [novel.id, image.id, image.kind || '', image.provider || '', image.model || '', image.fileId || '',
+            Number(image.width) || 0, Number(image.height) || 0, Number(image.bytes) || 0, image.starred === true,
+            JSON.stringify(image), image.created || null],
+        );
+      }
+    }
+    if (imageKeys.length) await query('DELETE FROM image_assets WHERE (novel_id || chr(58) || id) <> ALL($1::text[])', [imageKeys]);
+    else await query('DELETE FROM image_assets');
+    const jobKeys = [];
+    for (const job of data.imageJobs || []) {
+      if (!novels.some(n => n.id === job.novelId)) continue;
+      jobKeys.push(`${job.novelId}:${job.id}`);
+      await query(
+        `INSERT INTO image_jobs (novel_id, id, status, kind, provider, attempts, data, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, COALESCE($8::timestamptz, now()), now())
+         ON CONFLICT (novel_id, id) DO UPDATE SET status = EXCLUDED.status, kind = EXCLUDED.kind, provider = EXCLUDED.provider,
+           attempts = EXCLUDED.attempts, data = EXCLUDED.data, updated_at = now()`,
+        [job.novelId, job.id, job.status || '', job.kind || '', job.provider || '', Number(job.attempts) || 0, JSON.stringify(job), job.created || null],
+      );
+    }
+    if (jobKeys.length) await query('DELETE FROM image_jobs WHERE (novel_id || chr(58) || id) <> ALL($1::text[])', [jobKeys]);
+    else await query('DELETE FROM image_jobs');
     const roomIds = [];
     for (const novel of novels) {
       for (const room of novel.rooms || []) {

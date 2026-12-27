@@ -28,14 +28,17 @@ export class Store {
     if (schema < 7) { this.data.schemaVersion = 7; migrated = true; }
     if (schema < 8) { this.data.schemaVersion = 8; migrated = true; }
     if (schema < 9) { this.data.schemaVersion = 9; migrated = true; }
+    if (schema < 10) { this.data.schemaVersion = 10; migrated = true; }
     for (const key of ['accounts', 'sessions', 'passwordResets', 'emailVerifications', 'files', 'journals', 'reading', 'mangaReading', 'community', 'notifications', 'collections', 'activity', 'trash']) if (!Array.isArray(this.data[key])) { this.data[key] = []; migrated = true; }
     if (!this.data.aiUsage || typeof this.data.aiUsage !== 'object' || Array.isArray(this.data.aiUsage)) { this.data.aiUsage = {}; migrated = true; }
     if (!this.data.aiSettings || typeof this.data.aiSettings !== 'object' || Array.isArray(this.data.aiSettings)) { this.data.aiSettings = {}; migrated = true; }
     if (!this.data.aiUsageByUser || typeof this.data.aiUsageByUser !== 'object' || Array.isArray(this.data.aiUsageByUser)) { this.data.aiUsageByUser = {}; migrated = true; }
     if (!this.data.companion || typeof this.data.companion !== 'object' || Array.isArray(this.data.companion)) { this.data.companion = {}; migrated = true; }
+    if (!this.data.imageSettings || typeof this.data.imageSettings !== 'object' || Array.isArray(this.data.imageSettings)) { this.data.imageSettings = {}; migrated = true; }
+    if (!Array.isArray(this.data.imageJobs)) { this.data.imageJobs = []; migrated = true; }
     for (const novel of this.data.novels || []) {
       if (!novel.publication) { novel.publication = { visibility: 'private', chapters: {}, warnings: [] }; migrated = true; }
-      for (const key of ['memories', 'consistencyIssues', 'plotVersions', 'worlds3d', 'scenes3d', 'characterDesigns', 'characterLocks', 'rooms']) if (!Array.isArray(novel[key])) { novel[key] = []; migrated = true; }
+      for (const key of ['memories', 'consistencyIssues', 'plotVersions', 'worlds3d', 'scenes3d', 'characterDesigns', 'characterLocks', 'rooms', 'imageAssets']) if (!Array.isArray(novel[key])) { novel[key] = []; migrated = true; }
       for (const key of ['aiHistory']) if (!Array.isArray(novel[key])) { novel[key] = []; migrated = true; }
       for (const branch of novel.branches || []) if (branch.data?.entities) {
         migrated = initializePositions(branch.data) || migrated;

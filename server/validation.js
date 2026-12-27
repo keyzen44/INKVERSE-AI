@@ -21,6 +21,14 @@ const object = (value, label) => { if (!plain(value) || Object.keys(value).lengt
 const stringMap = (max = 2000) => (value, label) => { const result = object(value, label); for (const [key, item] of Object.entries(result)) { identifier(key, label); result[key] = text(max)(item, `${label} ${key}`); } return result; };
 const knowledgeMap = (value, label) => { const result = object(value, label); for (const [key, status] of Object.entries(result)) { identifier(key, label); if (!KNOWLEDGE.includes(status)) throw bad(label); } return result; };
 const assetTypes = ['Cover', 'Character portrait', 'Reference'];
+const imageSizes = ['1024x1536', '1536x1024', '1024x1024', '768x1024', '512x768', '1280x720'];
+const imageProviders = ['auto', 'comfyui', 'openai', 'local'];
+const imageViews = ['portrait', 'full-body', 'sheet', 'expressions', 'clothing', 'pose'];
+const imageLockAttributes = ['face', 'hair', 'eyes', 'skin', 'build', 'age', 'outfit', 'scars', 'accessories', 'palette'];
+const dataUrl = (value, label) => {
+  if (typeof value !== 'string' || value.length > 12 * 1024 * 1024 || !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(value)) throw fail(400, 'Use a PNG, JPEG or WebP image under 8 MB.');
+  return value;
+};
 const eventTypes = ['Story event', 'Historical', 'Planned', 'Flashback', 'Future'];
 const locationKinds = ['continent', 'country', 'city', 'village', 'building', 'forest', 'mountain', 'ocean', 'secret'];
 const bibleEntryKinds = ['rule', 'magic', 'lore', 'object', 'history'];
@@ -243,6 +251,23 @@ const schemas = {
   'PATCH /api/novels/:id/timeline/periods/:periodId': { name: text(160, 1), description: text(3000), start: text(120), end: text(120) },
   'POST /api/novels/:id/timeline/timelines': { name: text(160, 1), description: text(3000), basedOn: nullable(identifier), branchChapter: nullable(integer(1, 100000)) },
   'PATCH /api/novels/:id/timeline/timelines/:timelineId': { name: text(160, 1), description: text(3000), basedOn: nullable(identifier), branchChapter: nullable(integer(1, 100000)) },
+
+  // Phase 5 — AI image generation studio
+  'PUT /api/images/settings': { provider: choice(imageProviders), retries: integer(0, 3), comfyui: object, openai: object },
+  'POST /api/images/storage/prune': { keepNewest: integer(0, 400) },
+  'POST /api/novels/:id/images/cover': { title: text(160), author: text(120), genre: text(80), synopsis: text(3000), mainCharacter: text(600), environment: text(600), artStyle: text(120), palette: list(text(40), 8, false), mood: text(60), size: choice(imageSizes), count: integer(1, 4), provider: choice(imageProviders), seed: integer(0, 2147483647), maxAttempts: integer(1, 3) },
+  'POST /api/novels/:id/images/character': { characterId: identifier, view: choice(imageViews), outfit: text(400), expression: text(200), pose: text(200), artStyle: text(120), palette: list(text(40), 8, false), mood: text(60), size: choice(imageSizes), count: integer(1, 4), provider: choice(imageProviders), seed: integer(0, 2147483647), maxAttempts: integer(1, 3), referenceAssetIds: list(identifier, 6), lockAttributes: list(choice(imageLockAttributes), 10, false) },
+  'POST /api/novels/:id/images/scene': { chapterId: nullable(identifier), sceneId: nullable(identifier), text: text(4000), locationId: nullable(identifier), characterIds: list(identifier, 6, false), artStyle: text(120), palette: list(text(40), 8, false), mood: text(60), environment: text(400), size: choice(imageSizes), count: integer(1, 4), provider: choice(imageProviders), seed: integer(0, 2147483647), maxAttempts: integer(1, 3) },
+  'POST /api/novels/:id/images/upload': { dataUrl, name: text(160), referenceFor: nullable(identifier) },
+  'PATCH /api/novels/:id/images/:imageId': { name: text(160, 1), tags: list(text(32), 12, false), starred: boolValue, entityId: nullable(identifier), typography: object },
+  'POST /api/novels/:id/images/:imageId/regenerate': { prompt: text(3000), count: integer(1, 4), seed: integer(0, 2147483647), provider: choice(imageProviders), maxAttempts: integer(1, 3) },
+  'POST /api/novels/:id/images/:imageId/variations': { count: integer(1, 4), strength: finite(0, 1), seed: integer(0, 2147483647), provider: choice(imageProviders) },
+  'POST /api/novels/:id/images/:imageId/background': { background: text(600, 1), palette: list(text(40), 8, false), mood: text(60), seed: integer(0, 2147483647) },
+  'POST /api/novels/:id/images/:imageId/crop': { x: integer(0, 8192), y: integer(0, 8192), width: integer(1, 8192), height: integer(1, 8192) },
+  'POST /api/novels/:id/images/:imageId/resize': { width: integer(32, 4096), height: integer(32, 4096), fit: choice(['cover', 'contain']) },
+  'POST /api/novels/:id/images/:imageId/apply-cover': { title: text(160), author: text(120) },
+  'POST /api/novels/:id/images/:imageId/apply-asset': { entityId: nullable(identifier), type: choice(assetTypes) },
+  'PUT /api/novels/:id/characters/:characterId/image-lock': { attributes: list(choice(imageLockAttributes), 10, false), referenceAssetIds: list(identifier, 6), notes: text(500) },
 };
 const required = {
   'POST /api/novels': ['title'], 'POST /api/novels/:id/entities': ['name', 'type'], 'POST /api/novels/:id/relationships': ['from', 'to', 'label'], 'POST /api/novels/:id/secrets': ['title'], 'POST /api/novels/:id/vault': ['title'], 'POST /api/novels/:id/chapters': ['title'], 'POST /api/novels/:id/chat': ['characterId', 'message'], 'POST /api/novels/:id/chat/:messageId/notes': ['characterId'], 'POST /api/novels/:id/chat/:messageId/canon': ['characterId'], 'POST /api/novels/:id/branches': ['name'], 'POST /api/novels/:id/branches/:branchId/merge': ['ideas'], 'POST /api/novels/:id/events': ['title'], 'POST /api/novels/:id/memory': ['text'], 'POST /api/novels/:id/assets': ['name', 'url'], 'POST /api/novels/:id/memories': ['title', 'body'], 'POST /api/novels/:id/plot': ['name'], 'POST /api/novels/:id/plot/:versionId/nodes': ['title'], 'POST /api/novels/:id/plot/:versionId/nodes/:nodeId/connect': ['targetNodeId'], 'POST /api/novels/:id/plot/:versionId/nodes/:nodeId/disconnect': ['targetNodeId'], 'POST /api/novels/:id/coauthor': ['action'], 'POST /api/novels/:id/worlds3d': ['name'], 'POST /api/novels/:id/worlds3d/:worldId/objects': ['name'], 'PUT /api/novels/:id/worlds3d/:worldId/layout': ['objects'], 'POST /api/novels/:id/worlds3d/:worldId/objects/:objectId/connect': ['targetObjectId'], 'POST /api/novels/:id/worlds3d/:worldId/objects/:objectId/disconnect': ['targetObjectId'], 'POST /api/novels/:id/characters/:characterId/design/outfits': ['name', 'params'], 'POST /api/novels/:id/scenes3d/from-template': ['templateId'],
@@ -252,6 +277,10 @@ const required = {
   'POST /api/novels/:id/timeline/events/:eventId/dependencies': ['dependsOn'],
   'POST /api/novels/:id/timeline/periods': ['name'],
   'POST /api/novels/:id/timeline/timelines': ['name'],
+  'POST /api/novels/:id/images/upload': ['dataUrl'],
+  'POST /api/novels/:id/images/:imageId/crop': ['width', 'height'],
+  'POST /api/novels/:id/images/:imageId/resize': ['width', 'height'],
+  'POST /api/novels/:id/images/:imageId/background': ['background'],
   'POST /api/rooms': ['novelId', 'name'],
   'POST /api/rooms/:roomId/invites': ['email'],
   'POST /api/rooms/:roomId/invites/accept': ['token'],

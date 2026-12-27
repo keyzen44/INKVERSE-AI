@@ -1,0 +1,107 @@
+/* Phase 5 — AI image generation studio. Tokens come from workspace.css. */
+
+.imagestudio-tabs { flex-wrap: wrap; margin-bottom: var(--space-4); }
+.imagestudio-tabs button { display: inline-flex; align-items: center; gap: 6px; }
+.imagestudio-grid { display: grid; grid-template-columns: minmax(0, 430px) minmax(0, 1fr); gap: var(--space-4); align-items: start; }
+.imagestudio-grid > .card { min-width: 0; padding: var(--space-5); }
+.imagestudio-form .field { margin-top: var(--space-3); }
+.imagestudio-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--space-3); }
+.imagestudio-actions { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2); margin-top: var(--space-3); }
+.imagestudio-actions .field { margin-top: 0; min-width: 110px; }
+.imagestudio-rule { border: 0; border-top: 1px solid var(--border); margin: var(--space-4) 0; }
+.imagestudio-muted { color: var(--muted); font-size: var(--font-size-sm); line-height: 1.6; display: flex; align-items: center; gap: 6px; margin-top: var(--space-2); }
+.imagestudio-error { color: var(--red); font-size: var(--font-size-sm); }
+.imagestudio-note { display: flex; gap: 8px; align-items: flex-start; margin-top: var(--space-3); padding: var(--space-3); border-radius: var(--radius-md); background: var(--surface); color: var(--muted); font-size: var(--font-size-xs); line-height: 1.6; }
+.imagestudio-note svg { margin-top: 2px; color: var(--teal); }
+
+/* jobs */
+.imagestudio-jobs { padding: var(--space-4) var(--space-5); margin-bottom: var(--space-4); }
+.imagestudio-jobs ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.imagestudio-jobs li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding-top: var(--space-2); border-top: 1px solid var(--border); }
+.imagestudio-jobs li:first-child { border-top: 0; }
+.imagestudio-job-main { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+.imagestudio-job-main strong { font-size: var(--font-size-sm); }
+.imagestudio-job-main .progress { flex-basis: 100%; }
+.imagestudio-job-side { display: flex; align-items: center; gap: 6px; }
+.imagestudio-job-side img { width: 46px; height: 46px; object-fit: cover; border-radius: var(--radius-sm); border: 1px solid var(--border); }
+
+/* gallery + thumbnails */
+.imagestudio-grid-images { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--space-3); margin-top: var(--space-3); }
+.imagestudio-thumb { display: flex; flex-direction: column; gap: 6px; text-align: left; padding: 6px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); color: var(--text); position: relative; }
+.imagestudio-thumb:hover { border-color: var(--border-strong); background: var(--card-hover); }
+.imagestudio-thumb.selected { border-color: var(--teal); box-shadow: 0 0 0 1px var(--teal); }
+.imagestudio-thumb img { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: var(--radius-sm); background: var(--surface-2); }
+.imagestudio-thumb-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.imagestudio-thumb-meta strong { font-size: var(--font-size-xs); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.imagestudio-thumb-meta small { font-size: 10px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.imagestudio-star { position: absolute; top: 10px; right: 10px; color: var(--amber); background: rgba(8, 12, 20, .6); border-radius: 999px; padding: 3px; }
+
+/* consistency locks */
+.imagestudio-lockgrid { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.imagestudio-check { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); font-size: var(--font-size-xs); cursor: pointer; }
+.imagestudio-check input { accent-color: var(--teal); }
+.imagestudio-check.locked { color: var(--text); border-color: var(--teal); background: var(--surface-2); }
+.imagestudio-references { display: flex; gap: var(--space-2); flex-wrap: wrap; margin-top: 6px; }
+.imagestudio-ref { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 84px; padding: 6px; border: 1px solid var(--border); border-radius: var(--radius-md); font-size: 10px; color: var(--muted); cursor: pointer; }
+.imagestudio-ref img { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: var(--radius-sm); }
+.imagestudio-ref span { width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; }
+.imagestudio-ref.selected { border-color: var(--teal); color: var(--text); background: var(--surface-2); }
+
+/* uploads */
+.imagestudio-upload { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-3); padding: var(--space-3); border: 1px dashed var(--border-strong); border-radius: var(--radius-md); }
+.imagestudio-upload-label { display: inline-flex; align-items: center; gap: 6px; font-size: var(--font-size-sm); color: var(--text); cursor: pointer; }
+.imagestudio-upload input[type=file] { max-width: 100%; font-size: var(--font-size-xs); color: var(--muted); }
+.imagestudio-upload-inline { display: flex; align-items: center; gap: 6px; }
+.imagestudio-upload-inline input[type=file] { display: none; }
+
+/* library + detail */
+.imagestudio-library { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px); gap: var(--space-4); align-items: start; }
+.imagestudio-library-main { padding: var(--space-5); min-width: 0; }
+.imagestudio-filter { display: flex; flex-wrap: wrap; gap: 4px; margin-top: var(--space-2); }
+.imagestudio-filter button { min-height: 32px; padding: 6px 10px; font-size: var(--font-size-xs); color: var(--muted); border: 1px solid transparent; border-radius: 999px; }
+.imagestudio-filter button:hover { color: var(--text); background: var(--card-hover); }
+.imagestudio-filter button.active { color: var(--text); border-color: var(--border-strong); background: var(--surface-2); }
+.imagestudio-detail { padding: var(--space-5); min-width: 0; position: sticky; top: var(--space-4); }
+.imagestudio-detail-empty { position: static; }
+.imagestudio-detail-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-2); }
+.imagestudio-detail-head h2 { font-size: var(--font-size-md); }
+.imagestudio-detail-head p { color: var(--muted); font-size: var(--font-size-xs); margin-top: 4px; }
+.imagestudio-preview { width: 100%; max-height: 340px; object-fit: contain; margin-top: var(--space-3); border-radius: var(--radius-md); border: 1px solid var(--border); background: var(--surface); }
+.imagestudio-consistency { display: flex; align-items: flex-start; gap: 6px; margin-top: var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--surface); color: var(--muted); font-size: var(--font-size-xs); line-height: 1.5; }
+.imagestudio-consistency svg { color: var(--teal); margin-top: 1px; }
+.imagestudio-prompt { margin-top: var(--space-3); font-size: var(--font-size-xs); color: var(--muted); }
+.imagestudio-prompt summary { cursor: pointer; color: var(--text); font-size: var(--font-size-sm); }
+.imagestudio-prompt p { margin-top: 6px; line-height: 1.6; overflow-wrap: anywhere; }
+.imagestudio-editrow { display: flex; align-items: flex-end; gap: var(--space-2); margin-top: var(--space-3); flex-wrap: wrap; }
+.imagestudio-editrow .field { flex: 1; min-width: 180px; margin-top: 0; }
+
+/* engine */
+.imagestudio-providers { display: flex; flex-direction: column; gap: 6px; margin-top: var(--space-3); }
+.imagestudio-provider { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); flex-wrap: wrap; }
+.imagestudio-provider.active { border-color: var(--teal); }
+.imagestudio-provider > div { flex: 1; min-width: 140px; }
+.imagestudio-provider strong { display: block; font-size: var(--font-size-sm); }
+.imagestudio-provider small { display: block; color: var(--muted); font-size: 10px; margin-top: 3px; }
+.imagestudio-settings { border-top: 1px solid var(--border); margin-top: var(--space-3); padding-top: var(--space-3); }
+.imagestudio-settings summary { cursor: pointer; font-size: var(--font-size-sm); font-weight: 600; }
+.imagestudio-settings textarea { font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--font-size-xs); }
+.imagestudio-storage { padding: var(--space-5); }
+.imagestudio-storage p { margin-top: var(--space-2); font-size: var(--font-size-sm); color: var(--text); }
+.imagestudio-storage .progress { margin-top: var(--space-3); }
+.imagestudio-storage .button { margin-top: var(--space-3); }
+
+@media (max-width: 1180px) {
+  .imagestudio-grid, .imagestudio-library { grid-template-columns: 1fr; }
+  .imagestudio-detail { position: static; }
+}
+@media (max-width: 680px) {
+  .imagestudio-grid > .card, .imagestudio-library-main, .imagestudio-detail, .imagestudio-jobs { padding: var(--space-4); }
+  .imagestudio-grid-images { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+  .imagestudio-filter button { font-size: 11px; }
+  .imagestudio-upload { align-items: flex-start; flex-direction: column; }
+}
+
+/* grouped checkbox fields (a real fieldset, not labels nested in labels) */
+.imagestudio-group { border: 0; padding: 0; margin: var(--space-3) 0 0; min-width: 0; }
+.imagestudio-group legend { padding: 0; font-size: var(--font-size-sm); font-weight: 600; color: var(--text); }
+.imagestudio-group > small { display: block; color: var(--muted); font-size: var(--font-size-xs); margin-top: 2px; }

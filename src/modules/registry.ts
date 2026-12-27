@@ -9,7 +9,7 @@
  * modules and the views that implement them.
  */
 import {
-  BookHeart, BookOpen, Boxes, Brain, Clapperboard, Clock3, Feather, Film, GitBranch, Globe2, Home,
+  Aperture, BookHeart, BookOpen, Boxes, Brain, Clapperboard, Clock3, Feather, Film, GitBranch, Globe2, Home,
   Image, KeyRound, LayoutDashboard, MessageCircle, MessagesSquare, Milestone, Mountain, Network,
   PersonStanding, ShieldAlert, ShieldCheck, UserRound, Users, UsersRound, Wand2, Watch, Waypoints,
   type LucideIcon,
@@ -37,7 +37,7 @@ export const domains: DomainModule[] = [
   { id: 'writer', label: 'Writer Studio', description: 'Chapters, drafts, revisions, branches, plot board and writing rooms.', views: ['writing', 'aiStudio', 'graph', 'timeline', 'branches', 'plot', 'rooms', 'consistency', 'lock', 'memory'], server: ['index.js', 'engine.js', 'intelligence.js', 'rooms.js', 'writing-studio.js'] },
   { id: 'characters', label: 'Character Lab', description: 'Character profiles, interviews, relationships and the 3D studio.', views: ['characters', 'characters3d', 'lab', 'network', 'secrets'], server: ['characters.js', 'companion.js', 'studio3d.js'] },
   { id: 'world', label: 'World Builder', description: 'Lore, locations, timelines, 3D worlds and cinematic scenes.', views: ['world', 'worlds3d', 'scenes3d', 'timeline3d', 'animatic'], server: ['studio3d.js', 'index.js'] },
-  { id: 'manga', label: 'Manga Studio', description: 'Storyboards, panels, bubbles, page composition, export and publication.', views: ['assets', 'assets3d'], server: ['manga.js', 'visuals.js'] },
+  { id: 'manga', label: 'Manga & image studio', description: 'Storyboards, panels, bubbles, page composition, cover concepts, character art and scene illustrations.', views: ['assets', 'assets3d', 'imageStudio'], server: ['manga.js', 'visuals.js', 'image-studio.js', 'image-providers.js'] },
   { id: 'ai', label: 'AI Creative Engine', description: 'Provider configuration, generation modes, memory retrieval and quality guards.', views: ['writing', 'aiStudio', 'lab'], server: ['providers.js', 'engine.js', 'memory.js', 'writing-studio.js', 'rough-work.js'] },
   { id: 'journal', label: 'Personal Journal', description: 'Owner-only entries, sharing, consent-gated reflection and export.', views: ['journal'], server: ['journal.js'] },
   { id: 'reader', label: 'Reader experience', description: 'Discovery, novel and manga reading, library, community and reviews.', views: ['reader', 'community'], server: ['reader.js', 'community.js', 'manga.js'] },
@@ -69,6 +69,7 @@ export const navigation: NavItem[] = [
   { id: 'timeline', label: 'Timeline', icon: Clock3, group: 'STORY' },
   { id: 'branches', label: 'Story branches', icon: GitBranch, group: 'STORY', badge: 'branches' },
   { id: 'plot', label: 'Plot board', icon: Milestone, group: 'STORY' },
+  { id: 'imageStudio', label: 'Image studio', icon: Aperture, group: 'STORY', hint: 'Covers, character art, scenes' },
   { id: 'rooms', label: 'Writing rooms', icon: MessagesSquare, group: 'STORY' },
   { id: 'characters', label: 'Characters', icon: Users, group: 'PEOPLE & WORLD', badge: 'characters' },
   { id: 'lab', label: 'Character lab', icon: MessageCircle, group: 'PEOPLE & WORLD', hint: 'Identity, psychology, vault, simulation' },
