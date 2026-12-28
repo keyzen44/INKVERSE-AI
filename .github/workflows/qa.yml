@@ -70,21 +70,25 @@ jobs:
             docker volume rm -f "$volume" >/dev/null 2>&1 || true
           }
           trap cleanup EXIT
-          docker run --detach --name inkverse-qa --publish 5173:5173 \
+          # Probe from inside the container to avoid host URL/port resolution issues.
+          docker run --detach --name inkverse-qa \
             --mount type=volume,src="$volume",dst=/app/data \
             "inkverse-qa:${GITHUB_SHA}" >/dev/null
           for attempt in $(seq 1 35); do
             health=$(docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' inkverse-qa)
-            if [ "$health" = healthy ] && body=$(curl --fail --silent --show-error http://<scrubbed-url-domain>/api/health); then
-              echo "container health: $health"
-              echo "health: $body"
-              echo "$body" | grep -q '"ok":true'
-              exit 0
+            if [ "$health" = healthy ]; then
+              if body=$(docker exec inkverse-qa node --input-type=module -e 'const response = await fetch("http://127.0.0.1:5173/api/health"); const body = await response.text(); console.log(body); if (!response.ok || JSON.parse(body).ok !== true) process.exit(1);'); then
+                echo "container health: $health"
+                echo "health: $body"
+                exit 0
+              fi
             fi
             sleep 2
           done
           echo "::error::container did not become healthy from an empty volume"
+          docker inspect --format='health={{.State.Health.Status}}' inkverse-qa
           docker logs inkverse-qa
+          docker inspect --format='{{json .State.Health.Log}}' inkverse-qa
           exit 1
 
   windows:

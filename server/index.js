@@ -270,5 +270,5 @@ if (!serverless) {
   const shutdown = async () => { if (shuttingDown) return; shuttingDown = true; await store.flushPostgres().catch(() => {}); server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 3000).unref?.(); };
   process.on('SIGTERM', shutdown);
   process.on('SIGINT', shutdown);
-  server.listen(port, '0.0.0.0', () => log.info(`Inkverse AI is ready at http://0.0.0.0:${port}`, { port }));
+  server.listen(port, '0.0.0.0', () => { const actualPort = server.address().port; log.info(`Inkverse AI is ready at http://0.0.0.0:${actualPort}`, { port: actualPort }); });
 }

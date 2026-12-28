@@ -514,6 +514,7 @@ export class PostgresBackend {
     this.timer = null;
     this.pending = null;
     this.chain = Promise.resolve();
+    this.lastError = null;
   }
 
   async init() {
@@ -541,8 +542,16 @@ export class PostgresBackend {
       this.timer = null;
       const snapshot = this.pending;
       this.pending = null;
-      this.chain = this.chain.then(() => this.saveNow(snapshot)).catch(error => {
-        this.logger.error?.(`PostgreSQL save failed: ${error.message}`);
+      this.chain = this.chain.then(async () => {
+        try {
+          await this.saveNow(snapshot);
+          this.lastError = null;
+        } catch (error) {
+          // Keep the chain usable for a later retry, but retain the failure so
+          // flush() can fail the HTTP response instead of confirming a lost save.
+          this.lastError = error;
+          this.logger.error?.(`PostgreSQL save failed: ${error.message}`);
+        }
       });
     }, this.debounceMs);
     this.timer.unref?.();
@@ -555,9 +564,20 @@ export class PostgresBackend {
       this.timer = null;
       const snapshot = this.pending;
       this.pending = null;
-      if (snapshot) this.chain = this.chain.then(() => this.saveNow(snapshot));
+      if (snapshot) {
+        this.chain = this.chain.then(async () => {
+          try {
+            await this.saveNow(snapshot);
+            this.lastError = null;
+          } catch (error) {
+            this.lastError = error;
+            this.logger.error?.(`PostgreSQL save failed: ${error.message}`);
+          }
+        });
+      }
     }
     await this.chain;
+    if (this.lastError) throw this.lastError;
   }
 
   async close() {

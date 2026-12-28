@@ -189,6 +189,26 @@ test('trust proxy keys account rate limits by the forwarded client ip', async ()
   assert.equal(other.status, 401);
 });
 
+test('required email verification does not create an authenticated registration session', async () => {
+  const server = await start({ INKVERSE_AUTH_MODE: 'accounts', INKVERSE_REQUIRE_VERIFIED: 'true' }, {
+    novels: [], accounts: [], sessions: [], passwordResets: [], emailVerifications: [],
+  });
+  const registered = await request(server, '/account/register', {
+    method: 'POST',
+    body: { email: 'verify-before-session@example.com', name: 'Verify First', password: 'correct-horse-42' },
+  });
+  assert.equal(registered.status, 201);
+  assert.equal(registered.data.verificationRequired, true);
+  assert.equal(registered.headers.get('set-cookie'), null, 'registration must not issue a session cookie');
+  assert.equal((await request(server, '/account')).data.user, null, 'unverified registration must remain unauthenticated');
+  const login = await request(server, '/account/login', {
+    method: 'POST',
+    body: { email: 'verify-before-session@example.com', password: 'correct-horse-42' },
+  });
+  assert.equal(login.status, 403);
+  assert.match(login.data.error, /verify your email/i);
+});
+
 test('deleting an account removes its file records and stored blobs', async () => {
   const uploadDir = fs.mkdtempSync(path.join(os.tmpdir(), 'inkverse-uploads-'));
   const server = await start({ INKVERSE_AUTH_MODE: 'accounts', INKVERSE_UPLOAD_DIR: uploadDir }, { novels: [], accounts: [], sessions: [], passwordResets: [], emailVerifications: [], files: [] });

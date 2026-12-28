@@ -169,7 +169,16 @@ export function attachAccounts(app, store) {
     const penRaw = req.body?.penName; if (penRaw !== undefined && (typeof penRaw !== 'string' || penRaw.length > 80)) throw fail(400, 'Pen name must be 80 characters or fewer.');
     const user = { id: `user-${crypto.randomUUID()}`, email: address, name: display, penName: String(penRaw || '').trim(), role: selectedRole, bio: '', verified: false, created: new Date().toISOString(), ...credentials };
     store.data.accounts.push(user);
-    const verificationToken = await issueVerification(user); createSession(req, res, user); res.status(201).json({ user: publicUser(user), ...(devTokenExposed() ? { developmentVerificationToken: verificationToken } : {}) });
+    const verificationToken = await issueVerification(user);
+    const verificationRequired = process.env.INKVERSE_REQUIRE_VERIFIED === 'true' && user.verified === false;
+    // Do not authenticate an unverified account when verified email is a
+    // configured sign-in requirement. The verification endpoint remains public.
+    if (!verificationRequired) createSession(req, res, user);
+    res.status(201).json({
+      user: publicUser(user),
+      ...(verificationRequired ? { verificationRequired: true } : {}),
+      ...(devTokenExposed() ? { developmentVerificationToken: verificationToken } : {}),
+    });
   }));
   app.post('/api/account/login', handle(async (req, res) => {
     enabled(); attempt(req); const address = email(req.body?.email); const supplied = req.body?.password;
