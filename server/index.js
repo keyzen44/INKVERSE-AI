@@ -5,6 +5,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Store } from './store.js';
+import { trimTrashForOwner } from './trash.js';
 import { ENTITY_TYPES, KNOWLEDGE, STYLES, MODES, makeNovel } from './seed.js';
 import { uid, detectConflicts, suggestConnections, generateNarrative, characterReply, branchConsequences, forkData, syncKnowledge } from './engine.js';
 import { aiGuard, fail, requestContext, safeError, securityConfig, securityMiddleware } from './security.js';
@@ -140,8 +141,9 @@ app.delete('/api/novels/:id', route((req, res) => {
   // be restored from /api/trash. Purging is an explicit, confirmed action.
   const { novel } = get(req);
   store.data.trash = Array.isArray(store.data.trash) ? store.data.trash : [];
-  store.data.trash.unshift({ ...novel, trashedAt: new Date().toISOString(), trashedBy: req.inkverseAuth?.identity || 'local' });
-  store.data.trash = store.data.trash.slice(0, 50);
+  const owner = novel.ownerId || req.inkverseAuth?.user?.id || req.inkverseAuth?.identity || 'local';
+  store.data.trash.unshift({ ...novel, trashedAt: new Date().toISOString(), trashedBy: owner });
+  trimTrashForOwner(store.data, owner);
   store.data.novels = store.data.novels.filter(n => n.id !== novel.id);
   store.save();
   res.json({ ok: true, trashed: true, id: novel.id, title: novel.title, restore: `POST /api/trash/${novel.id}/restore` });
