@@ -51,6 +51,13 @@ export function sameOrigin(req, origin, configured = []) {
 
 export function securityMiddleware(config, store) {
   return (req, res, next) => requestContext.run({ identity: 'local' }, () => {
+    // Correlate the generic client response with a structured server log.
+    // Accept a bounded, safe caller id or mint a UUID; never echo arbitrary
+    // header bytes into logs.
+    const supplied = req.get('x-request-id');
+    const requestId = typeof supplied === 'string' && /^[A-Za-z0-9._-]{8,64}$/.test(supplied) ? supplied : crypto.randomUUID();
+    req.inkverseRequestId = requestId;
+    res.setHeader('X-Request-ID', requestId);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'same-origin');
     if (!req.path.startsWith('/api')) return next();
@@ -203,14 +210,37 @@ export function safeStreamError(error) {
   const code = safeCode(error?.code);
   return code ? { ...body, code } : body;
 }
-export function safeError(error, _req, res, _next) {
+const logRedactionValues = () => Object.entries(process.env)
+  .filter(([key, value]) => /(?:KEY|TOKEN|SECRET|PASSWORD|PASS|CREDENTIAL)/i.test(key) && typeof value === 'string' && value.length >= 6)
+  .map(([, value]) => value)
+  .sort((a, b) => b.length - a.length);
+
+/** Strip the message line (it can contain prompt/story text) and redact secrets. */
+function sanitizableStack(error) {
+  let stack = String(error?.stack || '').split('\n').slice(1).join('\n');
+  for (const secret of logRedactionValues()) stack = stack.split(secret).join('[redacted]');
+  return stack.replace(/Bearer\s+[A-Za-z0-9._~+\/-]+/gi, 'Bearer [redacted]').slice(0, 6000);
+}
+
+export function safeError(error, req, res, _next) {
   const status = error.status || error.statusCode || 500;
   // Machine-readable reason codes let the client act on failures (provider
   // unconfigured, invalid JSON, cancelled…) without parsing prose. Only
   // lowercase identifiers are echoed — Node/Express codes never leak.
   const code = safeCode(error.code);
   const withCode = body => code ? { ...body, code } : body;
-  if (status >= 500) { if (error.expose && status !== 500) return res.status(status).json(withCode({ error: error.message })); console.error('Inkverse request failed.'); return res.status(500).json({ error: 'Something went wrong. Please try again.' }); }
+  if (status >= 500) {
+    if (error.expose && status !== 500) return res.status(status).json(withCode({ error: error.message }));
+    const requestId = req?.inkverseRequestId || req?.get?.('x-request-id') || crypto.randomUUID();
+    if (res?.setHeader) res.setHeader('X-Request-ID', requestId);
+    const method = req?.method || 'UNKNOWN';
+    const route = req?.route?.path || req?.path || String(req?.originalUrl || '').split('?')[0] || 'unknown';
+    // Never log the request body, query string, error message or full stack:
+    // either can contain manuscript text or a provider key. The frame list
+    // plus request metadata is enough to locate a 500 without retaining prose.
+    console.error(`[${requestId}] ${method} ${route} -> ${status} ${error.name || 'Error'}${code ? ` (${code})` : ''}\n${sanitizableStack(error) || '  (no stack)'}`);
+    return res.status(500).json(withCode({ error: 'Something went wrong. Please try again.' }));
+  }
   const secrets = [process.env.OPENAI_API_KEY, process.env.INKVERSE_API_TOKEN].filter(Boolean);
   const known = (error.expose || (error.status && !error.code && !error.type)) && !(error instanceof URIError) && !secrets.some(secret => error.message?.includes(secret));
   // Parser-level rejections get a neutral message; deliberate domain limits

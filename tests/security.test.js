@@ -180,11 +180,12 @@ test('trust proxy keys account rate limits by the forwarded client ip', async ()
   const server = await start({ INKVERSE_AUTH_MODE: 'accounts', INKVERSE_TRUST_PROXY: '1' }, { novels: [], accounts: [], sessions: [], passwordResets: [], emailVerifications: [] });
   const registered = await request(server, '/account/register', { method: 'POST', body: { email: 'proxy-rate@example.com', name: 'Proxy Rate', password: 'correct-horse-42' } });
   assert.equal(registered.status, 201);
+  assert.equal((await request(server, '/account/register', { method: 'POST', body: { email: 'proxy-other@example.com', name: 'Proxy Other', password: 'correct-horse-42' } })).status, 201);
   const login = { method: 'POST', body: { email: 'proxy-rate@example.com', password: 'wrong-password-42' } };
   let last;
   for (let i = 0; i < 31; i++) last = await request(server, '/account/login', { ...login, headers: { 'X-Forwarded-For': '203.0.113.7' } });
   assert.equal(last.status, 429);
-  const other = await request(server, '/account/login', { ...login, headers: { 'X-Forwarded-For': '203.0.113.8' } });
+  const other = await request(server, '/account/login', { method: 'POST', body: { email: 'proxy-other@example.com', password: 'wrong-password-42' }, headers: { 'X-Forwarded-For': '203.0.113.8' } });
   assert.equal(other.status, 401);
 });
 
@@ -354,4 +355,35 @@ test('failed logins are limited per email and per IP without punishing other acc
   assert.equal(fourth.status, 201, 'registration has its own loose request ceiling');
   const fourthLogin = await request(server, '/account/login', { method: 'POST', body: { email: 'target-d@example.com', password: 'correct-horse-42' } });
   assert.equal(fourthLogin.status, 429, 'the per-IP failure cap also blocks a fresh account after sustained spraying');
+});
+
+test('500 diagnostics log request metadata and a stack without secrets or story text', () => {
+  const secret = 'qa-provider-secret-value-1234567890';
+  const originalEnv = process.env.INKVERSE_QA_SECRET;
+  process.env.INKVERSE_QA_SECRET = secret;
+  const response = {
+    statusCode: 200, headers: {},
+    setHeader(name, value) { this.headers[name] = value; },
+    status(code) { this.statusCode = code; return this; },
+    json(value) { this.value = value; return this; },
+  };
+  const error = new Error(`private manuscript sentence ${secret} /private/path`);
+  error.stack = `Error: private manuscript sentence ${secret} /private/path\n    at handler (/app/server/index.js:123:45)`;
+  const original = console.error;
+  let logged = '';
+  console.error = (...args) => { logged = args.join(' '); };
+  try {
+    safeError(error, { method: 'POST', path: '/api/novels/private-one/generate', inkverseRequestId: 'req-qa-123' }, response, () => {});
+  } finally {
+    console.error = original;
+    if (originalEnv === undefined) delete process.env.INKVERSE_QA_SECRET; else process.env.INKVERSE_QA_SECRET = originalEnv;
+  }
+  assert.equal(response.statusCode, 500);
+  assert.deepEqual(response.value, { error: 'Something went wrong. Please try again.' });
+  assert.equal(response.headers['X-Request-ID'], 'req-qa-123');
+  assert.match(logged, /req-qa-123/);
+  assert.match(logged, /POST \/api\/novels\/private-one\/generate/);
+  assert.match(logged, /at handler/);
+  assert.ok(!logged.includes(secret), 'provider secret is redacted');
+  assert.ok(!logged.includes('private manuscript sentence'), 'story/error text is not logged');
 });
