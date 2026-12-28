@@ -36,18 +36,22 @@ import { attachCommunity } from './community.js';
 import { attachMonetization } from './monetization.js';
 import { retrieveMemories } from './memory.js';
 import { attachFiles, storageConfig, createStorage } from './storage.js';
-import { startJobs, jobsStatus } from './jobs.js';
+import { startJobs, jobsStatus, runDueJobs } from './jobs.js';
 import { log, requestLogger } from './log.js';
 import { providerStatus, textProviderConfig, imageProviderConfig, setUsageSink, providerConnectionTest } from './providers.js';
 import { postgresEnabled, createPostgresBackendFromEnv } from './postgres.js';
+import { isServerless, persistenceMiddleware, cronJobsHandler } from './runtime.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const serverless = isServerless();
 const app = express();
 const server = http.createServer(app);
 const store = new Store();
 const storage = createStorage();
 const security = securityConfig();
 const guardAi = aiGuard();
+let jobTimer = null;
+let readyError = null;
 setUsageSink(({ provider, model, inputTokens, outputTokens, estimatedCostUsd }) => { const totals = store.data.aiUsage ||= {}; const entry = totals[provider] ||= { requests: 0, inputTokens: 0, outputTokens: 0, estimatedCostUsd: 0 }; entry.requests += 1; entry.inputTokens += inputTokens || 0; entry.outputTokens += outputTokens || 0; entry.estimatedCostUsd = Math.round((entry.estimatedCostUsd + (estimatedCostUsd || 0)) * 1e6) / 1e6; entry.lastModel = model || entry.lastModel || ''; entry.updated = new Date().toISOString(); const actor = requestContext.getStore()?.identity || 'local'; const mine = (store.data.aiUsageByUser ||= {})[actor] ||= { requests: 0, inputTokens: 0, outputTokens: 0, estimatedCostUsd: 0, updated: '' }; mine.requests += 1; mine.inputTokens += inputTokens || 0; mine.outputTokens += outputTokens || 0; mine.estimatedCostUsd = Math.round((mine.estimatedCostUsd + (estimatedCostUsd || 0)) * 1e6) / 1e6; mine.updated = new Date().toISOString(); store.save(); });
 server.requestTimeout = 30000;
 server.headersTimeout = 15000;
@@ -76,8 +80,9 @@ app.use(compression({
     return compression.filter(req, res);
   },
 }));
+if (serverless) app.use(persistenceMiddleware(store));
 if (process.env.NODE_ENV === 'production') app.use((_req, res, next) => { res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob: data:; media-src 'self' data: blob:; worker-src 'self' blob:; frame-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"); next(); });
-app.use('/api', (req, _res, next) => { const modelUpload = req.method === 'POST' && ((req.originalUrl || '').split('?')[0].endsWith('/design/model') || (req.originalUrl || '').split('?')[0].endsWith('/assets3d/model')); if (!modelUpload && ['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method) && req.headers['content-type'] && (req.headers['transfer-encoding'] || Number(req.headers['content-length'] || 0) > 0) && !req.is('application/json')) return next(fail(415, 'Use application/json for request bodies.')); next(); });
+app.use('/api', (req, _res, next) => { const modelUpload = ['POST', 'PUT'].includes(req.method) && ((req.originalUrl || '').split('?')[0].endsWith('/design/model') || (req.originalUrl || '').split('?')[0].endsWith('/design/model/chunks') || /\/design\/model\/chunks\/[^/]+\/\d+$/.test((req.originalUrl || '').split('?')[0]) || (req.originalUrl || '').split('?')[0].endsWith('/assets3d/model')); if (!modelUpload && ['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method) && req.headers['content-type'] && (req.headers['transfer-encoding'] || Number(req.headers['content-length'] || 0) > 0) && !req.is('application/json')) return next(fail(415, 'Use application/json for request bodies.')); next(); });
 // Image uploads arrive as base64 data URLs, so that one route family gets a
 // larger body limit. Everything else keeps the strict 3 MB parser limit.
 app.use('/api/novels/:id/images/upload', express.json({ limit: process.env.INKVERSE_IMAGE_UPLOAD_LIMIT || '12mb' }));
@@ -185,30 +190,56 @@ app.post('/api/novels/:id/assets', route((req, res) => { const { novel, branch, 
 app.patch('/api/novels/:id/assets/:assetId', route((req, res) => { const { novel, branch, data } = get(req); const asset = find(data.assets, req.params.assetId, 'Asset'); if (req.body.name !== undefined) asset.name = required(req.body.name, 'Name your visual asset.'); if (req.body.type !== undefined) asset.type = req.body.type; if (req.body.entityId !== undefined) { if (req.body.entityId === asset.entityId) { if (req.body.entityId) find(data.entities, req.body.entityId, 'Entity').avatar = asset.url; } else linkAsset(data, asset, req.body.entityId); } touch(novel); res.json(snapshot(novel, branch)); }));
 app.delete('/api/novels/:id/assets/:assetId', route((req, res) => { const { novel, branch, data } = get(req); const asset = find(data.assets, req.params.assetId, 'Asset'); clearAvatar(data, asset); if (asset.type === 'Cover' && novel.cover === asset.url && asset.url !== '/assets/cover.jpg') novel.cover = '/assets/cover.jpg'; data.assets = data.assets.filter(a => a.id !== req.params.assetId); touch(novel); res.json(snapshot(novel, branch)); }));
 
+const cronJobs = cronJobsHandler(store, runDueJobs);
+app.get('/api/cron/jobs', cronJobs);
+app.post('/api/cron/jobs', cronJobs);
 app.use('/api', (_req, res) => res.status(404).json({ error: 'API route not found.' }));
 
-if (process.env.NODE_ENV === 'production') {
-  // Hashed build assets are immutable; unhashed public art gets a short cache;
-  // the SPA shell always revalidates so a deploy is picked up immediately.
-  app.use(express.static(path.join(root, 'public'), { maxAge: '1h' }));
-  app.use('/assets', express.static(path.join(root, 'dist/assets'), { maxAge: '1y', immutable: true }));
-  app.use(express.static(path.join(root, 'dist'), { index: false, maxAge: 0 }));
-  app.get('*', (_req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.sendFile(path.join(root, 'dist/index.html')); });
-} else {
-  const { createServer } = await import('vite');
-  const vite = await createServer({ root, server: { middlewareMode: true, hmr: { server }, host: '0.0.0.0', allowedHosts: true, fs: { deny: ['**/data/**', '**/store.json', '**/store.json.bak', path.resolve(store.file).replace(/\\/g, '/'), `${path.resolve(store.file).replace(/\\/g, '/')}.bak`] } }, appType: 'spa' });
-  app.use(vite.middlewares);
+if (!serverless) {
+  if (process.env.NODE_ENV === 'production') {
+    // Hashed build assets are immutable; unhashed public art gets a short cache;
+    // the SPA shell always revalidates so a deploy is picked up immediately.
+    app.use(express.static(path.join(root, 'public'), { maxAge: '1h' }));
+    app.use('/assets', express.static(path.join(root, 'dist/assets'), { maxAge: '1y', immutable: true }));
+    app.use(express.static(path.join(root, 'dist'), { index: false, maxAge: 0 }));
+    app.get('*', (_req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.sendFile(path.join(root, 'dist/index.html')); });
+  } else {
+    const { createServer } = await import('vite');
+    const vite = await createServer({ root, server: { middlewareMode: true, hmr: { server }, host: '0.0.0.0', allowedHosts: true, fs: { deny: ['**/data/**', '**/store.json', '**/store.json.bak', path.resolve(store.file).replace(/\\/g, '/'), `${path.resolve(store.file).replace(/\\/g, '/')}.bak`] } }, appType: 'spa' });
+    app.use(vite.middlewares);
+  }
 }
 app.use(safeError);
-const port = Number(process.env.PORT || 5173);
-if (postgresEnabled()) {
-  const backend = await createPostgresBackendFromEnv();
-  await store.initPostgres(backend);
-  log.info('Inkverse AI persistence: PostgreSQL (see docs/DEPLOYMENT.md).');
+
+async function initializePersistence() {
+  if (postgresEnabled()) {
+    const backend = await createPostgresBackendFromEnv();
+    await store.initPostgres(backend);
+    if (typeof storage.attachPool === 'function') storage.attachPool(backend.pool);
+    log.info('Inkverse AI persistence: PostgreSQL (see docs/DEPLOYMENT.md).');
+    return;
+  }
+  if (storage.provider === 'postgres') throw new Error('PostgreSQL object storage is selected but DATABASE_URL is missing.');
+  if (serverless) log.warn('Inkverse AI is running without DATABASE_URL; data is ephemeral. Set DATABASE_URL before using this deployment.');
 }
-const jobTimer = startJobs(store);
-let shuttingDown = false;
-const shutdown = async () => { if (shuttingDown) return; shuttingDown = true; await store.flushPostgres().catch(() => {}); server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 3000).unref?.(); };
-process.on('SIGTERM', shutdown);
-process.on('SIGINT', shutdown);
-server.listen(port, '0.0.0.0', () => log.info(`Inkverse AI is ready at http://0.0.0.0:${port}`, { port }));
+
+/** Always resolves, so the handler can return a controlled 503. */
+export const ready = initializePersistence().catch(error => { readyError = error; log.error(`Startup persistence failed: ${error.message}`); });
+
+export async function ensureReady() {
+  await ready;
+  if (readyError) throw readyError;
+  return { app, store, storage };
+}
+
+export { app, store, storage, server };
+const port = Number(process.env.PORT || 5173);
+if (!serverless) {
+  await ensureReady();
+  jobTimer = startJobs(store);
+  let shuttingDown = false;
+  const shutdown = async () => { if (shuttingDown) return; shuttingDown = true; await store.flushPostgres().catch(() => {}); server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 3000).unref?.(); };
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
+  server.listen(port, '0.0.0.0', () => log.info(`Inkverse AI is ready at http://0.0.0.0:${port}`, { port }));
+}

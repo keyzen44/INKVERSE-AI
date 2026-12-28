@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { prepareImageUpload } from './imageUpload';
 import {
   Aperture, Crop, Download, Image as ImageIcon, Layers, LoaderCircle, LockKeyhole, Palette, RefreshCw,
   ShieldCheck, SlidersHorizontal, Sparkles, Star, Trash2, Type, Upload, Wand2, X,
@@ -328,8 +329,8 @@ function UploadInline({ novelId, branchId, referenceFor, onUploaded, toast }: { 
     if (file.size > 8 * 1024 * 1024) { toast('Images are limited to 8 MB.', 'error'); return; }
     setBusy(true);
     try {
-      const dataUrl = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = () => reject(reader.error); reader.readAsDataURL(file); });
-      await api(`/novels/${novelId}/images/upload`, { method: 'POST', body: JSON.stringify({ dataUrl, name: file.name, ...(referenceFor ? { referenceFor } : {}), branchId }) });
+      const { dataUrl, name } = await prepareImageUpload(file);
+      await api(`/novels/${novelId}/images/upload`, { method: 'POST', body: JSON.stringify({ dataUrl, name, ...(referenceFor ? { referenceFor } : {}), branchId }) });
       toast('Image stored with your story.', 'success');
       onUploaded();
     } catch (error: any) { toast(error.message, 'error'); } finally { setBusy(false); }
@@ -423,8 +424,8 @@ function LibraryPanel({ novelId, branchId, images, selected, characters, busy, o
     if (file.size > 8 * 1024 * 1024) { toast('Images are limited to 8 MB.', 'error'); return; }
     setUploading(true);
     try {
-      const dataUrl = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = () => reject(reader.error); reader.readAsDataURL(file); });
-      await api(`/novels/${novelId}/images/upload`, { method: 'POST', body: JSON.stringify({ dataUrl, name: file.name, branchId }) });
+      const { dataUrl, name } = await prepareImageUpload(file);
+      await api(`/novels/${novelId}/images/upload`, { method: 'POST', body: JSON.stringify({ dataUrl, name, branchId }) });
       toast('Upload stored.', 'success');
       await onChanged();
     } catch (error: any) { toast(error.message, 'error'); } finally { setUploading(false); }

@@ -17,3 +17,6 @@ test-results/
 deploy/.env.production
 deploy/backups/
 !deploy/.env.production.example
+!deploy/.env.vercel.example
+
+.vercel/

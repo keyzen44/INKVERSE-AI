@@ -173,6 +173,9 @@ const schemas = {
   'POST /api/novels/:id/character-presets': { name: text(120, 1), params: object },
   'DELETE /api/novels/:id/character-presets/:presetId': {},
   'POST /api/novels/:id/assets3d': { name: text(160, 1), category: choice(['character', 'world', 'prop', 'effect', 'material']), material: object, kind: text(20), prefab: object, tags: list(text(30), 8, false) },
+  'POST /api/novels/:id/characters/:characterId/design/model/chunks': { name: text(160), size: integer(1, 25 * 1024 * 1024) },
+  'POST /api/novels/:id/characters/:characterId/design/model/chunks/:uploadId/complete': {},
+  'DELETE /api/novels/:id/characters/:characterId/design/model/chunks/:uploadId': {},
   'POST /api/novels/:id/assets3d/model': {},
   'POST /api/novels/:id/assets3d/:assetId/thumbnail': { thumbnail: text(300000, 1) },
   'POST /api/novels/:id/assets3d/:assetId/apply-character': { characterId: identifier },
@@ -351,7 +354,7 @@ const entity = (data, id, label = 'Entity', character = false) => { const found 
 export function validateRequest(req, store) {
   const key = `${req.method} ${req.route.path}`;
   const body = req.body ?? {};
-  const modelUpload = key === 'POST /api/novels/:id/characters/:characterId/design/model' || key === 'POST /api/novels/:id/assets3d/model';
+  const modelUpload = key === 'POST /api/novels/:id/characters/:characterId/design/model' || key === 'PUT /api/novels/:id/characters/:characterId/design/model/chunks/:uploadId/:index' || key === 'POST /api/novels/:id/assets3d/model';
   if (!modelUpload && req.body !== undefined && !plain(req.body)) throw fail(400, 'The request body must be a JSON object.');
   for (const [name, value] of Object.entries(req.params)) identifier(value, name === 'id' ? 'story ID' : name.replace(/Id$/, ' ID'));
   if (body.branchId !== undefined) identifier(body.branchId, 'branch ID');

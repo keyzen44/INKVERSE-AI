@@ -156,6 +156,11 @@ export default function JournalPage({ notify }: { notify: (message: string, type
   const save = async () => {
     if (!draft.title.trim()) { notify('Give this entry a title.', 'error'); return; }
     if (draft.clientEncrypted && !passphrase) { notify('Enter your journal passphrase to encrypt this entry on this device.', 'error'); return; }
+    // Vercel Functions reject request bodies above 4.5 MB before the API runs.
+    // The encrypted path has its own cipher limit; unencrypted entries need the
+    // same guard because image data URLs are embedded in the JSON body.
+    const attachmentChars = draft.attachments.reduce((sum, attachment) => sum + attachment.dataUrl.length, 0);
+    if (!draft.clientEncrypted && attachmentChars > 3_200_000) { notify('This entry is too large to save with Vercel. Remove one image (or enable device encryption) and try again.', 'error'); return; }
     setBusy('save');
     try {
       const body: any = { date: draft.date, aiConsent: draft.aiConsent };

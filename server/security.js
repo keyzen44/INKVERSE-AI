@@ -62,6 +62,9 @@ export function securityMiddleware(config, store) {
     if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method) && (!sameOrigin(req, origin, config.origins) || req.get('sec-fetch-site') === 'cross-site')) return next(fail(403, 'Cross-origin requests are not allowed.'));
     const normalized = req.path.replace(/\/+$/, '');
     if (['/api/health', '/api/health/ready', '/api/options', '/api/account/status', '/api/account/register', '/api/account/login', '/api/account/recover', '/api/account/reset', '/api/account/verify'].includes(normalized)) return next();
+    // Vercel Cron proves ownership with CRON_SECRET inside the handler; it has
+    // no user session, so the account/bearer gate must not run first.
+    if (normalized === '/api/cron/jobs' && ['GET', 'POST'].includes(req.method)) return next();
     // Reader projections and individual files are public reads: attach the
     // caller when a session exists (so private files stay owner-only) but do
     // not require authentication for public files or published manga.

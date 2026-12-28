@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { uploadModelInChunks } from './modelUpload';
 import { Camera, Check, Copy, Download, FileText, History, Layers, Maximize, Plus, Redo2, RotateCcw, Save, Shirt, Sparkles, Trash2, Undo2, Upload, X } from 'lucide-react';
 import { computeMeshStats, collectGeometries, type MeshStats } from './meshStats';
 import { toCharacterSpec, fromCharacterSpec, formatHeight } from './characterSpec';
@@ -881,13 +882,20 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
       const clipCount = (gltf.animations || []).length;
       try {
         const token = getApiToken();
-        const response = await fetch(apiUrl(modelEndpoint(character.id)), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/octet-stream', 'x-model-name': encodeURIComponent(file.name), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-          body: file,
-        });
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(data.error || 'Upload failed.');
+        let data: any;
+        if (file.size > 3 * 1024 * 1024) {
+          const basePath = `/novels/${story.id}/characters/${character.id}/design/model`;
+          data = await uploadModelInChunks(basePath, `branchId=${encodeURIComponent(story.branchId)}`, file, token, fraction => setBusy(`Uploading ${Math.round(fraction * 100)}%…`));
+        } else {
+          const response = await fetch(apiUrl(modelEndpoint(character.id)), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/octet-stream', 'x-model-name': encodeURIComponent(file.name), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+            body: file,
+          });
+          data = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(data.error || 'Upload failed.');
+        }
+        if (!data.model) throw new Error('The server did not confirm the saved model.');
         setSavedModel(data.model);
         savedLoadKeyRef.current = `${character.id}:${data.model.name}:${data.model.uploadedAt}`;
         toast(`Saved “${file.name}” to ${character.name}'s model library${clipCount ? ` — playing “${gltf.animations[0].name || 'clip 1'}”` : ' (static model)'}.`);
