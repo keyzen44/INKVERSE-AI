@@ -90,6 +90,10 @@ app.use('/api', (req, _res, next) => { const modelUpload = ['POST', 'PUT'].inclu
 // larger body limit. Everything else keeps the strict 3 MB parser limit.
 app.use('/api/novels/:id/images/upload', express.json({ limit: process.env.INKVERSE_IMAGE_UPLOAD_LIMIT || '12mb' }));
 app.use(express.json({ limit: '3mb' }));
+// One explicit AI gate for every provider-calling route, including routes that
+// register through a module-local wrapper instead of the local route() helper.
+// It runs after body parsing because duplicate detection reads the request body.
+app.use('/api', guardAi);
 attachAccounts(app, store);
 attachFoundation(app, store);
 attachWritingStudio(app, store);
@@ -114,7 +118,7 @@ attachCharacters(app, store);
 attachFiles(app, store, storage);
 attachImageStudio(app, store, storage);
 if (demoMode) attachDemo(app, store);
-const route = fn => (req, res, next) => Promise.resolve().then(() => { validateRequest(req, store); if (req.method === 'DELETE' || req.route.path.endsWith('/promote') || req.route.path.endsWith('/graph/reset')) store.backup(); return new Promise((resolve, reject) => { guardAi(req, res, error => error ? reject(error) : resolve()); }).then(() => Promise.resolve(fn(req, res)).then(value => { req.inkverseAiRelease?.(); return value; }, error => { req.inkverseAiRelease?.(false); throw error; })); }).catch(next);
+const route = fn => (req, res, next) => Promise.resolve().then(() => { validateRequest(req, store); if (req.method === 'DELETE' || req.route.path.endsWith('/promote') || req.route.path.endsWith('/graph/reset')) store.backup(); return fn(req, res); }).catch(next);
 const get = req => { const novel = store.novel(req.params.id); const branch = store.branch(novel, req.body?.branchId || req.query.branchId); return { novel, branch, data: branch.data }; };
 const required = (value, message) => { if (!value || !String(value).trim()) throw Object.assign(new Error(message), { status: 400 }); return String(value).trim(); };
 const find = (list, id, label = 'Item') => { const item = list.find(e => e.id === id); if (!item) throw Object.assign(new Error(`${label} not found.`), { status: 404 }); return item; };

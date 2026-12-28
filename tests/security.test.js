@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { makeSeed } from '../server/seed.js';
 import { characterReply, generateNarrative } from '../server/engine.js';
-import { safeError, securityConfig } from '../server/security.js';
+import { AI_ROUTE_PATTERNS, isAiRoute, safeError, securityConfig } from '../server/security.js';
 
 const freePort = () => new Promise(resolve => { const server = net.createServer(); server.listen(0, '127.0.0.1', () => { const port = server.address().port; server.close(() => resolve(port)); }); });
 const servers = [];
@@ -224,4 +224,99 @@ test('production responses carry a Content-Security-Policy', async () => {
   assert.ok(csp.includes("'wasm-unsafe-eval'"), csp);
   assert.ok(csp.includes("connect-src 'self' blob: data:"), csp);
   assert.ok(csp.includes("media-src 'self' data: blob:"), csp);
+});
+
+
+test('the AI gate covers every provider-calling route, including stream and module routes', { timeout: 120000 }, async () => {
+  const routes = [
+    '/api/novels/private-one/generate',
+    '/api/novels/private-one/generate/stream',
+    '/api/novels/private-one/chat',
+    '/api/novels/private-one/coauthor',
+    '/api/novels/private-one/suggestions',
+    '/api/novels/private-one/visuals/generate',
+    '/api/novels/private-one/plot/generate',
+    '/api/novels/private-one/creative/critic',
+    '/api/novels/private-one/creative/twists',
+    '/api/novels/private-one/creative/twists/generate',
+    '/api/novels/private-one/creative/endings',
+    '/api/novels/private-one/creative/endings/generate',
+    '/api/novels/private-one/creative/dialogue-analysis',
+    '/api/novels/private-one/creative/simulations',
+    '/api/novels/private-one/creative/what-if',
+    '/api/novels/private-one/what-if',
+    '/api/novels/private-one/plot-twists',
+    '/api/novels/private-one/characters/kael/lab/psychology/generate',
+    '/api/novels/private-one/characters/kael/lab/simulate',
+    '/api/novels/private-one/characters/kael/portrait',
+    '/api/novels/private-one/structure/generate',
+    '/api/novels/private-one/rough-work/transform',
+    '/api/novels/private-one/ai/tools/enhance-narration',
+    '/api/novels/private-one/images/cover',
+    '/api/novels/private-one/images/character',
+    '/api/novels/private-one/images/scene',
+    '/api/novels/private-one/images/img-1/regenerate',
+    '/api/novels/private-one/images/img-1/variations',
+    '/api/novels/private-one/images/img-1/background',
+    '/api/novels/private-one/images/jobs/job-1/retry',
+    '/api/novels/private-one/manga-studio/analyze',
+    '/api/novels/private-one/manga-studio/projects',
+    '/api/novels/private-one/manga-studio/projects/p1/panels/panel-1/regenerate',
+    '/api/novels/private-one/manga-studio/projects/p1/panels/panel-1/illustrate',
+    '/api/novels/private-one/manga/storyboard',
+    '/api/journal/assistant',
+    '/api/journal/j1/reflect',
+    '/api/journal/j1/assist',
+    '/api/ai/runtime/test',
+    '/api/providers/test',
+  ];
+  for (const path of routes) assert.equal(isAiRoute('POST', path), true, `${path} must be guarded`);
+  assert.equal(isAiRoute('POST', '/api/novels/private-one/chapters'), false);
+  assert.equal(isAiRoute('GET', '/api/providers/status'), false);
+  assert.ok(AI_ROUTE_PATTERNS.length >= 25, 'the exported pattern table is the source of truth');
+
+  // Previously these routes bypassed aiGuard because the matcher only looked
+  // at suffixes. Each gets a distinct forwarded client so limit=2 applies per
+  // route rather than to the whole test.
+  const server = await start({ INKVERSE_AI_RATE_LIMIT: '2', INKVERSE_AI_CONCURRENCY: '4', INKVERSE_AI_DEDUP_MS: '0', INKVERSE_TRUST_PROXY: '1' }, data);
+  const probe = ['/novels/private-one/generate/stream', '/novels/private-one/creative/critic', '/novels/private-one/characters/kael/lab/psychology/generate', '/novels/private-one/manga-studio/analyze'];
+  for (const [index, path] of probe.entries()) {
+    const headers = { 'X-Forwarded-For': `198.51.100.${index + 10}` };
+    const body = { prompt: 'A safe test premise', message: 'Hello', text: 'A safe test passage' };
+    const first = await request(server, path, { method: 'POST', body, headers });
+    const second = await request(server, path, { method: 'POST', body, headers });
+    const third = await request(server, path, { method: 'POST', body, headers });
+    assert.ok([200, 201, 400, 404, 409, 500, 502, 503].includes(first.status), `${path} first: ${first.status}`);
+    assert.ok([200, 201, 400, 404, 409, 500, 502, 503].includes(second.status), `${path} second: ${second.status}`);
+    assert.equal(third.status, 429, `${path} must be limited after two requests (got ${third.status})`);
+    assert.ok(third.headers.get('retry-after'));
+  }
+});
+
+test('an aborted AI request releases its concurrency slot immediately', { timeout: 120000 }, async () => {
+  let received;
+  const providerSawRequest = new Promise(resolve => { received = resolve; });
+  const provider = http.createServer((req, res) => {
+    let raw = ''; req.on('data', chunk => { raw += chunk; });
+    req.on('end', () => { received(); setTimeout(() => { if (!res.destroyed) { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ choices: [{ message: { content: 'slow provider answer' } }] })); } }, 900); });
+  });
+  await new Promise(resolve => provider.listen(0, '127.0.0.1', resolve));
+  providers.push(provider);
+  const server = await start({
+    OPENAI_API_KEY: 'provider-secret-marker', OPENAI_BASE_URL: `http://127.0.0.1:${provider.address().port}/v1`,
+    INKVERSE_AI_CONCURRENCY: '1', INKVERSE_AI_RATE_LIMIT: '20', INKVERSE_AI_DEDUP_MS: '0',
+  }, data);
+
+  const controller = new AbortController();
+  const first = fetch(`${server.base}/novels/private-one/generate`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prompt: 'A deliberately slow scene' }), signal: controller.signal,
+  }).catch(error => error);
+  await providerSawRequest;
+  controller.abort();
+  await first;
+  await new Promise(resolve => setTimeout(resolve, 100));
+  const second = await request(server, '/novels/private-one/generate', { method: 'POST', body: { prompt: 'A different scene after disconnect' } });
+  assert.notEqual(second.status, 429, 'the aborted request must not hold the only concurrency slot');
+  assert.ok([200, 201, 500, 502, 503].includes(second.status), JSON.stringify(second.data));
 });
