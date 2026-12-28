@@ -359,7 +359,11 @@ No feature was deleted. No page was redesigned. The 3D views, their visual ident
 
 ### Live retest
 
-**Not possible for the fixes**: the live site still serves the old bundle and has no API. After deployment, retest with:
+**Not possible for the fixes**: the live site still serves the old bundle and has no API. A branch preview was built by Vercel (`inkverse-ai-git-arena-973128f2-ink-931956-positivelyallies-7833.vercel.app`) and the Vercel check passed, but that preview is protected by Vercel Authentication. Opening it from the sandbox redirects to a Vercel login page, so its UI could not be inspected; it would in any case have the same missing API as production because it deploys the same static output.
+
+The final commit (`931d1ff`) also passed the repository's Linux and Windows CI jobs, which run `typecheck`, `npm test`, `npm run build`, and the full `npm run test:ui` browser suite.
+
+After the API is connected, retest with:
 
 ```bash
 curl -i https://inkverse-ai.vercel.app/api/health
@@ -450,7 +454,9 @@ No duplicate component files were found; the 31 views map to distinct route comp
 | Local production build | **PASS** |
 | Local full test suite | **PASS (234/234; UI suite all green; 14/14 resilience)** |
 | Local 31-view signed-in sweep | **PASS (31/31 clean)** |
-| Code-level deployment fix | **IMPLEMENTED, NOT DEPLOYED** |
+| Final commit CI (Linux + Windows) | **PASS** |
+| Vercel branch preview build | **PASS (Ready), UI inaccessible behind Vercel Authentication** |
+| Code-level deployment fix | **IMPLEMENTED, NOT DEPLOYED TO PRODUCTION** |
 | Vercel project inspection | **BLOCKED — token lacks scope** |
 
 ### Verdict
