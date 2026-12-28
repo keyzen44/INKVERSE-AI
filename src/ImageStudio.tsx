@@ -8,6 +8,8 @@ import { useApp } from './context';
 import { Badge, Button, EmptyState, Field, PageHeading, Progress, SectionHeading } from './ui';
 import './imagestudio.css';
 
+const providerLabel = (provider?: string) => provider === 'local' ? 'built-in renderer' : provider || 'built-in renderer';
+
 /*
  * Phase 5 — AI Image Generation Studio.
  *
@@ -128,6 +130,7 @@ export default function ImageStudioPage() {
       action={<Button icon={RefreshCw} onClick={() => load().catch(error => toast(error.message, 'error'))}>Refresh</Button>}
     />
 
+    {status?.active === 'local' && <div className="info-banner" role="note"><ImageIcon size={18}/><span><strong>Built-in offline renderer.</strong> Artwork is drawn locally as illustrative placeholders and does not follow your prompt, characters or colour palette precisely. Open the Engine tab to configure ComfyUI or an OpenAI-compatible image provider for prompt-accurate art.</span></div>}
     <div className="filter-tabs imagestudio-tabs" role="tablist" aria-label="Image studio sections">
       {TABS.map(item => <button key={item.id} role="tab" aria-selected={tab === item.id} className={tab === item.id ? 'active' : ''} onClick={() => setTab(item.id)}><item.icon size={15}/>{item.label}</button>)}
     </div>
@@ -439,14 +442,14 @@ function LibraryPanel({ novelId, branchId, images, selected, characters, busy, o
       {!filtered.length ? <EmptyState icon={ImageIcon} title="Nothing here yet" description="Generate a cover concept, character sheet or scene — or upload an existing image." /> :
         <div className="imagestudio-grid-images">{filtered.map(image => <button key={image.id} className={`imagestudio-thumb ${selected?.id === image.id ? 'selected' : ''}`} onClick={() => onSelect(image.id)} aria-pressed={selected?.id === image.id}>
           <img src={image.url} alt="" loading="lazy" />
-          <span className="imagestudio-thumb-meta"><strong>{image.name}</strong><small>{image.kind}{image.view ? ` · ${VIEW_LABELS[image.view] || image.view}` : ''} · {image.provider} · {bytes(image.bytes)}</small></span>
+          <span className="imagestudio-thumb-meta"><strong>{image.name}</strong><small>{image.kind}{image.view ? ` · ${VIEW_LABELS[image.view] || image.view}` : ''} · {providerLabel(image.provider)} · {bytes(image.bytes)}</small></span>
           {image.starred && <Star size={14} className="imagestudio-star" aria-hidden="true"/>}
         </button>)}</div>}
     </div>
 
     {selected ? <div className="card imagestudio-detail">
       <div className="imagestudio-detail-head">
-        <div><h2>{selected.name}</h2><p>{selected.width} × {selected.height} · {bytes(selected.bytes)} · {selected.mime} · {selected.provider}{selected.model ? ` / ${selected.model}` : ''}</p></div>
+        <div><h2>{selected.name}</h2><p>{selected.width} × {selected.height} · {bytes(selected.bytes)} · {selected.mime} · {providerLabel(selected.provider)}{selected.model ? ` / ${selected.model}` : ''}</p></div>
         <Button variant="ghost" icon={X} onClick={() => onSelect('')} aria-label="Close image details">Close</Button>
       </div>
       <img className="imagestudio-preview" src={selected.url} alt={selected.name} />

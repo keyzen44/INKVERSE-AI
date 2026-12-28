@@ -211,6 +211,15 @@ if (!external) {
   await autoSaved;
   await page.reload({ waitUntil: 'networkidle' });
   await page.waitForFunction(() => document.querySelector('textarea[aria-label="Chapter manuscript"]')?.value === 'A reliable autosaved manuscript.');
+  // Adding a chapter while the writing studio is already mounted must select
+  // the new chapter, not leave the previous chapter's title and prose active.
+  await page.getByRole('button', { name: 'New chapter', exact: true }).click();
+  const secondDialog = page.getByRole('dialog', { name: 'A new chapter', exact: true });
+  await secondDialog.getByLabel('Title', { exact: true }).fill('QA second chapter');
+  await secondDialog.getByLabel('Opening notes or prose', { exact: true }).fill('Second chapter starts clean.');
+  await secondDialog.getByRole('button', { name: 'Create chapter', exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('input[aria-label="Chapter title"]')?.value === 'QA second chapter');
+  await page.waitForFunction(() => document.querySelector('textarea[aria-label="Chapter manuscript"]')?.value === 'Second chapter starts clean.');
   const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
   mobile.on('pageerror', error => errors.push(error.message));
   mobile.on('console', message => { if (message.type() === 'error') errors.push(message.text()); if (isActionableWarning(message)) warnings.push(message.text()); });

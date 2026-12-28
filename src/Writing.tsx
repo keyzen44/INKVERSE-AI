@@ -13,7 +13,7 @@ const defaultControls = { dialogueDensity: 65, descriptionIntensity: 65, emotion
 const words = (value: string) => plainText(value).split(/\s+/).filter(Boolean).length;
 
 export default function WritingPage() {
-  const { story, mutate, refresh, toast, openModal } = useApp();
+  const { story, mutate, refresh, toast, openModal, chapterRequest } = useApp();
   const [chapterId, setChapterId] = useState<string>(sessionStorage.getItem('inkverse.chapter') || story.data.chapters.at(-1)?.id || '');
   const chapter = story.data.chapters.find(c => c.id === chapterId);
   const key = (id = chapterId) => `inkverse.draft:${story.id}:${story.branchId}:${id || 'new'}`;
@@ -40,7 +40,19 @@ export default function WritingPage() {
   const timer = useRef<ReturnType<typeof setInterval> | null>(null); const autosave = useRef<ReturnType<typeof setTimeout> | null>(null); const saveQueue = useRef<Promise<void>>(Promise.resolve()); const revision = useRef(chapter?.revision || 1); const revisions = useRef<Record<string,number>>({}); const latest = useRef({ content, title, chapterId }); latest.current = { content, title, chapterId }; const currentChapter = useRef(chapter); currentChapter.current = chapter;
   const remember = (value: string, heading: string, id = chapterId) => { try { sessionStorage.setItem(key(id), JSON.stringify({ content: value, title: heading })); } catch {} };
   const change = (value: string, heading = title) => { setContent(value); setTitle(heading); setDirty(true); setSaveError(''); remember(value, heading); };
-  useEffect(() => { const requested = sessionStorage.getItem('inkverse.chapter'); if (requested && story.data.chapters.some(c => c.id === requested)) { if (requested !== chapterId) setChapterId(requested); sessionStorage.removeItem('inkverse.chapter'); } else if (chapterId && !story.data.chapters.some(c => c.id === chapterId)) setChapterId(story.data.chapters.at(-1)?.id || ''); }, [story.data.chapters, chapterId]);
+  const handledChapterRequest = useRef(0);
+  useEffect(() => {
+    const fromContext = chapterRequest && chapterRequest.nonce !== handledChapterRequest.current ? chapterRequest.id : null;
+    const requested = fromContext || sessionStorage.getItem('inkverse.chapter');
+    if (!requested) {
+      if (chapterId && !story.data.chapters.some(c => c.id === chapterId)) setChapterId(story.data.chapters.at(-1)?.id || '');
+      return;
+    }
+    if (!story.data.chapters.some(c => c.id === requested)) return;
+    if (fromContext) handledChapterRequest.current = chapterRequest!.nonce;
+    if (requested !== chapterId) setChapterId(requested);
+    sessionStorage.removeItem('inkverse.chapter');
+  }, [story.data.chapters, chapterId, chapterRequest]);
   useEffect(() => { if (chapter) { const draft = readDraft(chapter.id); setContent(draft?.content ?? chapter.content); setTitle(draft?.title ?? chapter.title); setDirty(Boolean(draft)); revision.current = chapter.revision || 1; revisions.current[chapter.id] = revision.current; } else { const draft = readDraft(''); setContent(draft?.content ?? ''); setTitle(draft?.title ?? ''); setDirty(Boolean(draft)); revision.current = 1; } }, [chapterId]);
   useEffect(() => { if (chapter && !dirty) { revision.current = chapter.revision || 1; revisions.current[chapter.id] = revision.current; } }, [chapter?.revision, dirty]);
   useEffect(() => { if (!dirty || saveError || (!chapterId && !content.trim() && !title.trim())) return; if (autosave.current) clearTimeout(autosave.current); autosave.current = setTimeout(() => { void save(); }, 1200); return () => { if (autosave.current) clearTimeout(autosave.current); }; }, [content, title, dirty, chapterId, saveError]);
