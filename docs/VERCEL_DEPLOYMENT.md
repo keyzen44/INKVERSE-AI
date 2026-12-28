@@ -224,10 +224,16 @@ The code change is reversible without data loss:
 ## What was not verified here
 
 The repository changes and local/CI tests can be verified without Vercel
-credentials. A live preview/production deployment has **not** been created or
-promoted from this workspace. It requires:
+credentials. Vercel's GitHub integration created a **preview build** for the
+pull request and it reached READY, which validates the `vercel.json` schema,
+the Vite build and the Node Function bundle. That preview is protected by
+Vercel Authentication, so its API could not be called from this workspace.
 
-- Vercel project access (the connected token currently cannot list projects);
+No **production** deployment was promoted. A production promotion still
+requires:
+
+- Vercel project access for an owner (the connected token cannot list projects
+  or manage the project);
 - an approved PostgreSQL integration and its connection string;
 - `INKVERSE_JOURNAL_KEY`, `CRON_SECRET`, `INKVERSE_COOKIE_SECURE` and
   `INKVERSE_APP_URL` in the project environment;
