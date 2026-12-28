@@ -114,6 +114,26 @@ test('migrations 001-003 apply against real PostgreSQL and are idempotent', { sk
   }
 });
 
+test('PostgresBackend flush surfaces a debounced write failure and permits a later retry', async () => {
+  const backend = new PostgresBackend({}, { debounceMs: 0, logger: { error() {} } });
+  let shouldFail = true;
+  const persisted = [];
+  backend.saveNow = async snapshot => {
+    if (shouldFail) throw new Error('simulated PostgreSQL outage');
+    persisted.push(snapshot);
+  };
+
+  backend.scheduleSave({ revision: 1 });
+  await new Promise(resolve => setTimeout(resolve, 10));
+  await assert.rejects(backend.flush(), /simulated PostgreSQL outage/);
+
+  shouldFail = false;
+  backend.scheduleSave({ revision: 2 });
+  await new Promise(resolve => setTimeout(resolve, 10));
+  await backend.flush();
+  assert.deepEqual(persisted, [{ revision: 2 }]);
+});
+
 test('PostgresBackend persists the document and mirrors relational rows; FK cascades work', { skip, timeout: 180000 }, async (t) => {
   const pool = await engine();
   t.after(() => pool.end().catch(() => {}));

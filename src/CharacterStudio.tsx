@@ -1007,7 +1007,7 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
 
   const saveDesign = (extra?: Partial<DesignParams>, saveLabel?: string) => act(async () => {
     if (!character) return;
-    const payload = { ...paramsRef.current, ...(extra || {}), accessories: paramsRef.current.accessories };
+    const payload = { ...paramsRef.current, ...(extra || {}), accessories: extra?.accessories ?? paramsRef.current.accessories };
     const result: any = await api(`/novels/${story.id}/characters/${character.id}/design`, {
       method: 'PUT',
       body: JSON.stringify({ branchId: story.branchId, ...payload, label: saveLabel || label || undefined }),
@@ -1519,6 +1519,26 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
 
   const scrollToSection = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
   const titleCase = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
+
+  // A story may legitimately have no Character entities yet. Keep every hook
+  // above unconditional, then render an actionable empty state instead of
+  // dereferencing character.id/name throughout the studio UI.
+  if (!character) {
+    return (
+      <section className="card studio3d-empty" aria-labelledby="character-studio-empty-title">
+        <PageHeading
+          eyebrow="PHASE 2 · 3D CHARACTER CREATOR"
+          title="Create a character first"
+          description="The 3D Character Creator needs a character from this story. Create one in Character Lab, then return here to design its appearance, outfit and animations."
+        />
+        <div className="button-row">
+          <Button icon={Plus} variant="primary" onClick={() => { window.location.hash = '#lab'; }}>
+            Open Character Lab
+          </Button>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <>
