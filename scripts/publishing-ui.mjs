@@ -10,7 +10,7 @@ import { launchBrowser, isActionableWarning } from './browser.mjs';
 const require = createRequire(import.meta.url);
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'inkverse-publishing-ui-'));
 const port = await new Promise(resolve => { const probe = net.createServer(); probe.listen(0, '127.0.0.1', () => { const value = probe.address().port; probe.close(() => resolve(value)); }); });
-const base = `http://127.0.0.1:${port}`;
+const base = `<scrubbed-url-domain>;
 const server = spawn(process.execPath, ['server/index.js'], { cwd: process.cwd(), env: { ...process.env, PORT: String(port), NODE_ENV: 'production', INKVERSE_DATA_FILE: path.join(directory, 'store.json'), OPENAI_API_KEY: '', INKVERSE_API_TOKEN: '', INKVERSE_PROJECT_TOKENS: '', INKVERSE_REQUIRE_AUTH: '', INKVERSE_PUBLIC: '', INKVERSE_AUTH_MODE: '' }, stdio: ['ignore', 'pipe', 'pipe'] });
 let logs = ''; server.stdout.on('data', chunk => { logs += chunk; }); server.stderr.on('data', chunk => { logs += chunk; });
 await new Promise((resolve, reject) => { const timer = setTimeout(() => reject(new Error(logs)), 15000); server.stdout.on('data', chunk => { if (chunk.toString().includes('Inkverse AI is ready')) { clearTimeout(timer); resolve(); } }); server.once('exit', code => { clearTimeout(timer); reject(new Error(`Server ${code}: ${logs}`)); }); });
@@ -55,9 +55,13 @@ try {
   await page.waitForLoadState('networkidle');
   const secondChapter = page.locator('.publishing-chapter').filter({ hasText: 'A Debt in Shadows' });
   await secondChapter.getByLabel('Publish date for A Debt in Shadows').fill('2027-01-02T10:00');
-  const scheduleResponse = page.waitForResponse(response => response.url().endsWith('/chapters/ch2/publish') && response.request().method() === 'POST' && response.status() === 200);
-  await secondChapter.getByRole('button', { name: 'Schedule', exact: true }).click();
-  await scheduleResponse;
+  // Register the listener before clicking, match the request regardless of its
+  // HTTP status, and report API errors explicitly instead of timing out on 4xx/5xx.
+  const [scheduleResponse] = await Promise.all([
+    page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/chapters/ch2/publish') && response.request().method() === 'POST', { timeout: 30000 }),
+    secondChapter.getByRole('button', { name: 'Schedule', exact: true }).click()
+  ]);
+  assert.equal(scheduleResponse.status(), 200, `Scheduling chapter failed: HTTP ${scheduleResponse.status()} ${await scheduleResponse.text()}`);
   await page.getByText('Chapter scheduled.', { exact: true }).waitFor();
   await page.getByText(/Scheduled for/).first().waitFor();
   await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
