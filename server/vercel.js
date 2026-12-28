@@ -60,7 +60,7 @@ export function deploymentChecks(env = process.env) {
         auth: 'disabled demo workspace',
         journalKey: 'ephemeral demo',
         storage: 'ephemeral demo (browser snapshot for stories)',
-        cron: 'disabled in demo mode',
+        cron: 'unavailable in demo mode (CRON_SECRET unset)',
       },
     };
   }
