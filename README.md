@@ -166,7 +166,7 @@ Local development remains open by default. For a shared or public deployment, se
 
 Set `INKVERSE_REQUIRE_AUTH=true` or `INKVERSE_PUBLIC=true` to fail startup unless a token is configured. `INKVERSE_ALLOWED_ORIGINS` can list explicitly trusted frontend origins, comma-separated. The default local mode is a single workspace. Account mode adds per-user ownership to the same single-process JSON store; it is not a distributed multi-tenant database. Do not expose an unauthenticated instance to the internet.
 
-GitHub Actions runs dependency installation, typecheck, Node tests, production build, and Playwright regressions on Ubuntu and Windows for pull requests and pushes to `qa/bug-fixes` or `arena/**`.
+GitHub Actions runs dependency installation, typecheck, Node tests, production build, and Playwright regressions on Ubuntu and Windows for pull requests and pushes to `main`, `qa/bug-fixes` or `arena/**`.
 
 ## Accounts and privacy
 
