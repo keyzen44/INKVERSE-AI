@@ -27,16 +27,21 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - name: Browser suites
+        id: browser_tests
         shell: bash
         run: |
           set -o pipefail
           npm run test:ui 2>&1 | tee ui-output.log
       - name: Report browser suite failure
-        if: failure()
+        if: failure() && steps.browser_tests.outcome == 'failure'
         shell: bash
         run: |
           echo "::error::browser suite failed; last output lines follow"
-          tail -n 25 ui-output.log | sed 's/::/:/g' | while IFS= read -r line; do [ -n "$line" ] && printf '::error::%s\n' "$line"; done
+          if [ -f ui-output.log ]; then
+            tail -n 25 ui-output.log | sed 's/::/:/g' | while IFS= read -r line; do [ -n "$line" ] && printf '::error::%s\n' "$line"; done
+          else
+            echo "::warning::Browser test log was not created"
+          fi
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
@@ -70,7 +75,7 @@ jobs:
             "inkverse-qa:${GITHUB_SHA}" >/dev/null
           for attempt in $(seq 1 35); do
             health=$(docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' inkverse-qa)
-            if [ "$health" = healthy ] && body=$(curl --fail --silent --show-error http://127.0.0.1:5173/api/health); then
+            if [ "$health" = healthy ] && body=$(curl --fail --silent --show-error http://<scrubbed-url-domain>/api/health); then
               echo "container health: $health"
               echo "health: $body"
               echo "$body" | grep -q '"ok":true'
@@ -99,16 +104,21 @@ jobs:
       - run: npm run build
       - run: npx playwright install chromium
       - name: Browser suites
+        id: browser_tests
         shell: bash
         run: |
           set -o pipefail
           npm run test:ui 2>&1 | tee ui-output.log
       - name: Report browser suite failure
-        if: failure()
+        if: failure() && steps.browser_tests.outcome == 'failure'
         shell: bash
         run: |
           echo "::error::browser suite failed; last output lines follow"
-          tail -n 25 ui-output.log | sed 's/::/:/g' | while IFS= read -r line; do [ -n "$line" ] && printf '::error::%s\n' "$line"; done
+          if [ -f ui-output.log ]; then
+            tail -n 25 ui-output.log | sed 's/::/:/g' | while IFS= read -r line; do [ -n "$line" ] && printf '::error::%s\n' "$line"; done
+          else
+            echo "::warning::Browser test log was not created"
+          fi
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
