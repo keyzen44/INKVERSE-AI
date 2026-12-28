@@ -8,7 +8,6 @@
   "functions": {
     "api/index.js": {
       "maxDuration": 60,
-      "memory": 1024,
       "includeFiles": [
         "content/**",
         "server/db/migrations/**"
