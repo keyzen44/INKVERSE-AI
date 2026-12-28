@@ -1,5 +1,9 @@
 # Deployment
 
+> A static-only host (including a Vercel deployment that publishes only `dist/`)
+> cannot run the Inkverse API. See [`VERCEL_DEPLOYMENT.md`](VERCEL_DEPLOYMENT.md)
+> before deploying the frontend separately.
+
 For a public installation use the hardened single-host stack:
 [`PRODUCTION_DEPLOYMENT.md`](PRODUCTION_DEPLOYMENT.md) (Caddy TLS,
 PostgreSQL, read-only app container, backups). The sections below document the

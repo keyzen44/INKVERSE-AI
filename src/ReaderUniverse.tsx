@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { BookOpen, Clock3, Flame, History, ListPlus, LoaderCircle, Maximize2, Minimize2, Share2, Star, Trash2, UserPlus, Users } from 'lucide-react';
 import { api } from './api';
+import { parseReaderDiscovery, parseReaderFollowing } from './readerCatalog';
 import { Badge, Button, Field } from './ui';
 
 interface UniverseStory {
@@ -43,7 +44,7 @@ const chapterCount = (story: UniverseStory) => typeof story.chapters === 'number
 
 function UniverseCard({ story, onOpen, reason }: { story: UniverseStory; onOpen: (id: string) => void; reason?: string }) {
   return <button className="reader-universe-card" onClick={() => onOpen(story.id)}>
-    <img src={coverOf(story)} alt={`${story.title} cover`} />
+    <img src={coverOf(story)} alt={`${story.title} cover`} onError={event => { const image = event.currentTarget; if (image.dataset.fallback !== 'true') { image.dataset.fallback = 'true'; image.src = '/assets/cover.jpg'; } }} />
     <span className="reader-universe-card-copy">
       <strong>{story.title}</strong>
       <small>{story.genre} · by {story.author}</small>
@@ -53,31 +54,38 @@ function UniverseCard({ story, onOpen, reason }: { story: UniverseStory; onOpen:
   </button>;
 }
 
-export function DiscoveryUniverse({ onOpen, onCategory, notify, sessionReady }: {
+export function DiscoveryUniverse({ onOpen, onCategory, notify, sessionReady, suppressError = false }: {
   onOpen: (id: string) => void;
   onCategory: (name: string) => void;
   notify: (message: string, type?: string) => void;
   sessionReady: boolean;
+  suppressError?: boolean;
 }) {
   const [data, setData] = useState<Discovery | null>(null);
   const [following, setFollowing] = useState<FollowingFeed | null>(null);
   const [error, setError] = useState('');
   const [openAuthor, setOpenAuthor] = useState<string | null>(null);
+  const requestId = useRef(0);
 
   const load = useCallback(async () => {
+    const id = ++requestId.current;
     try {
       const [discovery, feed] = await Promise.all([
-        api<Discovery>('/reader/discover'),
-        sessionReady ? api<FollowingFeed>('/reader/following').catch(() => null) : Promise.resolve(null),
+        api<unknown>('/reader/discover').then(value => parseReaderDiscovery<UniverseStory>(value)),
+        sessionReady ? api<unknown>('/reader/following').then(value => parseReaderFollowing<UniverseStory>(value)).catch(() => null) : Promise.resolve(null),
       ]);
-      setData(discovery);
-      setFollowing(feed);
+      if (id !== requestId.current) return;
+      setData(discovery as Discovery);
+      setFollowing(feed as FollowingFeed | null);
       setError('');
-    } catch (e: any) { setError(e.message || 'Discovery is temporarily unavailable.'); }
+    } catch (e: any) {
+      if (id !== requestId.current) return;
+      setError(e.message || 'Discovery is temporarily unavailable.');
+    }
   }, [sessionReady]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load(); return () => { requestId.current += 1; }; }, [load]);
 
-  if (error) return <p className="info-banner" role="alert">{error}</p>;
+  if (error) return suppressError ? null : <div className="reader-error" role="alert"><p>{error}</p><Button onClick={() => void load()}>Try again</Button></div>;
   if (!data) return <p className="muted" role="status"><LoaderCircle size={16} className="spin" /> Loading the reader universe…</p>;
 
   return <div className="reader-universe">

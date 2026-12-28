@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Copy, History, KeyRound, MessageSquare, PencilLine, Plus, Send, Trash2, Users, X } from 'lucide-react';
-import { api } from './api';
+import { api, apiUrl } from './api';
 import { useApp } from './context';
 import { Badge, Button, Field, PageHeading } from './ui';
 
@@ -87,7 +87,7 @@ export default function RoomsPage() {
     const beatTimer = window.setInterval(() => void beat(), 12000);
     const pollTimer = window.setInterval(() => { void loadPresence(roomId); void loadRoom(roomId).catch(() => undefined); }, 5000);
     try {
-      const source = new EventSource(`/api/rooms/${roomId}/events`, { withCredentials: true });
+      const source = new EventSource(apiUrl(`/rooms/${roomId}/events`), { withCredentials: true });
       sourceRef.current = source;
       source.onmessage = event => {
         try {

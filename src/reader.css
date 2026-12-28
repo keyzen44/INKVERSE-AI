@@ -156,3 +156,25 @@ html[data-reader-focus="true"] .reader-reading-tools{border-bottom:0}
 .publishing-editor{display:flex;flex-direction:column;gap:10px;padding:12px;border:1px solid var(--border,#303247);border-radius:9px}
 .publishing-editor textarea{font-family:Georgia,serif;line-height:1.65}
 @media(max-width:650px){.publishing-chapter{flex-direction:column}.publishing-chapter-actions{justify-content:stretch}.publishing-chapter-actions input[type=datetime-local]{max-width:none;width:100%}.publishing-chapter-actions .button{width:100%}}
+
+/* Public-library error state: one message, one retry, never a second banner. */
+.reader-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 13px 15px;
+  margin-bottom: 16px;
+  color: #f2c7d4;
+  background: #37232d;
+  border: 1px solid #714052;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.reader-error p { min-width: 0; }
+.reader-error .button { flex-shrink: 0; }
+@media (max-width: 600px) {
+  .reader-error { align-items: flex-start; flex-direction: column; }
+}
+:root[data-theme=light] .reader-error { color: #8a2942; background: #fdf0f3; border-color: #e7b6c2; }

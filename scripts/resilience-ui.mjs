@@ -33,6 +33,33 @@ try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const pageErrors = []; page.on('pageerror', error => pageErrors.push(error.message));
 
+  // Static-host failure: Vercel serves index.html for unknown paths. A frontend-only
+  // deployment must explain that the API is missing instead of showing a generic error.
+  await page.route('**/api/health', route => route.fulfill({ status: 404, contentType: 'text/html', body: '<!doctype html><title>404: NOT_FOUND</title><h1>404: NOT_FOUND</h1>' }));
+  await page.goto(`${base}/#overview`, { waitUntil: 'domcontentloaded' });
+  const missingApi = page.getByText('The Inkverse server is not reachable from this page.', { exact: false });
+  await missingApi.waitFor({ timeout: 20000 }).catch(() => {});
+  check('static-only deployment explains the missing API', await missingApi.isVisible().catch(() => false), (await missingApi.textContent().catch(() => '')) || 'message not shown');
+  check('static-only deployment offers a retry action', await page.getByRole('button', { name: 'Try again', exact: true }).isVisible().catch(() => false));
+  await page.unroute('**/api/health');
+
+  // Account status must not be reported as "disabled" when the API is unreachable.
+  await page.route('**/api/account/status', route => route.fulfill({ status: 404, contentType: 'text/html', body: '<!doctype html><title>404: NOT_FOUND</title>' }));
+  await page.goto(`${base}/#account`, { waitUntil: 'domcontentloaded' });
+  const accountUnavailable = page.getByText('Account server unavailable.', { exact: false });
+  await accountUnavailable.waitFor({ timeout: 20000 }).catch(() => {});
+  check('account page reports an unreachable server', await accountUnavailable.isVisible().catch(() => false));
+  check('account page does not claim accounts are disabled when the API is missing', (await page.getByText('Accounts are disabled in this local workspace.', { exact: false }).count()) === 0);
+  await page.unroute('**/api/account/status');
+
+  // A failed discovery request must not be presented as an empty library.
+  await page.route('**/api/reader?*', route => route.fulfill({ status: 404, contentType: 'text/html', body: '<!doctype html><title>404: NOT_FOUND</title>' }));
+  await page.goto(`${base}/#reader`, { waitUntil: 'domcontentloaded' });
+  await page.getByText('The Inkverse server is not reachable from this page.', { exact: false }).first().waitFor({ timeout: 20000 }).catch(() => {});
+  check('failed reader request shows the API error', await page.getByText('The Inkverse server is not reachable from this page.', { exact: false }).first().isVisible().catch(() => false));
+  check('failed reader request does not claim the library is empty', (await page.getByText('No stories found', { exact: false }).count()) === 0);
+  await page.unroute('**/api/reader?*');
+
   // Loading state: hold the story list, then verify the app explains itself.
   await page.route('**/api/novels', async route => { await new Promise(resolve => setTimeout(resolve, 900)); await route.continue(); });
   await page.goto(`${base}/#overview`, { waitUntil: 'domcontentloaded' });
