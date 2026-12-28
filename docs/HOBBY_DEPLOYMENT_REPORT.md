@@ -33,7 +33,7 @@ tokens.
 | 3 | Configure React + Vite for Vercel Hobby | **PASS** | Existing `vercel.json` is Hobby-compatible; no paid build/host. Build succeeds locally and on Vercel. |
 | 4 | Adapt backend endpoints to Vercel Serverless Functions | **PASS** | One Function re-exports the existing Express app (`api/index.js`); `server/vercel.js` restores `/api/*` paths. No route rewrite of business logic. |
 | 5 | Remove dependencies on a persistent Node process | **PASS** | Serverless mode does not listen; `INKVERSE_JOBS=off`; persistence adapter uses request-scoped Function execution. The Vercel daily cron returns 503 until `CRON_SECRET` is configured; no job state is claimed. |
-| 6 | Implement clearly labelled browser-local demo mode | **PASS** | `server/demo.js`, `src/demo.ts`, `src/DemoBanner.tsx`; permanent banner **“HOBBY DEMO · NO CLOUD STORAGE”**; only public `novels` are snapshotted. |
+| 6 | Implement clearly labelled browser-local demo mode | **PASS** | `server/demo.js`, `src/demo.ts`, `src/DemoBanner.tsx`; permanent banner **“HOBBY DEMO · BROWSER COPY, NOT CLOUD STORAGE”**; only public `novels` are snapshotted. |
 | 7 | Preserve existing project data | **PASS (scoped)** | No database, files, user data or repository seed files are deleted or overwritten. Demo starts from the seeded Originals; the snapshot contains stories only. This does not make demo data durable. |
 | 8 | Enable the existing local AI engine where compatible | **PASS (local)** | Demo `/api/health` reports `provider:"local"`; built-in local text generation remains available through the existing API. Remote OpenAI/Ollama/ComfyUI was not configured and is **not** claimed. |
 | 9 | API health checks | **PASS** | `/api/health` and `/api/health/ready` return 200 with `mode:"demo"`; durable deployments report configured/unavailable states; opt-out returns the actionable 503. |
@@ -110,8 +110,8 @@ All results are from this working tree / commit `61861ec` unless marked otherwis
 
 - It **does** let a browser load the seeded public stories, read them, and use the
   local engine without a database or paid service.
-- It **does not** provide cloud persistence. The Function’s `/tmp` store is
-  temporary; browser `localStorage` is only a per-browser copy.
+- It **does not** provide cloud persistence or privacy. The Function’s `/tmp` store is
+  temporary and shared by visitors; browser `localStorage` is only a per-browser copy.
 - It **does not** provide accounts, email verification/recovery, durable journal
   encryption keys, durable uploads, scheduled jobs, or multi-user isolation.
 - The demo is **public and shared**; two browsers can overwrite the same temporary

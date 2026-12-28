@@ -11,10 +11,11 @@ export default function DemoBanner() {
   if (!demo) return null;
   return (
     <aside className="demo-banner" role="status" aria-live="polite">
-      <strong>HOBBY DEMO · NO CLOUD STORAGE</strong>
+      <strong>HOBBY DEMO · BROWSER COPY, NOT CLOUD STORAGE</strong>
       <span>
-        Stories are restored only from this browser and the temporary Vercel instance. They can reset when
-        it sleeps or another instance serves the request. Accounts, email, and durable uploads are unavailable.
+        Stories live in a shared temporary Vercel instance and a copy in this browser. Other visitors may
+        see them, and edits can reset when it sleeps or another instance serves the request. Accounts,
+        email, and durable uploads are unavailable.
       </span>
     </aside>
   );

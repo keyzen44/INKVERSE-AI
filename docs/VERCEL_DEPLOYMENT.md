@@ -27,8 +27,9 @@ with the seeded INKVERSE Originals and the built-in local text engine.
   email, recovery, journal-at-rest key, or durable object storage.
 - The browser keeps a snapshot of the public story document in `localStorage`
   (`inkverse.demo.snapshot.v1`) and restores it after a function cold start.
-  The visible banner says **“Hobby demo · no cloud storage”**; this is not cloud
-  persistence and must not be presented as such.
+  The visible banner says **“Hobby demo · browser copy, not cloud storage”** and
+  warns that the temporary instance is shared and may be visible to other
+  visitors; this is not cloud persistence and must not be presented as such.
 - The snapshot contains only `novels`; it never contains accounts, sessions,
   journals, files, or tokens. `/api/demo/export` and `/api/demo/import` are
   available only in demo mode, are same-origin, and validate the story shape.
