@@ -11,6 +11,7 @@ test('CI workflow uses a real local health URL and runs syntax validation before
   assert.ok(workflow.includes('npm run check:syntax'), 'CI must validate JavaScript syntax');
   assert.ok(workflow.includes('id: browser_tests'), 'the browser step needs an id so reporting only runs for browser failures');
   assert.ok(!/printf '::error::%s/.test(workflow), 'successful browser output must never be re-emitted as error annotations');
+  assert.ok(workflow.includes("grep -m1 '^FAIL '"), 'the failure annotation must name the suite that actually failed');
 });
 
 test('browser suites run one named process at a time instead of an opaque shell chain', () => {

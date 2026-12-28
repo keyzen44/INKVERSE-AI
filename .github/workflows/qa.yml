@@ -38,7 +38,15 @@ jobs:
         if: failure() && steps.browser_tests.outcome == 'failure'
         shell: bash
         run: |
-          echo "::error::Browser suite failed. See Browser suites step and ui-output.log artifact for the actual failure."
+          failure=""
+          if [ -f ui-output.log ]; then
+            failure=$(grep -m1 '^FAIL ' ui-output.log | sed 's/::/:/g' || true)
+          fi
+          if [ -n "$failure" ]; then
+            echo "::error::$failure"
+          else
+            echo "::error::Browser suites failed before a suite reported FAIL; see the Browser suites step and artifact."
+          fi
           if [ -f ui-output.log ]; then
             echo "Last 60 log lines (informational, not error annotations):"
             tail -n 60 ui-output.log | sed 's/::/:/g'
@@ -120,7 +128,15 @@ jobs:
         if: failure() && steps.browser_tests.outcome == 'failure'
         shell: bash
         run: |
-          echo "::error::Browser suite failed. See Browser suites step and ui-output.log artifact for the actual failure."
+          failure=""
+          if [ -f ui-output.log ]; then
+            failure=$(grep -m1 '^FAIL ' ui-output.log | sed 's/::/:/g' || true)
+          fi
+          if [ -n "$failure" ]; then
+            echo "::error::$failure"
+          else
+            echo "::error::Browser suites failed before a suite reported FAIL; see the Browser suites step and artifact."
+          fi
           if [ -f ui-output.log ]; then
             echo "Last 60 log lines (informational, not error annotations):"
             tail -n 60 ui-output.log | sed 's/::/:/g'
