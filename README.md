@@ -170,7 +170,7 @@ GitHub Actions runs dependency installation, typecheck, Node tests, production b
 
 ## Accounts and privacy
 
-Set `INKVERSE_AUTH_MODE=accounts` to enable registration, login, logout, profiles, roles (Writer, Reader, Both), password recovery, and per-user story ownership. Sessions use HttpOnly, SameSite cookies; passwords use salted scrypt and session/recovery tokens are hashed. The local open workspace remains available when account mode is off. Existing unowned stories stay accessible to workspace administrators; set `INKVERSE_LEGACY_OWNER_EMAIL` before the matching account registers if you want to claim legacy stories explicitly.
+Set `INKVERSE_AUTH_MODE=accounts` to enable registration, login, logout, profiles, roles (Writer, Reader, Both), password recovery, and per-user story ownership. Sessions use HttpOnly, SameSite cookies; passwords use salted scrypt and session/recovery tokens are hashed. The local open workspace remains available when account mode is off. Existing unowned stories stay accessible to workspace administrators; set `INKVERSE_LEGACY_OWNER_EMAIL` before the matching account registers; ownerless stories transfer only after that account's email is verified.
 
 Configure SMTP variables for password recovery email. `INKVERSE_DEV_RECOVERY=true` exposes recovery tokens only in non-production development and is intended solely for local testing. Never enable it publicly.
 

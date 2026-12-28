@@ -100,6 +100,18 @@ export function removeAccountData(data, account) {
 export function attachAccounts(app, store) {
   const rate = new Map();
   const limit = req => { const key = req.ip || 'local'; const now = Date.now(); const entry = rate.get(key); if (!entry || entry.until <= now) { rate.set(key, { count: 1, until: now + 900000 }); } else if (entry.count >= 30) throw fail(429, 'Too many account attempts. Please try again in 15 minutes.'); else entry.count++; for (const [id, item] of rate) if (item.until <= now) rate.delete(id); };
+  const legacyOwnerEmail = () => process.env.INKVERSE_LEGACY_OWNER_EMAIL?.trim().toLowerCase() || '';
+  /**
+   * Claim ownerless legacy stories only after the matching email has been
+   * verified. Registering the address proves nothing about mailbox control.
+   */
+  const claimLegacyStories = user => {
+    if (!user || user.verified !== true || !legacyOwnerEmail() || user.email !== legacyOwnerEmail()) return false;
+    let claimed = 0;
+    for (const novel of store.data.novels) if (!novel.ownerId) { novel.ownerId = user.id; claimed += 1; }
+    if (claimed) store.save();
+    return claimed > 0;
+  };
   const createSession = (req, res, user) => { const raw = token(); store.data.sessions.push({ hash: hash(raw), userId: user.id, created: new Date().toISOString(), expires: Date.now() + 7 * 86400000 }); store.data.sessions = store.data.sessions.filter(s => s.expires > Date.now()); store.save(); setCookie(req, res, raw); };
   const logged = req => { if (!req.inkverseAuth?.user) throw fail(401, 'Sign in to continue.'); return req.inkverseAuth.user; };
   const accountsEnabled = () => process.env.INKVERSE_AUTH_MODE === 'accounts';
@@ -115,7 +127,7 @@ export function attachAccounts(app, store) {
     const credentials = await makePassword(pass); if (store.data.accounts.some(user => user.email === address)) throw fail(409, 'An account with this email already exists.');
     const penRaw = req.body?.penName; if (penRaw !== undefined && (typeof penRaw !== 'string' || penRaw.length > 80)) throw fail(400, 'Pen name must be 80 characters or fewer.');
     const user = { id: `user-${crypto.randomUUID()}`, email: address, name: display, penName: String(penRaw || '').trim(), role: selectedRole, bio: '', verified: false, created: new Date().toISOString(), ...credentials };
-    store.data.accounts.push(user); const legacy = process.env.INKVERSE_LEGACY_OWNER_EMAIL?.trim().toLowerCase(); if (legacy === address) for (const novel of store.data.novels) if (!novel.ownerId) novel.ownerId = user.id;
+    store.data.accounts.push(user);
     const verificationToken = await issueVerification(user); createSession(req, res, user); res.status(201).json({ user: publicUser(user), ...(devTokenExposed() ? { developmentVerificationToken: verificationToken } : {}) });
   }));
   app.post('/api/account/login', handle(async (req, res) => {
@@ -125,10 +137,11 @@ export function attachAccounts(app, store) {
     if (!user) { await scrypt('invalid-account-password', 'inkverse-dummy-salt', 64); throw fail(401, 'Email or password is incorrect.'); }
     if (!await matches(user, supplied)) throw fail(401, 'Email or password is incorrect.');
     if (process.env.INKVERSE_REQUIRE_VERIFIED === 'true' && user.verified === false) throw fail(403, 'Verify your email address before signing in. Check your inbox or resend the verification email.');
+    claimLegacyStories(user);
     createSession(req, res, user); res.json({ user: publicUser(user) });
   }));
   app.post('/api/account/logout', handle((req, res) => { const raw = cookie(req, cookieName); if (raw) store.data.sessions = store.data.sessions.filter(s => s.hash !== hash(raw)); store.save(); setCookie(req, res, ''); res.json({ ok: true }); }));
-  app.post('/api/account/verify', handle(async (req, res) => { enabled(); limit(req); const raw = req.body?.token; if (typeof raw !== 'string' || !/^[a-f0-9]{64}$/.test(raw)) throw fail(400, 'Invalid or expired verification link.'); store.data.emailVerifications = store.data.emailVerifications || []; const entry = store.data.emailVerifications.find(v => v.hash === hash(raw) && v.expires > Date.now()); if (!entry) throw fail(400, 'Invalid or expired verification link.'); const user = store.data.accounts.find(u => u.id === entry.userId); if (!user) throw fail(400, 'Invalid or expired verification link.'); user.verified = true; store.data.emailVerifications = store.data.emailVerifications.filter(v => v.userId !== user.id); store.save(); res.json({ ok: true, verified: true }); }));
+  app.post('/api/account/verify', handle(async (req, res) => { enabled(); limit(req); const raw = req.body?.token; if (typeof raw !== 'string' || !/^[a-f0-9]{64}$/.test(raw)) throw fail(400, 'Invalid or expired verification link.'); store.data.emailVerifications = store.data.emailVerifications || []; const entry = store.data.emailVerifications.find(v => v.hash === hash(raw) && v.expires > Date.now()); if (!entry) throw fail(400, 'Invalid or expired verification link.'); const user = store.data.accounts.find(u => u.id === entry.userId); if (!user) throw fail(400, 'Invalid or expired verification link.'); user.verified = true; store.data.emailVerifications = store.data.emailVerifications.filter(v => v.userId !== user.id); store.save(); claimLegacyStories(user); res.json({ ok: true, verified: true }); }));
   app.post('/api/account/resend-verification', handle(async (req, res) => { enabled(); limit(req); const user = logged(req); if (user.verified !== false) return res.json({ ok: true, verified: true }); const raw = await issueVerification(user); res.json({ ok: true, ...(devTokenExposed() ? { developmentToken: raw } : {}) }); }));
   app.post('/api/account/logout-all', handle((req, res) => { const user = logged(req); store.data.sessions = store.data.sessions.filter(s => s.userId !== user.id); store.save(); setCookie(req, res, ''); res.json({ ok: true }); }));
   app.get('/api/account/sessions', handle((req, res) => { const user = logged(req); const current = hash(cookie(req, cookieName) || ''); res.json({ sessions: store.data.sessions.filter(s => s.userId === user.id).sort((a, b) => (b.created || '').localeCompare(a.created || '')).map(s => ({ hashPrefix: s.hash.slice(0, 8), current: s.hash === current, created: s.created || null, expires: s.expires })) }); }));
