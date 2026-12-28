@@ -127,6 +127,7 @@ export default async function handler(req, res) {
     // reported so an operator can fix the Vercel environment.
     return sendJson(res, 503, {
       error: 'Inkverse AI is not configured for this deployment. Add the missing Vercel environment variables and redeploy.',
+      code: 'deployment_unconfigured',
       missing: configuration.missing,
       checks: configuration.checks,
     });

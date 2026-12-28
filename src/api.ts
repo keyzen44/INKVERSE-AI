@@ -73,7 +73,20 @@ export async function api<T = any>(url: string, options: RequestInit = {}): Prom
   if (response.status === 204) return {} as T;
   const data = await payload(response);
   if (!response.ok) {
-    throw new ApiFailure(data?.error || 'Something went wrong. Please try again.', response.status, data?.code || 'api_error', data);
+    // A serverless deployment can be missing its database/session secrets.
+    // Surface the variable *names* the API already reports so the operator can
+    // repair the deployment without digging through function logs. Values are
+    // never included in this response.
+    const missing = data?.code === 'deployment_unconfigured' && Array.isArray(data.missing)
+      ? data.missing.filter((item: unknown) => typeof item === 'string').slice(0, 8)
+      : [];
+    const message = data?.error || 'Something went wrong. Please try again.';
+    throw new ApiFailure(
+      missing.length ? `${message} Missing: ${missing.join(', ')}.` : message,
+      response.status,
+      data?.code || 'api_error',
+      data,
+    );
   }
   return data as T;
 }

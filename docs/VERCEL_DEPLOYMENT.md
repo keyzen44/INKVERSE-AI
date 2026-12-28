@@ -94,6 +94,13 @@ Preview (names only; never commit values):
 runner). The daily Vercel Cron invokes the same `runDueJobs` logic through
 `GET /api/cron/jobs` and requires `Authorization: Bearer $CRON_SECRET`.
 
+
+When a required variable is absent, the Function returns HTTP 503 with
+`code: "deployment_unconfigured"` and a `missing` array. The workspace error
+screen now displays those **variable names** (never values) so an operator can
+repair the project without searching function logs. The API remains gated until
+the configuration is complete; this is not bypassed for previews.
+
 ## Provision the database and run migrations
 
 1. With owner approval, add a PostgreSQL integration to the Vercel project and
