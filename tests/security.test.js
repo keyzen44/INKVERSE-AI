@@ -387,3 +387,22 @@ test('500 diagnostics log request metadata and a stack without secrets or story 
   assert.ok(!logged.includes(secret), 'provider secret is redacted');
   assert.ok(!logged.includes('private manuscript sentence'), 'story/error text is not logged');
 });
+
+test('workspace-wide AI usage is visible only to an administrator', { timeout: 120000 }, async () => {
+  const server = await start({ INKVERSE_AUTH_MODE: 'accounts', INKVERSE_API_TOKEN: 'qa-admin-token' }, {
+    novels: [], accounts: [], sessions: [], passwordResets: [], emailVerifications: [],
+    aiUsage: { openai: { requests: 11, inputTokens: 100, outputTokens: 50, estimatedCostUsd: 0.42 } },
+    aiUsageByUser: { 'user-qa': { requests: 2, inputTokens: 5, outputTokens: 3, estimatedCostUsd: 0.01 } },
+  });
+  const registered = await request(server, '/account/register', { method: 'POST', body: { email: 'usage-reader@example.com', name: 'Usage Reader', password: 'correct-horse-42' } });
+  assert.equal(registered.status, 201);
+  const cookie = registered.headers.get('set-cookie')?.split(';')[0];
+  const member = await request(server, '/providers/status', { headers: { Cookie: cookie } });
+  assert.equal(member.status, 200);
+  assert.equal(member.data.persistedUsage, undefined, 'a signed-in reader never receives workspace spend');
+  assert.equal(member.data.yourUsage, null, 'per-user usage remains available');
+  const admin = await request(server, '/providers/status', { headers: { Cookie: cookie }, token: 'qa-admin-token' });
+  assert.equal(admin.status, 200);
+  assert.equal(admin.data.persistedUsage.openai.requests, 11, 'an administrator still receives the operator view');
+  assert.equal(admin.data.persistedUsage.openai.estimatedCostUsd, 0.42);
+});
