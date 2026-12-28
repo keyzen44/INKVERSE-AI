@@ -43,6 +43,44 @@ jobs:
           path: artifacts/
           if-no-files-found: ignore
 
+  docker:
+    # Regression guard for the runtime image: the two-stage Dockerfile must
+    # include the manuscripts read by server/originals/index.js at boot, and
+    # the image must report healthy against a genuinely empty data volume.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Build runtime image
+        run: docker build --tag inkverse-qa:${GITHUB_SHA} .
+      - name: Boot from an empty volume and poll /api/health
+        shell: bash
+        run: |
+          set -euo pipefail
+          volume="inkverse-qa-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          docker volume create "$volume" >/dev/null
+          cleanup() {
+            docker rm -f inkverse-qa >/dev/null 2>&1 || true
+            docker volume rm -f "$volume" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker run --detach --name inkverse-qa --publish 5173:5173 \
+            --mount type=volume,src="$volume",dst=/app/data \
+            "inkverse-qa:${GITHUB_SHA}" >/dev/null
+          for attempt in $(seq 1 35); do
+            health=$(docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' inkverse-qa)
+            if [ "$health" = healthy ] && body=$(curl --fail --silent --show-error http://127.0.0.1:5173/api/health); then
+              echo "container health: $health"
+              echo "health: $body"
+              echo "$body" | grep -q '"ok":true'
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::container did not become healthy from an empty volume"
+          docker logs inkverse-qa
+          exit 1
+
   windows:
     runs-on: windows-latest
     # Windows runners are ~3x slower at process spawning; the suite is still bounded
