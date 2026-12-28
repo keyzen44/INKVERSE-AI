@@ -1,4 +1,5 @@
 import type { Story } from './types';
+import { markDemoMutation } from './demo';
 
 const tokenKey = 'inkverse.apiToken';
 let memoryToken = '';
@@ -70,7 +71,8 @@ const headers = (extra?: HeadersInit): HeadersInit => {
 
 export async function api<T = any>(url: string, options: RequestInit = {}): Promise<T> {
   const response = await request(url, options);
-  if (response.status === 204) return {} as T;
+  const mutating = String(options.method || 'GET').toUpperCase() !== 'GET';
+  if (response.status === 204) { if (mutating) markDemoMutation(); return {} as T; }
   const data = await payload(response);
   if (!response.ok) {
     // A serverless deployment can be missing its database/session secrets.
@@ -88,6 +90,7 @@ export async function api<T = any>(url: string, options: RequestInit = {}): Prom
       data,
     );
   }
+  if (mutating) markDemoMutation();
   return data as T;
 }
 

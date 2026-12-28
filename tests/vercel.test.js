@@ -91,6 +91,23 @@ test('deploymentChecks names missing configuration without exposing values', () 
   assert.equal(auto.checks.storage, 'postgres');
 });
 
+test('Hobby deployments without persistence are explicitly classified as demo', () => {
+  const demo = deploymentChecks({ VERCEL: '1' });
+  assert.equal(demo.ok, true);
+  assert.equal(demo.mode, 'demo');
+  assert.equal(demo.demo, true);
+  assert.deepEqual(demo.missing, []);
+  assert.match(JSON.stringify(demo), /not cloud persistence/i);
+
+  const optedOut = deploymentChecks({ VERCEL: '1', INKVERSE_DEMO_MODE: 'false' });
+  assert.equal(optedOut.ok, false);
+  assert.ok(optedOut.missing.some(item => item.includes('DATABASE_URL')));
+
+  const databaseWithoutAuth = deploymentChecks({ VERCEL: '1', DATABASE_URL: 'postgres://user:pass@example/db' });
+  assert.equal(databaseWithoutAuth.ok, false);
+  assert.ok(databaseWithoutAuth.missing.some(item => item.includes('INKVERSE_AUTH_MODE')));
+});
+
 test('prepareVercelEnvironment uses /tmp, disables jobs and trusts the Vercel proxy', () => {
   const env = {};
   prepareVercelEnvironment(env);

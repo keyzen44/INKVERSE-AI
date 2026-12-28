@@ -41,9 +41,11 @@ import { log, requestLogger } from './log.js';
 import { providerStatus, textProviderConfig, imageProviderConfig, setUsageSink, providerConnectionTest } from './providers.js';
 import { postgresEnabled, createPostgresBackendFromEnv } from './postgres.js';
 import { isServerless, persistenceMiddleware, cronJobsHandler } from './runtime.js';
+import { attachDemo, demoEnabled } from './demo.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const serverless = isServerless();
+const demoMode = demoEnabled();
 const app = express();
 const server = http.createServer(app);
 const store = new Store();
@@ -110,6 +112,7 @@ attachMonetization(app, store);
 attachCharacters(app, store);
 attachFiles(app, store, storage);
 attachImageStudio(app, store, storage);
+if (demoMode) attachDemo(app, store);
 const route = fn => (req, res, next) => Promise.resolve().then(() => { validateRequest(req, store); if (req.method === 'DELETE' || req.route.path.endsWith('/promote') || req.route.path.endsWith('/graph/reset')) store.backup(); return new Promise((resolve, reject) => { guardAi(req, res, error => error ? reject(error) : resolve()); }).then(() => Promise.resolve(fn(req, res)).then(value => { req.inkverseAiRelease?.(); return value; }, error => { req.inkverseAiRelease?.(false); throw error; })); }).catch(next);
 const get = req => { const novel = store.novel(req.params.id); const branch = store.branch(novel, req.body?.branchId || req.query.branchId); return { novel, branch, data: branch.data }; };
 const required = (value, message) => { if (!value || !String(value).trim()) throw Object.assign(new Error(message), { status: 400 }); return String(value).trim(); };
@@ -119,8 +122,8 @@ const clearAvatar = (data, asset, entityId = asset.entityId) => { for (const ent
 const linkAsset = (data, asset, entityId) => { if (asset.entityId && asset.entityId !== entityId) clearAvatar(data, asset); asset.entityId = entityId || null; if (asset.entityId) find(data.entities, asset.entityId, 'Entity').avatar = asset.url; };
 const snapshot = (novel, branch) => { initializePositions(branch.data); syncKnowledge(branch.data); return ({ ...novel, branches: novel.branches.map(({ data, ...b }) => b), branchId: branch.id, branchName: branch.name, branchStatus: branch.status, data: branch.data, conflicts: detectConflicts(branch.data), stats: { entities: branch.data.entities.length, characters: branch.data.entities.filter(e => e.type === 'Character').length, relationships: branch.data.relationships.filter(r => r.status === 'approved').length, suggestions: branch.data.relationships.filter(r => r.status === 'suggested').length, chapters: branch.data.chapters.length, secrets: branch.data.secrets.length, branches: novel.branches.filter(b => b.status !== 'archived').length, words: branch.data.chapters.reduce((sum, c) => sum + (c.content || '').split(/\s+/).filter(Boolean).length, 0) } }); };
 
-app.get('/api/health', (_req, res) => res.json({ ok: true, provider: textProviderConfig().id === 'local' ? 'local' : textProviderConfig().id, imageProvider: imageProviderConfig().id, database: postgresEnabled() ? 'postgres' : 'json', storage: storageConfig().provider, version: '1.0.0' }));
-app.get('/api/health/ready', async (_req, res) => { const checks = { store: 'ok', database: postgresEnabled() ? 'postgres' : 'json' }; try { if (store.postgres) await Promise.race([store.postgres.ping(), new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 2000))]); } catch { checks.database = 'unavailable'; return res.status(503).json({ ok: false, checks }); } res.json({ ok: true, checks }); });
+app.get('/api/health', (_req, res) => res.json({ ok: true, mode: demoMode ? 'demo' : 'configured', demo: demoMode, provider: textProviderConfig().id === 'local' ? 'local' : textProviderConfig().id, imageProvider: imageProviderConfig().id, database: demoMode ? 'ephemeral' : postgresEnabled() ? 'postgres' : 'json', storage: demoMode ? 'demo' : storageConfig().provider, version: '1.0.0' }));
+app.get('/api/health/ready', async (_req, res) => { const checks = { store: 'ok', mode: demoMode ? 'demo' : 'configured', database: demoMode ? 'ephemeral' : postgresEnabled() ? 'postgres' : 'json' }; try { if (store.postgres) await Promise.race([store.postgres.ping(), new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 2000))]); } catch { checks.database = 'unavailable'; return res.status(503).json({ ok: false, checks }); } res.json({ ok: true, checks }); });
 app.get('/api/providers/status', (req, res) => { if (!req.inkverseAuth?.admin && !req.inkverseAuth?.user) return res.status(401).json({ error: 'Sign in to view provider status.' }); res.json({ ...providerStatus(), persistedUsage: store.data.aiUsage || {}, yourUsage: store.data.aiUsageByUser?.[req.inkverseAuth?.identity || 'local'] || null, database: postgresEnabled() ? 'postgres' : 'json', storage: storageConfig().provider }); });
 app.get('/api/jobs/status', (req, res) => { if (!req.inkverseAuth?.admin && !req.inkverseAuth?.user) return res.status(401).json({ error: 'Sign in to view job status.' }); res.json(jobsStatus(store, jobTimer?.every)); });
 const providerTestHits = new Map();
@@ -220,7 +223,8 @@ async function initializePersistence() {
     return;
   }
   if (storage.provider === 'postgres') throw new Error('PostgreSQL object storage is selected but DATABASE_URL is missing.');
-  if (serverless) log.warn('Inkverse AI is running without DATABASE_URL; data is ephemeral. Set DATABASE_URL before using this deployment.');
+  if (demoMode) log.warn('Inkverse AI is running in Hobby demo mode: seeded stories are temporary and browser-local snapshots are not cloud persistence.');
+  else if (serverless) log.warn('Inkverse AI is running without DATABASE_URL; data is ephemeral. Set DATABASE_URL before using this deployment.');
 }
 
 /** Always resolves, so the handler can return a controlled 503. */

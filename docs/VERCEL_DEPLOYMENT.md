@@ -15,7 +15,36 @@ Browser
                                  └─ PostgreSQL or S3 object storage
 ```
 
-## Why a database is mandatory on Vercel
+## Zero-config Hobby demo (no paid services)
+
+On Vercel Hobby with **no** `DATABASE_URL`/`POSTGRES_URL` and no auth token or
+`INKVERSE_AUTH_MODE=accounts`, `server/vercel.js` classifies the deployment as
+an explicitly labelled **demo** instead of returning a 503. The site then loads
+with the seeded INKVERSE Originals and the built-in local text engine.
+
+- `/api/health` returns `{"ok":true,"mode":"demo","demo":true,...}`.
+- `/api/account/status` reports accounts disabled. There is no cloud login,
+  email, recovery, journal-at-rest key, or durable object storage.
+- The browser keeps a snapshot of the public story document in `localStorage`
+  (`inkverse.demo.snapshot.v1`) and restores it after a function cold start.
+  The visible banner says **“Hobby demo · no cloud storage”**; this is not cloud
+  persistence and must not be presented as such.
+- The snapshot contains only `novels`; it never contains accounts, sessions,
+  journals, files, or tokens. `/api/demo/export` and `/api/demo/import` are
+  available only in demo mode, are same-origin, and validate the story shape.
+- The demo is a **shared temporary instance**: two browsers can overwrite the
+  same demo instance, and its `/tmp` data can reset when Vercel sleeps, scales,
+  or serves a new instance. Browser snapshots recover the last saved copy, but
+  they do not make the deployment multi-user or durable.
+- Set `INKVERSE_DEMO_MODE=false` to opt out and return to the strict 503
+  configuration check. A real database or configured auth always disables demo
+  mode; demo mode is not an authentication bypass.
+
+This mode is the zero-cost answer to “the site must load on Hobby”. For durable
+accounts, journals, and uploads, use the configured path below with an approved
+PostgreSQL integration.
+
+## Why a database is required for lasting data
 
 Vercel Functions have an ephemeral filesystem (`/tmp`). Accounts, stories,
 sessions, journals, uploads and AI job state must not live there. With
@@ -29,12 +58,13 @@ sessions, journals, uploads and AI job state must not live there. With
 - 3D models over 3 MB are uploaded in chunks so each request stays below
   Vercel's 4.5 MB body limit.
 
-The server refuses to claim readiness when persistence is not configured. A
-missing `DATABASE_URL` is reported by `/api/health` / `/api/health/ready` and
-all `/api/*` responses as a **503 JSON** deployment-configuration error. It
-never silently falls back to an ephemeral database for production traffic. The
-only exception is an explicit `INKVERSE_ALLOW_EPHEMERAL=true` (for a temporary
-demo; data will be lost).
+Without a database the adapter starts the labelled browser-backed demo described
+above rather than pretending that `/tmp` is cloud persistence. If demo mode is
+opted out with `INKVERSE_DEMO_MODE=false`, or if auth/database are configured
+but another required value is missing, `/api/health` / `/api/health/ready` and
+all `/api/*` responses return a **503 JSON** deployment-configuration error with
+the missing variable **names**. The server never silently treats ephemeral
+storage as production persistence.
 
 
 ## Concurrency boundary
@@ -67,22 +97,25 @@ before connecting it.
 No Railway, Render, Heroku or other backend host is used. The API runs only as
 a Vercel Function.
 
-## Required environment variables
+## Environment variables for durable mode
 
-Set these in **Project → Settings → Environment Variables** for Production and
-Preview (names only; never commit values):
+Demo mode needs **no environment variables**. Set the following in **Project →
+Settings → Environment Variables** for Production and Preview only when you
+want durable accounts, journals, uploads and stories (names only; never commit
+values):
 
 | Name | Required | Purpose |
 | --- | --- | --- |
-| `DATABASE_URL` or `POSTGRES_URL` | yes | PostgreSQL connection string. Pooled URLs are recommended for Functions. |
-| `INKVERSE_AUTH_MODE` | yes | Set to `accounts` so registration, login, sessions and owner checks are enforced. |
-| `INKVERSE_JOURNAL_KEY` | yes | 32-byte key (64 hex chars) for journal encryption at rest. Generate once and back it up separately. Losing it makes existing journals unreadable. |
+| `DATABASE_URL` or `POSTGRES_URL` | durable mode | PostgreSQL connection string. Pooled URLs are recommended for Functions. Without it the labelled Hobby demo starts. |
+| `INKVERSE_AUTH_MODE` | durable mode | Set to `accounts` so registration, login, sessions and owner checks are enforced. Without a database this disables demo mode and returns the configuration error. |
+| `INKVERSE_JOURNAL_KEY` | durable mode | 32-byte key (64 hex chars) for journal encryption at rest. Generate once and back it up separately. Losing it makes existing journals unreadable. |
 | `INKVERSE_COOKIE_SECURE` | yes | Set to `true` behind HTTPS. The code also checks `X-Forwarded-Proto`. |
 | `INKVERSE_APP_URL` | yes | Public origin, e.g. `https://inkverse-ai.vercel.app`; used by recovery/verification links. |
 | `CRON_SECRET` | yes | Random secret for the daily Vercel Cron request to `/api/cron/jobs`. |
 | `INKVERSE_STORAGE_PROVIDER` | recommended | `postgres` (no extra storage service) or `s3`. With a database and no value, PostgreSQL is selected automatically. |
 | `INKVERSE_S3_*` / `AWS_*` | only for S3 | Existing S3-compatible object storage configuration. |
-| `INKVERSE_ALLOW_EPHEMERAL` | no | Emergency/demo only. `true` allows boot without a database; data is lost when the function instance ends. |
+| `INKVERSE_DEMO_MODE` | no | Hobby demo is automatic when no database/auth exists. Set `false` to require the strict configuration check. |
+| `INKVERSE_ALLOW_EPHEMERAL` | no | Emergency/demo only. `true` allows boot without a database; data is lost when the function instance ends. Demo mode sets this automatically. |
 | `INKVERSE_ALLOW_EPHEMERAL_STORAGE` | no | Demo only. `true` allows local `/tmp` uploads; they are lost on redeploy. |
 | `OPENAI_API_KEY`, `INKVERSE_TEXT_PROVIDER`, `OLLAMA_BASE_URL`, `COMFYUI_BASE_URL`, `OPENAI_IMAGE_MODEL` | optional | Existing AI provider selection. Without keys the built-in local text engine remains available. |
 | `SMTP_*`, `INKVERSE_REQUIRE_VERIFIED` | optional | Email verification/recovery. Without SMTP, recovery email is not sent. |
@@ -95,11 +128,12 @@ runner). The daily Vercel Cron invokes the same `runDueJobs` logic through
 `GET /api/cron/jobs` and requires `Authorization: Bearer $CRON_SECRET`.
 
 
-When a required variable is absent, the Function returns HTTP 503 with
-`code: "deployment_unconfigured"` and a `missing` array. The workspace error
-screen now displays those **variable names** (never values) so an operator can
-repair the project without searching function logs. The API remains gated until
-the configuration is complete; this is not bypassed for previews.
+When a required variable is absent and demo mode is not applicable, the
+Function returns HTTP 503 with `code: "deployment_unconfigured"` and a `missing`
+array. The workspace error screen displays those **variable names** (never
+values) so an operator can repair the project without searching function logs.
+The configured API remains gated until the configuration is complete; demo mode
+is a separate, visibly labelled public sandbox, not a bypass of an owner's auth.
 
 ## Provision the database and run migrations
 
@@ -204,9 +238,10 @@ npm run build
 - Long-lived SSE (collaboration room heartbeat, AI streaming) is bounded by the
   60-second function limit; the clients already reconnect/fall back. A future
   streaming-specific configuration can raise `maxDuration` on a paid plan.
-- Startup readiness checks require the database, account auth, journal key and
+- Configured readiness requires the database, account auth, journal key and
   storage. Missing configuration produces a clear 503; it is not disguised as
-  a successful deployment.
+  a successful deployment. The zero-cost Hobby demo is the only mode that runs
+  without those services, and it is labelled in the UI as browser-local.
 
 ## Rollback
 

@@ -10,6 +10,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { log } from './log.js';
+import { demoEnabled } from './demo.js';
 
 const API_PREFIX = '/api';
 const MARKERS = ['__path', '__p'];
@@ -19,6 +20,15 @@ export function prepareVercelEnvironment(env = process.env) {
   env.INKVERSE_DATA_FILE ||= path.join(os.tmpdir(), 'inkverse', 'store.json');
   env.INKVERSE_UPLOAD_DIR ||= path.join(os.tmpdir(), 'inkverse', 'uploads');
   env.INKVERSE_JOBS ||= 'off';
+  // A Hobby deployment without a database/auth has no durable backing store.
+  // Run it as a clearly labelled, browser-backed demo instead of returning a
+  // 503. Real databases and auth always win; see server/demo.js.
+  if (demoEnabled(env)) {
+    env.INKVERSE_DEMO_MODE = 'true';
+    env.INKVERSE_ALLOW_EPHEMERAL = 'true';
+    env.INKVERSE_ALLOW_EPHEMERAL_STORAGE = 'true';
+    env.INKVERSE_STORAGE_PROVIDER = 'local';
+  }
   // Vercel sanitises X-Forwarded-For at its edge. One trusted hop makes
   // req.ip and the AI rate limiter see the real caller instead of the
   // platform's internal address.
@@ -30,6 +40,30 @@ export function prepareVercelEnvironment(env = process.env) {
 const has = (env, ...names) => names.some(name => Boolean(String(env[name] || '').trim()));
 
 export function deploymentChecks(env = process.env) {
+  // A Hobby deployment with no database/auth is served as a clearly labelled
+  // browser-backed demo. It still returns the normal 503 for a deployment that
+  // has auth/database but is missing another required setting.
+  if (demoEnabled(env)) {
+    return {
+      ok: true,
+      mode: 'demo',
+      demo: true,
+      missing: [],
+      warnings: [
+        'Demo mode: the seeded stories live in a temporary function instance and a browser-local snapshot. This is not cloud persistence; edits can reset when Vercel sleeps or scales a new instance.',
+        ...(env.INKVERSE_COOKIE_SECURE !== 'true' ? ['INKVERSE_COOKIE_SECURE is not true; demo mode has no accounts.'] : []),
+        ...(!has(env, 'INKVERSE_APP_URL') ? ['INKVERSE_APP_URL is not set; recovery emails are unavailable in demo mode.'] : []),
+      ],
+      checks: {
+        mode: 'demo (no database or auth configured)',
+        database: 'ephemeral demo (/tmp)',
+        auth: 'disabled demo workspace',
+        journalKey: 'ephemeral demo',
+        storage: 'ephemeral demo (browser snapshot for stories)',
+        cron: 'disabled in demo mode',
+      },
+    };
+  }
   const database = has(env, 'DATABASE_URL', 'INKVERSE_DATABASE_URL', 'POSTGRES_URL', 'POSTGRES_PRISMA_URL', 'POSTGRES_URL_NON_POOLING');
   const auth = env.INKVERSE_AUTH_MODE === 'accounts' || has(env, 'INKVERSE_API_TOKEN', 'INKVERSE_PROJECT_TOKENS');
   const journalKey = has(env, 'INKVERSE_JOURNAL_KEY');

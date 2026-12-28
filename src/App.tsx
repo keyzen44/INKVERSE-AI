@@ -9,6 +9,11 @@ import type { User } from './Account';
 import { navigation as registryNavigation, navigationGroups } from './modules/registry';
 import { savePreferences, syncPreferences } from './modules/profile';
 import { track } from './modules/home';
+import { bootstrapDemo } from './demo';
+
+// Begin the health probe before React mounts so the demo snapshot is restored
+// before the workspace bootstrap reads /api/novels.
+const demoBootstrap = bootstrapDemo();
 
 const Dashboard = lazy(() => import('./Dashboard'));
 const Overview = lazy(() => import('./Overview'));
@@ -79,6 +84,8 @@ export default function App() {
     // Only the newest request may update auth state or workspace data.
     const sequence = ++loadSequence.current;
     const isCurrent = () => sequence === loadSequence.current;
+    await demoBootstrap;
+    if (!isCurrent()) return;
     try {
       setError('');
       const [account, status] = await Promise.all([api('/account'), api('/account/status')]);
