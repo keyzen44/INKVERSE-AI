@@ -12,7 +12,7 @@
     "seed:originals": "node scripts/seed-originals.mjs",
     "validate:originals": "node scripts/seed-originals.mjs --validate",
     "test:originals:ui": "node scripts/originals-qa.mjs",
-    "test:ui": "node scripts/smoke.mjs && node scripts/manga-ui.mjs && node scripts/design-qa.mjs after --axe && node scripts/interactions.mjs && node scripts/dashboard-ui.mjs && node scripts/studio-ui.mjs && node scripts/character-ui.mjs && node scripts/world-ui.mjs && node scripts/image-ui.mjs && node scripts/manga-studio-ui.mjs && node scripts/reader-universe-ui.mjs && node scripts/publishing-ui.mjs && node scripts/journal-ui.mjs && node scripts/resilience-ui.mjs",
+    "test:ui": "node scripts/smoke.mjs && node scripts/manga-ui.mjs && node scripts/design-qa.mjs after --axe && node scripts/interactions.mjs && node scripts/dashboard-ui.mjs && node scripts/studio-ui.mjs && node scripts/character-ui.mjs && node scripts/world-ui.mjs && node scripts/image-ui.mjs && node scripts/manga-studio-ui.mjs && node scripts/reader-universe-ui.mjs && node scripts/reader-library-ui.mjs && node scripts/publishing-ui.mjs && node scripts/journal-ui.mjs && node scripts/resilience-ui.mjs",
     "test:design": "node scripts/design-qa.mjs after --axe",
     "db:migrate": "node server/db/migrate.js",
     "db:backup": "node server/db/backup.js backup",
@@ -30,7 +30,8 @@
     "test:journal": "node scripts/journal-ui.mjs",
     "perf:audit": "node scripts/performance-audit.mjs",
     "test:resilience": "node scripts/resilience-ui.mjs",
-    "perf:db": "node scripts/db-perf.mjs"
+    "perf:db": "node scripts/db-perf.mjs",
+    "test:reader:library": "node scripts/reader-library-ui.mjs"
   },
   "dependencies": {
     "@fontsource/inter": "^5.2.6",

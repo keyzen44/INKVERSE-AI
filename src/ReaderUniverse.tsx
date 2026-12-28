@@ -53,11 +53,12 @@ function UniverseCard({ story, onOpen, reason }: { story: UniverseStory; onOpen:
   </button>;
 }
 
-export function DiscoveryUniverse({ onOpen, onCategory, notify, sessionReady }: {
+export function DiscoveryUniverse({ onOpen, onCategory, notify, sessionReady, suppressError = false }: {
   onOpen: (id: string) => void;
   onCategory: (name: string) => void;
   notify: (message: string, type?: string) => void;
   sessionReady: boolean;
+  suppressError?: boolean;
 }) {
   const [data, setData] = useState<Discovery | null>(null);
   const [following, setFollowing] = useState<FollowingFeed | null>(null);
@@ -77,7 +78,7 @@ export function DiscoveryUniverse({ onOpen, onCategory, notify, sessionReady }: 
   }, [sessionReady]);
   useEffect(() => { void load(); }, [load]);
 
-  if (error) return <p className="info-banner" role="alert">{error}</p>;
+  if (error) return suppressError ? null : <div className="reader-error" role="alert"><p>{error}</p><Button onClick={() => void load()}>Try again</Button></div>;
   if (!data) return <p className="muted" role="status"><LoaderCircle size={16} className="spin" /> Loading the reader universe…</p>;
 
   return <div className="reader-universe">
