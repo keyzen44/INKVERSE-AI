@@ -276,6 +276,10 @@ test('auth foundation: register, login, logout, sessions, reset and account sett
   const second = await request(server, '/account/login', { method: 'POST', body: { email: 'alice@example.com', password: 'a-secure-password' } });
   assert.equal(second.status, 200);
   assert.ok(second.cookie);
+  const confirmed = await request(server, '/account', { cookie: second.cookie });
+  assert.equal(confirmed.status, 200);
+  assert.equal(confirmed.data.user.email, 'alice@example.com', 'the login response cookie must authenticate the very next account bootstrap request');
+  assert.equal((await request(server, '/dashboard', { cookie: second.cookie })).status, 200, 'the confirmed login session must be accepted by the workspace dashboard');
 
   const sessions = await request(server, '/account/sessions', { cookie: alice.cookie });
   assert.equal(sessions.status, 200);
