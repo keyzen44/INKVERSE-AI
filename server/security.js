@@ -196,6 +196,13 @@ export function aiGuard(env = process.env) {
 }
 
 const safeCode = code => typeof code === 'string' && /^[a-z][a-z0-9_]{2,39}$/.test(code) ? code : '';
+
+/** Sanitised SSE error payload: never echo provider errors or prompt text. */
+export function safeStreamError(error) {
+  const body = { error: 'Generation failed. Please try again.' };
+  const code = safeCode(error?.code);
+  return code ? { ...body, code } : body;
+}
 export function safeError(error, _req, res, _next) {
   const status = error.status || error.statusCode || 500;
   // Machine-readable reason codes let the client act on failures (provider

@@ -8,7 +8,7 @@ import { Store } from './store.js';
 import { trimTrashForOwner } from './trash.js';
 import { ENTITY_TYPES, KNOWLEDGE, STYLES, MODES, makeNovel } from './seed.js';
 import { uid, detectConflicts, suggestConnections, generateNarrative, characterReply, branchConsequences, forkData, syncKnowledge } from './engine.js';
-import { aiGuard, fail, requestContext, safeError, securityConfig, securityMiddleware } from './security.js';
+import { aiGuard, fail, requestContext, safeError, safeStreamError, securityConfig, securityMiddleware } from './security.js';
 import { validateRequest } from './validation.js';
 import { initializePositions, resetPositions } from './graph.js';
 import { attachAccounts } from './accounts.js';
@@ -174,7 +174,24 @@ app.patch('/api/novels/:id/chapters/:chapterId', route((req, res) => { const { n
 app.delete('/api/novels/:id/chapters/:chapterId', route((req, res) => { const { novel, branch, data } = get(req); find(data.chapters, req.params.chapterId, 'Chapter'); data.chapters = data.chapters.filter(c => c.id !== req.params.chapterId); touch(novel); res.json(snapshot(novel, branch)); }));
 
 app.post('/api/novels/:id/generate', route(async (req, res) => { const { novel, data } = get(req); const options = { ...req.body, projectMemories: retrieveMemories(novel.memories || [], `${req.body.prompt || req.body.input || ''}`, { limit: 6 }).map(entry => entry.memory) }; const result = await generateNarrative(data, options); res.json(result); }));
-app.post('/api/novels/:id/generate/stream', route(async (req, res) => { const { data } = get(req); res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' }); const send = (event, payload) => res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`); try { const { novel } = get(req); const result = await generateNarrative(data, { ...req.body, projectMemories: retrieveMemories(novel.memories || [], `${req.body.prompt || req.body.input || ''}`, { limit: 6 }).map(entry => entry.memory) }, { onToken: delta => send('token', { delta }) }); send('done', { result }); } catch (error) { send('error', { error: error.message || 'Generation failed.' }); } res.end(); }));
+app.post('/api/novels/:id/generate/stream', route(async (req, res) => {
+  const { data, novel } = get(req);
+  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
+  const send = (event, payload) => { if (!controller.signal.aborted && !res.writableEnded && !res.destroyed) res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`); };
+  const controller = new AbortController();
+  const onClose = () => { if (!res.writableEnded) controller.abort(); };
+  res.on('close', onClose);
+  try {
+    const result = await generateNarrative(data, { ...req.body, projectMemories: retrieveMemories(novel.memories || [], `${req.body.prompt || req.body.input || ''}`, { limit: 6 }).map(entry => entry.memory) }, { onToken: delta => send('token', { delta }), signal: controller.signal });
+    send('done', { result });
+  } catch (error) {
+    // Client disconnects are expected; do not try to write to a closed socket.
+    if (!controller.signal.aborted) send('error', safeStreamError(error));
+  } finally {
+    res.off('close', onClose);
+    if (!res.writableEnded && !res.destroyed) res.end();
+  }
+}));
 app.post('/api/novels/:id/visuals/generate', route(async (req, res) => { get(req); res.json(await generateVisual(req.body)); }));
 app.post('/api/novels/:id/chat', route(async (req, res) => { const { novel, branch, data } = get(req); const character = find(data.entities, req.body.characterId, 'Character'); if (character.type !== 'Character') throw Object.assign(new Error('This entity is not a character.'), { status: 400 }); if (req.body.mode && !MODES.includes(req.body.mode)) throw Object.assign(new Error('Choose a valid conversation mode.'), { status: 400 }); const message = required(req.body.message, 'Write a message to your character.'); const reply = await characterReply(data, character.id, message, req.body.mode || 'In Character'); if (!data.chats[character.id]) data.chats[character.id] = []; data.chats[character.id].push({ id: uid('message'), role: 'writer', text: message, created: new Date().toISOString() }, reply); touch(novel); res.json({ reply, story: snapshot(novel, branch) }); }));
 app.post('/api/novels/:id/chat/:messageId/notes', route((req, res) => { const { novel, branch, data } = get(req); const character = find(data.entities, req.body.characterId, 'Character'); const message = find(data.chats[character.id] || [], req.params.messageId, 'Message'); if (message.role !== 'character') throw Object.assign(new Error('Only character replies can be saved.'), { status: 400 }); if (!message.saved) { character.notes = character.notes || []; character.notes.push({ id: uid('note'), text: message.text, source: 'Character lab', created: new Date().toISOString() }); message.saved = true; } touch(novel); res.json(snapshot(novel, branch)); }));
