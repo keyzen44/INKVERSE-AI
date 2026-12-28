@@ -416,7 +416,7 @@ test('configured text providers enrich the storyboard, and failures fall back sa
 
   const fallback = await enrichWithProvider(analyzeMangaSource(data, { style: 'Anime', maxPanels: 2 }), data, { mode: 'auto', chat: async () => { throw new Error('provider offline'); } });
   assert.equal(fallback.analysis.engine, 'local-fallback');
-  assert.ok(fallback.analysis.notes.some(note => /provider offline/i.test(note)));
+  assert.ok(fallback.analysis.notes.some(note => /deterministic scene analysis/i.test(note)), 'fallback note explains its origin without leaking provider internals');
   assert.ok(fallback.panels.every(panel => panel.description));
 });
 

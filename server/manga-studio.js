@@ -394,7 +394,7 @@ export async function enrichWithProvider(result, data, options = {}) {
     result.analysis.notes.push('Panels refined by the configured text provider.');
   } catch (error) {
     result.analysis.engine = 'local-fallback';
-    result.analysis.notes.push(`Provider analysis was unavailable, so the deterministic storyboard was used (${error?.message || 'unknown error'}).`);
+    result.analysis.notes.push('No AI text provider refined this storyboard, so Inkverse used its deterministic scene analysis. Review the panels before publishing.');
   }
   return result;
 }

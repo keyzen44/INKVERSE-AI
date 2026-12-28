@@ -43,6 +43,7 @@ type SceneSource = { id: string; title: string; paragraphCount: number; paragrap
 type ChapterSource = { id: string; number: number; title: string; paragraphs: Paragraph[]; scenes: SceneSource[] };
 type Sources = { chapters: ChapterSource[]; styles: string[]; layouts: string[]; pageLayouts: string[]; directions: string[] };
 type Analysis = { sceneSummary: string; mood: string; setting: string; characters: string[]; actionBeats: string[]; engine: string; notes: string[]; words: number; panels: number; dialogueLines: number; paragraphRange?: { start: number; end: number } | null };
+const engineLabel = (engine?: string) => engine === 'ai' ? 'AI provider' : engine === 'local-fallback' ? 'Local storyboard engine (fallback)' : 'Local storyboard engine';
 type Preview = { analysis: Analysis; panels: Panel[]; style: string; layout: string };
 type Scope = 'chapter' | 'scene' | 'selection';
 type ExportFormat = 'pdf' | 'png' | 'jpeg' | 'webtoon';
@@ -490,7 +491,7 @@ function SourceBuilder({ novelId, branchId, sources, busy, setBusy, toast, onCre
           <div><span>Setting</span><strong>{preview.analysis.setting}</strong></div>
           <div><span>Cast</span><strong>{preview.analysis.characters.join(', ') || 'No named characters'}</strong></div>
           <div><span>Panels / dialogue</span><strong>{preview.analysis.panels} / {preview.analysis.dialogueLines}</strong></div>
-          <div><span>Engine</span><strong>{preview.analysis.engine}</strong></div>
+          <div><span>Engine</span><strong>{engineLabel(preview.analysis.engine)}</strong></div>
           <div><span>Words adapted</span><strong>{preview.analysis.words}</strong></div>
         </div>
         {preview.analysis.notes.length > 0 && <ul className="ms-notes">{preview.analysis.notes.map(note => <li key={note}>{note}</li>)}</ul>}
@@ -699,7 +700,7 @@ function ProjectEditor({ project, characters, busy, setBusy, toast, onProject, o
             <div><dt>Scope</dt><dd>{project.analysis?.scope || 'chapter'}</dd></div>
             <div><dt>Characters</dt><dd>{(project.analysis?.characters || []).join(', ') || '—'}</dd></div>
             <div><dt>Consistency locks</dt><dd>{project.consistencyRefs?.reduce((sum, item) => sum + (item.locked?.length || 0), 0) || 0}</dd></div>
-            <div><dt>Engine</dt><dd>{project.analysis?.engine || 'local'}</dd></div>
+            <div><dt>Engine</dt><dd>{engineLabel(project.analysis?.engine)}</dd></div>
           </dl>
         </section>
       </aside>

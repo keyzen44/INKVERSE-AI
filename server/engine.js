@@ -86,6 +86,7 @@ function localScene(data, input, style, controls, analysis, customStyle = '') {
   const [lead, companion] = chars.length ? [chars[0], chars[1] || fallback.find(c => c.id !== chars[0].id)] : fallback;
   const leadName = lead?.name.split(' ')[0] || 'The traveler';
   const secondName = companion?.name.split(' ')[0] || 'a companion';
+  const secondStart = secondName.charAt(0).toUpperCase() + secondName.slice(1);
   const setting = analysis.setting;
   const location = data.entities.find(e => e.type === 'Location' && e.name === setting);
   const recent = data.chapters.slice().sort((a, b) => b.number - a.number)[0];
@@ -94,19 +95,20 @@ function localScene(data, input, style, controls, analysis, customStyle = '') {
   const styleOpeners = { Literary: 'Some silences are not empty. They are the places where a person has put the things they cannot bear to say.', Cinematic: 'A single light cut through the dark. Then it moved.', Minimalist: 'The door was open. Neither of them had opened it.', Poetic: 'The night folded itself around them like a letter no one had dared to send.', 'Dark fantasy': 'The dark had learned to breathe. It did so slowly, as if it had been waiting for them.', Psychological: `For a moment, ${leadName} could not tell whether the danger was outside the door or inside the mind.`, Mystery: 'The first clue was not what had been left behind. It was what had been carefully removed.', Suspense: 'The sound stopped when they stopped. It began again before either of them moved.', Romance: `There were a thousand things ${leadName} could have said. The one that mattered was the one that would make leaving impossible.`, Horror: 'Something on the other side of the door knew their names.', Action: 'The impact came before the warning. Stone split, and they were already moving.', Comedy: 'This, by any reasonable measure, was a terrible plan. It was also the best one anyone had managed to produce.', 'Slice of life': 'They had agreed to meet at dawn. By the time either of them arrived, the city had already begun its ordinary work.', Historical: 'By the time the bells sounded, the old order had already begun to change.', Experimental: 'Listen: a door. Listen again: a choice. Listen a third time: the sound of someone deciding not to turn back.' };
   const customOpeners = /noir|detective/i.test(customStyle) ? 'The rain had washed the street clean. It had not washed away what happened there.' : /short|spare|minimal/i.test(customStyle) ? 'The door was open. Neither of them had opened it.' : /lyric|poetic/i.test(customStyle) ? 'The night folded itself around them like a letter no one had dared to send.' : /witty|humor|funny/i.test(customStyle) ? 'This was, by any reasonable measure, a terrible plan. It was also the only one available.' : styleOpeners.Literary;
   const opening = style === 'Custom' ? customOpeners : styleOpeners[style] || styleOpeners.Literary;
-  const detail = controls.environmentalDetail >= 60 ? `In ${setting}, the air held the cool weight of stone and the faint smell of rain. A draft moved through the room, carrying with it the sound of something far below.` : `At ${setting}, the air was cold and still.`;
+  const detail = controls.environmentalDetail >= 60 ? `In ${setting.charAt(0).toLowerCase() + setting.slice(1)}, the air held the cool weight of stone and the faint smell of rain. A draft moved through the room, carrying with it the sound of something far below.` : `At ${setting}, the air was cold and still.`;
   const motivation = lead?.psychology?.coreDesire || 'to understand what had happened';
   const fear = lead?.psychology?.greatestFear || 'being too late';
-  const internal = controls.internalMonologue >= 40 ? `${leadName} thought of ${motivation.charAt(0).toLowerCase() + motivation.slice(1)}. The thought was a small, stubborn thing beside the larger fear: ${fear.charAt(0).toLowerCase() + fear.slice(1)}. It would have been easier to turn away.` : `${leadName} weighed the choice, then kept moving.`;
+  const desire = /^to\s/i.test(motivation) ? `${leadName} wanted ${motivation}` : `${leadName} thought of ${motivation.charAt(0).toLowerCase() + motivation.slice(1)}`;
+  const internal = controls.internalMonologue >= 40 ? `${desire}. The thought was a small, stubborn thing beside the larger fear: ${fear.charAt(0).toLowerCase() + fear.slice(1)}. It would have been easier to turn away.` : `${leadName} weighed the choice, then kept moving.`;
   const companionState = companion?.state?.trust ?? 50;
   const leadState = lead?.state?.confidence ?? 50;
   const line1 = companionState < 45 ? '“Tell me what you are not telling me.”' : '“If we do this, we do it together.”';
   const line2 = leadState < 50 ? '“I wish I knew whether that was enough.”' : '“Then stay close. We can’t afford to lose each other.”';
-  const dialogue = controls.dialogueDensity >= 35 ? `${secondName} looked at ${leadName}. ${line1}\n\n${line2} ${leadName} answered, more quietly than intended.` : `${leadName} glanced at ${secondName}; neither needed to say what they were both thinking.`;
+  const dialogue = controls.dialogueDensity >= 35 ? `${secondStart} looked at ${leadName}. ${line1}\n\n${line2} ${leadName} answered, more quietly than intended.` : `${leadName} glanced at ${secondName}; neither needed to say what they were both thinking.`;
   const tension = controls.suspenseIntensity >= 65 ? 'For a heartbeat, the world held still. Then, from somewhere beyond their sight, a door closed.' : 'The moment passed, but not without leaving its mark.';
   const action = /save|rescue|help/i.test(input) ? `When the moment came, ${leadName} chose to act rather than wait for certainty.` : /refuse|leave|walk away/i.test(input) ? `${leadName} stepped back from the choice everyone expected, and the silence that followed was heavier than an accusation.` : /secret|reveal|truth/i.test(input) ? `The truth had to wait. It was not yet something ${leadName} could safely put into words.` : `${leadName} moved toward the answer, aware that reaching it would change what came after.`;
-  const ending = controls.emotionalDepth >= 65 ? `${secondName} did not ask for a promise. That, more than anything, made ${leadName} want to give one.` : 'Neither of them looked back.';
-  const paragraphs = [opening, detail, `The intention was simple: ${line.charAt(0).toLowerCase() + line.slice(1)}. Nothing that followed was.`, internal, dialogue, action, tension, ending];
+  const ending = controls.emotionalDepth >= 65 ? `${secondStart} did not ask for a promise. That, more than anything, made ${leadName} want to give one.` : 'Neither of them looked back.';
+  const paragraphs = [opening, detail, `The intention was simple: ${line}. Nothing that followed was.`, internal, dialogue, action, tension, ending];
   if (controls.descriptionIntensity < 35) paragraphs.splice(1, 1);
   if (controls.scenePacing >= 75) paragraphs.splice(3, 1);
   if (controls.narrativeComplexity >= 75) paragraphs.splice(paragraphs.length - 1, 0, `${recent ? `What had happened in “${recent.title}” still shaped the space between them.` : 'Every choice had a history, and this one was no exception.'} The past did not announce itself; it arrived in the shape of the things they were afraid to ask.`);
@@ -207,8 +209,9 @@ export function branchConsequences(data, whatIf) {
   const chars = names(data);
   const lead = chars[0]?.name.split(' ')[0] || 'The protagonist';
   const other = chars[1]?.name.split(' ')[0] || 'their companion';
-  if (/late|too late|after/i.test(whatIf)) return [`${lead} arrives after the turning point; ${other} must act without them.`, `${lead}’s confidence falls, while their need to protect others intensifies.`, 'The timeline changes immediately: the original rescue no longer occurs.'];
-  if (/refuse|won.t help|leave|abandon/i.test(whatIf)) return [`${other} takes responsibility for the choice ${lead} declined.`, 'Trust between the characters is strained, but not necessarily broken.', 'The antagonist gains time; the original plan must adapt.'];
+  const Other = other.charAt(0).toUpperCase() + other.slice(1);
+  if (/late|too late|after/i.test(whatIf)) return [`${lead} arrives after the turning point; ${Other} must act without them.`, `${lead}’s confidence falls, while their need to protect others intensifies.`, 'The timeline changes immediately: the original rescue no longer occurs.'];
+  if (/refuse|won.t help|leave|abandon/i.test(whatIf)) return [`${Other} takes responsibility for the choice ${lead} declined.`, 'Trust between the characters is strained, but not necessarily broken.', 'The antagonist gains time; the original plan must adapt.'];
   if (/never|not in danger|safe/i.test(whatIf)) return ['The immediate threat disappears, but its cause remains unexplained.', `${lead} and ${other} must investigate why they believed a rescue was necessary.`, 'The mystery becomes the new source of tension.'];
-  return [`${lead}’s decision changes the immediate outcome of the scene.`, `${other} must respond to a different set of circumstances.`, 'The branch keeps its own timeline, knowledge, and story memory.'];
+  return [`${lead}’s decision changes the immediate outcome of the scene.`, `${Other} must respond to a different set of circumstances.`, 'The branch keeps its own timeline, knowledge, and story memory.'];
 }

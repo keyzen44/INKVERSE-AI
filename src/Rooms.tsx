@@ -296,7 +296,7 @@ export default function RoomsPage() {
               <div className="stack-list">
                 {(room.activity || []).slice().reverse().slice(0, 30).map(entry => (
                   <div key={entry.id} className="list-row">
-                    <span><strong>{entry.name}</strong> {ACTION_LABELS[entry.action] || entry.action.replace(/-/g, ' ')}{entry.detail ? <span className="muted small"> · “{String(entry.detail).slice(0, 80)}”</span> : null}</span>
+                    <span><strong>{entry.name}</strong> {ACTION_LABELS[entry.action] || entry.action.replace(/-/g, ' ')}{entry.detail ? <span className="muted small"> · “{String(entry.detail).replace(/^[“"]|[”"]$/g, '').slice(0, 80)}”</span> : null}</span>
                     <span className="muted small">{new Date(entry.at).toLocaleString()}</span>
                   </div>
                 ))}

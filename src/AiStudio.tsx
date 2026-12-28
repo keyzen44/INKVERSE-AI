@@ -155,8 +155,10 @@ export default function AiStudio() {
 
   const addChapter = async () => {
     try {
-      await mutate('/chapters', 'POST', { title: `Chapter ${story.data.chapters.length + 1}`, content: '', status: 'Draft' });
+      const result = await mutate('/chapters', 'POST', { title: `Chapter ${story.data.chapters.length + 1}`, content: '', status: 'Draft' });
       await refresh();
+      const created = result.data.chapters.at(-1);
+      if (created) setChapterId(created.id);
       toast('Chapter added.');
     } catch (error: any) { toast(error.message, 'error'); }
   };

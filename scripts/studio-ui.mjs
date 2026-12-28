@@ -256,6 +256,12 @@ assert.ok(modelOptions.includes('inkverse-alt'), `provider models are offered: $
 await page.screenshot({ path: 'artifacts/studio-settings.png' });
 
 await page.getByRole('tab', { name: 'Compose' }).click();
+// Adding a chapter in the studio selects it, so the author does not keep
+// typing into the previous chapter by accident.
+const chapterCountBefore = (await api(`/novels/${novel.id}`)).data.data.chapters.length;
+await page.getByRole('button', { name: 'Add chapter', exact: true }).click();
+await page.waitForFunction(expected => document.querySelector('.studio-chapter.active')?.textContent?.includes(expected), `Chapter ${chapterCountBefore + 1}`);
+assert.equal((await api(`/novels/${novel.id}`)).data.data.chapters.length, chapterCountBefore + 1, 'add chapter persisted');
 const axe = await axeScan('AI studio');
 assert.equal(axe, undefined);
 

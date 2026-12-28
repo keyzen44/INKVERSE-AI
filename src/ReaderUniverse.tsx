@@ -121,10 +121,11 @@ export function DiscoveryUniverse({ onOpen, onCategory, notify, sessionReady }: 
   </div>;
 }
 
-export function StoryTools({ story, token, sessionReady, notify }: {
+export function StoryTools({ story, token, sessionReady, sessionChecked = true, notify }: {
   story: StoryRef;
   token?: string | null;
   sessionReady: boolean;
+  sessionChecked?: boolean;
   notify: (message: string, type?: string) => void;
 }) {
   const [rating, setRating] = useState<RatingSummary | null>(null);
@@ -149,6 +150,7 @@ export function StoryTools({ story, token, sessionReady, notify }: {
   useEffect(() => { void load(); }, [load]);
 
   const rate = async (value: number) => {
+    if (!sessionChecked) { notify('Still checking your account — try again in a moment.', 'info'); return; }
     if (!sessionReady) { notify('Sign in to rate this story.', 'info'); return; }
     setBusy('rating');
     try {
@@ -203,10 +205,10 @@ export function StoryTools({ story, token, sessionReady, notify }: {
     <div className="reader-rating-summary">
       <strong>{rating?.average ? `${rating.average} out of 5` : 'No ratings yet'}</strong>
       <span className="muted small">{rating?.count || 0} rating{(rating?.count || 0) === 1 ? '' : 's'}{rating?.mine ? ` · you rated ${rating.mine}/5` : ''}</span>
-      <div className="account-actions" role="group" aria-label="Rate this story">{[1, 2, 3, 4, 5].map(value => <Button key={value} onClick={() => void rate(value)} disabled={busy === 'rating'}>{rating?.mine === value ? `${value}★ selected` : `${value}★`}</Button>)}</div>
+      <div className="account-actions" role="group" aria-label="Rate this story">{[1, 2, 3, 4, 5].map(value => <Button key={value} onClick={() => void rate(value)} disabled={busy === 'rating' || !sessionChecked}>{rating?.mine === value ? `${value}★ selected` : `${value}★`}</Button>)}</div>
     </div>
     {reviews.length > 0 && <div className="reader-review-list"><h3>Reader reviews</h3>{reviews.slice(0, 5).map(review => <article key={review.id}><strong>{review.author}</strong>{review.rating ? <span className="muted small"> · {review.rating}/5</span> : null}<p>{review.text}</p></article>)}</div>}
-    {sessionReady ? <div className="reader-list-tools">
+    {!sessionChecked ? <p className="muted small">Checking your account…</p> : sessionReady ? <div className="reader-list-tools">
       <Field label="Add to reading list"><select value={selectedList} onChange={e => setSelectedList(e.target.value)}><option value="">Choose a list</option>{lists.map(list => <option key={list.id} value={list.id}>{list.name} ({list.count})</option>)}</select></Field>
       <Button icon={ListPlus} onClick={() => void addToList()} disabled={busy === 'list' || !selectedList}>Add to list</Button>
       <Field label="New reading list"><input value={newList} onChange={e => setNewList(e.target.value)} placeholder="e.g. Rainy evening reads" /></Field>
