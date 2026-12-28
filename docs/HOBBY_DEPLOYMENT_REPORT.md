@@ -1,7 +1,7 @@
 # INKVERSE AI — Vercel Hobby deployment / debugging report
 
 Status: **deployment build READY; live runtime acceptance BLOCKED by Vercel Deployment Protection.**
-Branch: `arena/973128f2-inkverse-ai` · Commit: `61861ec` · PR: [#35](https://github.com/keyzen44/INKVERSE-AI/pull/35)
+Branch: `arena/973128f2-inkverse-ai` · Commit: `8682428` (demo code `61861ec`) · PR: [#35](https://github.com/keyzen44/INKVERSE-AI/pull/35)
 Budget: **₹0 / Vercel Hobby only.** No paid service, separate backend, subscription or
 Pro upgrade was added.
 
@@ -102,9 +102,9 @@ All results are from this working tree / commit `61861ec` unless marked otherwis
 | Browser snapshot restore | chapter “Browser backup proof” saved → fresh demo Function restarted → snapshot restored; chapter visible in the UI |
 | Demo snapshot size | ~712 KB for the public story document (fits browser storage; not durable cloud data) |
 | Hobby demo 503 opt-out | `INKVERSE_DEMO_MODE=false` + no env → 503 `deployment_unconfigured`; demo does not bypass the gate |
-| Vercel deployment | commit `61861ec` → **Deployment has completed** (`5bgd9VxxqY73j4Q31gicBZzBtLq4`) |
+| Vercel deployment | commit `8682428` → **Deployment has completed** (`6f8n5ZN7ibjmdaUbPEPLErUiFFfX`) |
 | Live preview `/api/health` | **BLOCKED**: Vercel login page (Protected Deployment), not JSON |
-| GitHub Actions linux / windows | see PR checks; Vercel deployment is READY and the PR is MERGEABLE |
+| GitHub Actions linux / windows | **pass** (linux 6m1s; windows 8m19s after one infrastructure rerun); PR is MERGEABLE |
 
 ### What “demo mode” does and does not mean
 
