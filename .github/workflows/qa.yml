@@ -36,9 +36,10 @@ jobs:
         if: failure() && steps.browser_tests.outcome == 'failure'
         shell: bash
         run: |
-          echo "::error::browser suite failed; last output lines follow"
+          echo "::error::Browser suite failed. See Browser suites step and ui-output.log artifact for the actual failure."
           if [ -f ui-output.log ]; then
-            tail -n 25 ui-output.log | sed 's/::/:/g' | while IFS= read -r line; do [ -n "$line" ] && printf '::error::%s\n' "$line"; done
+            echo "Last 60 log lines (informational, not error annotations):"
+            tail -n 60 ui-output.log | sed 's/::/:/g'
           else
             echo "::warning::Browser test log was not created"
           fi
@@ -46,7 +47,9 @@ jobs:
         if: always()
         with:
           name: linux-browser-artifacts
-          path: artifacts/
+          path: |
+            artifacts/
+            ui-output.log
           if-no-files-found: ignore
 
   docker:
@@ -75,7 +78,7 @@ jobs:
             "inkverse-qa:${GITHUB_SHA}" >/dev/null
           for attempt in $(seq 1 35); do
             health=$(docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' inkverse-qa)
-            if [ "$health" = healthy ] && body=$(curl --fail --silent --show-error http://<scrubbed-url-domain>/api/health); then
+            if [ "$health" = healthy ] && body=$(curl --fail --silent --show-error "http://<scrubbed-url-domain>/api/health"); then
               echo "container health: $health"
               echo "health: $body"
               echo "$body" | grep -q '"ok":true'
@@ -113,9 +116,10 @@ jobs:
         if: failure() && steps.browser_tests.outcome == 'failure'
         shell: bash
         run: |
-          echo "::error::browser suite failed; last output lines follow"
+          echo "::error::Browser suite failed. See Browser suites step and ui-output.log artifact for the actual failure."
           if [ -f ui-output.log ]; then
-            tail -n 25 ui-output.log | sed 's/::/:/g' | while IFS= read -r line; do [ -n "$line" ] && printf '::error::%s\n' "$line"; done
+            echo "Last 60 log lines (informational, not error annotations):"
+            tail -n 60 ui-output.log | sed 's/::/:/g'
           else
             echo "::warning::Browser test log was not created"
           fi
@@ -123,5 +127,7 @@ jobs:
         if: always()
         with:
           name: windows-browser-artifacts
-          path: artifacts/
+          path: |
+            artifacts/
+            ui-output.log
           if-no-files-found: ignore
