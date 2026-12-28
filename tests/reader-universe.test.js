@@ -61,7 +61,7 @@ async function request(server, url, { method = 'GET', cookie, body } = {}) {
   });
   const data = await response.json().catch(() => ({}));
   const setCookie = response.headers.get('set-cookie');
-  return { status: response.status, data, cookie: setCookie ? setCookie.split(';')[0] : cookie };
+  return { status: response.status, data, headers: response.headers, cookie: setCookie ? setCookie.split(';')[0] : cookie };
 }
 
 async function register(server, name, email) {
@@ -344,4 +344,22 @@ test.after(async () => {
     }
     fs.rmSync(server.directory, { recursive: true, force: true });
   }
+});
+
+test('public share writes are throttled per client instead of being unbounded', { timeout: 120000 }, async () => {
+  const server = await start({ INKVERSE_SHARE_RATE_LIMIT: '5' });
+  const alice = await register(server, 'Share Author', 'share-author@example.com');
+  const novelId = await makeNovel(server, alice, { title: 'Share Throttle Story' });
+  const chapter = await addChapter(server, alice, novelId, { title: 'One', number: 1, content: 'Shareable words.' });
+  assert.equal((await request(server, `/publishing/stories/${novelId}/publish`, { method: 'POST', cookie: alice, body: { visibility: 'public' } })).status, 200);
+  assert.equal((await publishChapter(server, alice, novelId, chapter.id)).status, 200);
+  for (let index = 0; index < 5; index++) {
+    const shared = await request(server, `/reader/${novelId}/share`, { method: 'POST', body: { channel: 'copy' } });
+    assert.equal(shared.status, 200, `share ${index + 1}`);
+  }
+  const limited = await request(server, `/reader/${novelId}/share`, { method: 'POST', body: { channel: 'copy' } });
+  assert.equal(limited.status, 429);
+  assert.ok(limited.headers.get('retry-after'));
+  const stored = JSON.parse(fs.readFileSync(server.file, 'utf8'));
+  assert.equal(stored.storyShares.find(item => item.novelId === novelId).count, 5, 'the rejected request did not write a counter');
 });

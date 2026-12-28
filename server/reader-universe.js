@@ -26,6 +26,24 @@ const NOW = () => Date.now();
 
 export function attachReaderUniverse(app, store) {
   const route = fn => (req, res, next) => Promise.resolve().then(() => { validateRequest(req, store); return fn(req, res); }).catch(next);
+  // Sharing is intentionally public (readers do not need an account), but it
+  // still writes a storyShares counter to disk. Bound that unauthenticated
+  // write per client so a loop cannot turn it into a storage/CPU amplifier.
+  const shareHits = new Map();
+  const shareWindowMs = 15 * 60 * 1000;
+  const configuredShareLimit = Number(process.env.INKVERSE_SHARE_RATE_LIMIT);
+  const shareLimit = Number.isInteger(configuredShareLimit) && configuredShareLimit > 0 && configuredShareLimit <= 10000 ? configuredShareLimit : 30;
+  const throttleShare = (req, res) => {
+    const key = req.ip || 'local';
+    const now = Date.now();
+    const recent = (shareHits.get(key) || []).filter(at => now - at < shareWindowMs);
+    if (recent.length >= shareLimit) {
+      res.setHeader('Retry-After', String(Math.ceil(shareWindowMs / 1000)));
+      throw fail(429, 'Too many share requests. Please try again later.');
+    }
+    recent.push(now); shareHits.set(key, recent);
+    for (const [id, hits] of shareHits) if (!hits.length || now - hits.at(-1) >= shareWindowMs) shareHits.delete(id);
+  };
   const userOf = req => accountSession(store, req) || req.inkverseAuth?.user || null;
   const identityOf = req => userOf(req)?.id || (process.env.INKVERSE_AUTH_MODE === 'accounts' ? null : 'local');
   const requireIdentity = req => {
@@ -340,6 +358,7 @@ export function attachReaderUniverse(app, store) {
   }));
 
   app.post('/api/reader/:id/share', route((req, res) => {
+    throttleShare(req, res);
     const b = req.body || {};
     const novel = accessible(req.params.id, b.token);
     const visibility = publicationOf(novel).visibility;
