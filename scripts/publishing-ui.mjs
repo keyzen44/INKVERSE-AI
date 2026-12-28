@@ -20,7 +20,12 @@ page.setDefaultTimeout(15000);
 const errors = []; const warnings = []; const scans = [];
 page.on('pageerror', error => errors.push(error.message));
 page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); if (isActionableWarning(message)) warnings.push(message.text()); });
+const settleAnimations = () => page.evaluate(async () => { await Promise.all(document.getAnimations().filter(animation => animation.effect?.getTiming().iterations !== Infinity).map(animation => animation.finished.catch(() => {}))); });
 const scan = async label => {
+  // Scan the settled dialog, not a modal/toast mid-transition. Windows CI is
+  // slow enough that an opacity/transform animation can otherwise change the
+  // computed contrast colours and produce a false axe colour-contrast report.
+  await settleAnimations();
   if (!await page.evaluate(() => Boolean(window.axe))) { const cdp = await page.context().newCDPSession(page); await cdp.send('Runtime.evaluate', { expression: fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8') }); await cdp.detach(); }
   const result = await page.evaluate(async () => window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } }));
   scans.push({ label, violations: result.violations.map(v => ({ id: v.id, nodes: v.nodes.map(n => ({ target: n.target, summary: n.failureSummary })) })) });
@@ -84,7 +89,7 @@ try {
   fs.mkdirSync('artifacts/publishing', { recursive: true });
   fs.writeFileSync('artifacts/publishing/publishing-ui.json', JSON.stringify({ scans, errors, warnings }, null, 2));
   console.log(`Publishing UI: ${scans.length} accessibility scans; ${errors.length} browser errors; ${warnings.length} warnings.`);
-  assert.deepEqual(errors, []); assert.deepEqual(warnings, []); assert.deepEqual(scans.filter(item => item.violations.length), []);
+  assert.deepEqual(errors, []); assert.deepEqual(warnings, []); assert.deepEqual(scans.filter(item => item.violations.length), [], JSON.stringify(scans.filter(item => item.violations.length), null, 2));
 } finally {
   await browser.close();
   if (server.exitCode === null) { server.kill(); await new Promise(resolve => server.once('exit', resolve)); }
