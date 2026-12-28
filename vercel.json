@@ -8,10 +8,7 @@
   "functions": {
     "api/index.js": {
       "maxDuration": 60,
-      "includeFiles": [
-        "content/**",
-        "server/db/migrations/**"
-      ]
+      "includeFiles": "{content/**,server/db/migrations/**}"
     }
   },
   "rewrites": [

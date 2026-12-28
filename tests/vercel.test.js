@@ -31,7 +31,7 @@ test('Vercel config routes all API paths to one function and keeps SPA fallback'
   const config = JSON.parse(fs.readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'));
   assert.equal(config.buildCommand, 'npm run build');
   assert.equal(config.outputDirectory, 'dist');
-  assert.deepEqual(config.functions['api/index.js'].includeFiles, ['content/**', 'server/db/migrations/**']);
+  assert.equal(config.functions['api/index.js'].includeFiles, '{content/**,server/db/migrations/**}');
   assert.equal(config.rewrites[0].source, '/api/:path*');
   assert.equal(config.rewrites[0].destination, '/api?__path=:path*');
   assert.equal(config.rewrites.at(-1).destination, '/index.html');
