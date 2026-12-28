@@ -1,7 +1,7 @@
 # INKVERSE AI — Vercel Hobby deployment / debugging report
 
 Status: **deployment build READY; live runtime acceptance BLOCKED by Vercel Deployment Protection.**
-Branch: `arena/973128f2-inkverse-ai` · Head: `3885e3a` (demo code `61861ec`) · PR: [#35](https://github.com/keyzen44/INKVERSE-AI/pull/35)
+Branch: `arena/973128f2-inkverse-ai` · PR: [#35](https://github.com/keyzen44/INKVERSE-AI/pull/35) (latest head) · demo code `61861ec`
 Budget: **₹0 / Vercel Hobby only.** No paid service, separate backend, subscription or
 Pro upgrade was added.
 
