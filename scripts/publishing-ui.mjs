@@ -55,7 +55,9 @@ try {
   await page.waitForLoadState('networkidle');
   const secondChapter = page.locator('.publishing-chapter').filter({ hasText: 'A Debt in Shadows' });
   await secondChapter.getByLabel('Publish date for A Debt in Shadows').fill('2027-01-02T10:00');
+  const scheduleResponse = page.waitForResponse(response => response.url().endsWith('/chapters/ch2/publish') && response.request().method() === 'POST' && response.status() === 200);
   await secondChapter.getByRole('button', { name: 'Schedule', exact: true }).click();
+  await scheduleResponse;
   await page.getByText('Chapter scheduled.', { exact: true }).waitFor();
   await page.getByText(/Scheduled for/).first().waitFor();
   await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();

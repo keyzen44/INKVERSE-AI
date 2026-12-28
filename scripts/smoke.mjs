@@ -198,7 +198,9 @@ if (!external) {
   await navigate('Personal journal');
   await page.getByLabel('Entry title', { exact: true }).fill('QA journal entry');
   await page.getByLabel('Journal entry', { exact: true }).fill('A private journal note.');
+  const journalSaved = page.waitForResponse(response => response.url().endsWith('/api/journal') && response.request().method() === 'POST' && response.status() === 201);
   await page.getByRole('button', { name: 'Save entry', exact: true }).click();
+  await journalSaved;
   await page.getByRole('button', { name: 'QA journal entry', exact: false }).waitFor();
   await navigate('Writing studio');
   await page.getByRole('button', { name: 'New chapter', exact: true }).click();

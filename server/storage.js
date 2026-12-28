@@ -1,16 +1,19 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fail } from './security.js';
 
 /*
  * Persistent file storage abstraction.
- *   - local (default): files under INKVERSE_UPLOAD_DIR (default data/uploads)
+ *   - local: files under INKVERSE_UPLOAD_DIR (data/uploads; /tmp on Vercel)
  *   - s3: S3-compatible object storage via signed HTTPS requests
  *     (AWS S3, MinIO, etc.) configured with INKVERSE_S3_BUCKET and either
  *     INKVERSE_S3_ENDPOINT (custom/path-style) or INKVERSE_S3_REGION.
- * Selection: INKVERSE_STORAGE_PROVIDER=auto|local|s3 (auto = s3 when a
- * bucket is configured). Credentials come from env only.
+ *   - postgres: bytes in inkverse_file_objects (Vercel + DATABASE_URL)
+ * Selection: INKVERSE_STORAGE_PROVIDER=auto|local|s3|postgres. Auto prefers
+ * S3 when configured, then PostgreSQL on Vercel, otherwise local. Credentials
+ * come from env only.
  */
 
 const sha256 = data => crypto.createHash('sha256').update(data).digest('hex');
@@ -28,10 +31,20 @@ export function storageConfig(env = process.env) {
     forcePathStyle: env.INKVERSE_S3_FORCE_PATH_STYLE === 'true' || Boolean(env.INKVERSE_S3_ENDPOINT),
     configured: Boolean(env.INKVERSE_S3_BUCKET && (env.INKVERSE_S3_ACCESS_KEY_ID || env.AWS_ACCESS_KEY_ID)),
   };
-  const local = { id: 'local', dir: path.resolve(env.INKVERSE_UPLOAD_DIR || 'data/uploads'), configured: true };
+  const local = { id: 'local', dir: path.resolve(env.INKVERSE_UPLOAD_DIR || (env.VERCEL ? path.join(os.tmpdir(), 'inkverse', 'uploads') : 'data/uploads')), configured: true };
+  const postgres = {
+    id: 'postgres',
+    configured: Boolean(env.DATABASE_URL || env.INKVERSE_DATABASE_URL || env.POSTGRES_URL || env.POSTGRES_PRISMA_URL || env.POSTGRES_URL_NON_POOLING),
+  };
   if (choice === 'local') return local;
   if (choice === 's3') return { ...s3, explicit: true };
-  return s3.configured ? { ...s3, explicit: false } : local;
+  if (choice === 'postgres') return { ...postgres, explicit: true };
+  if (s3.configured) return { ...s3, explicit: false };
+  // Vercel Functions have an ephemeral filesystem. When a PostgreSQL database
+  // is configured, keep object bytes in it rather than silently losing uploads
+  // on the next invocation/redeploy.
+  if (env.VERCEL && postgres.configured) return { ...postgres, explicit: false };
+  return local;
 }
 
 function assertSafeKey(key) {
@@ -123,15 +136,66 @@ function createS3Storage(config, { fetchImpl = fetch } = {}) {
   };
 }
 
+export function createPostgresStorage(pool) {
+  if (!pool || typeof pool.query !== 'function') throw new Error('PostgreSQL object storage needs a database pool.');
+  return {
+    provider: 'postgres',
+    async put(key, buffer) {
+      const safe = assertSafeKey(key);
+      const bytes = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
+      await pool.query(
+        `INSERT INTO inkverse_file_objects (key, bytes, size, updated_at) VALUES ($1, $2, $3, now())
+         ON CONFLICT (key) DO UPDATE SET bytes = EXCLUDED.bytes, size = EXCLUDED.size, updated_at = now()`,
+        [safe, bytes, bytes.length],
+      );
+    },
+    async get(key) {
+      const { rows } = await pool.query('SELECT bytes FROM inkverse_file_objects WHERE key = $1', [assertSafeKey(key)]);
+      if (!rows.length) throw fail(404, 'File not found.');
+      return Buffer.isBuffer(rows[0].bytes) ? rows[0].bytes : Buffer.from(rows[0].bytes);
+    },
+    async delete(key) { await pool.query('DELETE FROM inkverse_file_objects WHERE key = $1', [assertSafeKey(key)]); },
+    async exists(key) { const { rows } = await pool.query('SELECT 1 AS present FROM inkverse_file_objects WHERE key = $1', [assertSafeKey(key)]); return rows.length > 0; },
+  };
+}
+
+/**
+ * Storage facade. The PostgreSQL backend can only be attached after the
+ * database pool and migrations are ready, while route registrations need the
+ * storage object earlier. Delegation keeps that ordering safe and makes a
+ * missing backend a clear 503 instead of a lost file.
+ */
+function createDeferredPostgresStorage(config) {
+  let backend = null;
+  const invoke = method => async (...args) => {
+    if (!backend) throw fail(503, 'File storage is not ready yet. Try again in a moment.');
+    return backend[method](...args);
+  };
+  return {
+    provider: 'postgres',
+    configured: config.configured !== false,
+    attachPool(pool) { backend = createPostgresStorage(pool); return this; },
+    put: invoke('put'),
+    get: invoke('get'),
+    delete: invoke('delete'),
+    exists: invoke('exists'),
+  };
+}
+
 export function createStorage(env = process.env, options = {}) {
   const config = storageConfig(env);
+  if (config.id === 'postgres') {
+    const storage = createDeferredPostgresStorage(config);
+    if (options.pool) storage.attachPool(options.pool);
+    return storage;
+  }
   return config.id === 's3' ? createS3Storage(config, options) : createLocalStorage(config);
 }
 
 /* ---------------- HTTP file API ---------------- */
 
 const EXTENSIONS = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' };
-const MAX_BYTES = 4 * 1024 * 1024;
+const MAX_BYTES = 3 * 1024 * 1024;
 
 export function detectImageMime(buffer) {
   if (buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return 'image/png';
@@ -157,7 +221,7 @@ function decodeUpload(body) {
   if (typeof base64 !== 'string' || !/^[A-Za-z0-9+/=\s]+$/.test(base64)) throw fail(400, 'Invalid file content.');
   const buffer = Buffer.from(base64.replace(/\s/g, ''), 'base64');
   if (!buffer.length) throw fail(400, 'The file is empty.');
-  if (buffer.length > MAX_BYTES) throw fail(413, 'Files are limited to 4 MB.');
+  if (buffer.length > MAX_BYTES) throw fail(413, 'Files are limited to 3 MB (base64 uploads must also fit the Vercel 4.5 MB request limit).');
   const detected = detectImageMime(buffer);
   if (!detected) throw fail(400, 'Only PNG, JPEG, WebP, or GIF images are supported.');
   if (mime && mime !== detected) throw fail(400, 'File content does not match its declared type.');

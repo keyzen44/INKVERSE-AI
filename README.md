@@ -166,13 +166,15 @@ Local development remains open by default. For a shared or public deployment, se
 
 Set `INKVERSE_REQUIRE_AUTH=true` or `INKVERSE_PUBLIC=true` to fail startup unless a token is configured. `INKVERSE_ALLOWED_ORIGINS` can list explicitly trusted frontend origins, comma-separated. The default local mode is a single workspace. Account mode adds per-user ownership to the same single-process JSON store; it is not a distributed multi-tenant database. Do not expose an unauthenticated instance to the internet.
 
-GitHub Actions runs dependency installation, typecheck, Node tests, production build, and Playwright regressions on Ubuntu and Windows for pull requests and pushes to `qa/bug-fixes` or `arena/**`.
+GitHub Actions runs dependency installation, typecheck, Node tests, production build, and Playwright regressions on Ubuntu and Windows for pull requests and pushes to `main`, `qa/bug-fixes` or `arena/**`.
 
 ## Accounts and privacy
 
-Set `INKVERSE_AUTH_MODE=accounts` to enable registration, login, logout, profiles, roles (Writer, Reader, Both), password recovery, and per-user story ownership. Sessions use HttpOnly, SameSite cookies; passwords use salted scrypt and session/recovery tokens are hashed. The local open workspace remains available when account mode is off. Existing unowned stories stay accessible to workspace administrators; set `INKVERSE_LEGACY_OWNER_EMAIL` before the matching account registers if you want to claim legacy stories explicitly.
+Set `INKVERSE_AUTH_MODE=accounts` to enable registration, login, logout, profiles, roles (Writer, Reader, Both), password recovery, and per-user story ownership. Sessions use HttpOnly, SameSite cookies; passwords use salted scrypt and session/recovery tokens are hashed. The local open workspace remains available when account mode is off. Existing unowned stories stay accessible to workspace administrators; set `INKVERSE_LEGACY_OWNER_EMAIL` before the matching account registers; ownerless stories transfer only after that account's email is verified.
 
 Configure SMTP variables for password recovery email. `INKVERSE_DEV_RECOVERY=true` exposes recovery tokens only in non-production development and is intended solely for local testing. Never enable it publicly.
+
+Account throttling keeps three separate 15-minute budgets: a loose ceiling of 120 account requests per IP, 30 failed logins per IP, and 10 failed logins per email. Successful sign-ins do not consume a failure budget. Behind a reverse proxy, set `INKVERSE_TRUST_PROXY` to the number of trusted hops (for example `1`), `true`, or a comma-separated list of trusted proxy addresses so `req.ip` is the real client; enabling it without a trusted proxy lets clients spoof `X-Forwarded-For` and evade these limits.
 
 ## Writing, publishing, and journal
 
@@ -200,7 +202,7 @@ The root URL shows the cinematic landing page. The existing workspace remains at
 - [Phase 10 QA and production release report](docs/PHASE10_RELEASE_REPORT.md)
 - [Installation guide](docs/INSTALLATION.md)
 - [Deployment and Docker](docs/DEPLOYMENT.md)
-- [Vercel: frontend-only limits and API proxy](docs/VERCEL_DEPLOYMENT.md)
+- [Vercel: frontend + Express API Function deployment](docs/VERCEL_DEPLOYMENT.md)
 - [Production deployment (Caddy, TLS, Compose)](docs/PRODUCTION_DEPLOYMENT.md)
 - [Backup and recovery runbook](docs/BACKUP_RECOVERY.md)
 - [Local AI setup (Ollama, ComfyUI)](docs/LOCAL_AI.md)

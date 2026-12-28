@@ -552,3 +552,30 @@ test('a second writer cannot read another story\'s AI history or trash', { timeo
   assert.equal((await request(server, '/trash', { cookie: bob.cookie })).data.trash.length, 0, 'trash is owner-scoped');
   assert.equal((await request(server, `/trash/${id}/restore`, { method: 'POST', cookie: bob.cookie })).status, 404);
 });
+
+test('trash retention is capped per owner, so one writer cannot evict another\'s recoverable story', { timeout: 180000 }, async () => {
+  const server = await boot({ accounts: true });
+  const register = (name, email) => request(server, '/account/register', { method: 'POST', body: { name, email, password: 'a-secure-password' } });
+  const alice = await register('Alice Trash', 'alice-trash@studio.example');
+  const bob = await register('Bob Trash', 'bob-trash@studio.example');
+  assert.equal(alice.status, 201);
+  assert.equal(bob.status, 201);
+
+  const aliceStory = await request(server, '/novels', { method: 'POST', cookie: alice.cookie, body: { title: 'Alice keeps this' } });
+  assert.equal(aliceStory.status, 201);
+  assert.equal((await request(server, `/novels/${aliceStory.data.id}`, { method: 'DELETE', cookie: alice.cookie })).status, 200);
+
+  for (let index = 0; index < 50; index++) {
+    const story = await request(server, '/novels', { method: 'POST', cookie: bob.cookie, body: { title: `Bob deletes ${index}` } });
+    assert.equal(story.status, 201);
+    assert.equal((await request(server, `/novels/${story.data.id}`, { method: 'DELETE', cookie: bob.cookie })).status, 200);
+  }
+
+  const aliceTrash = await request(server, '/trash', { cookie: alice.cookie });
+  assert.equal(aliceTrash.status, 200);
+  assert.equal(aliceTrash.data.trash.length, 1, 'Alice retains her only trashed story');
+  assert.equal(aliceTrash.data.trash[0].id, aliceStory.data.id);
+  assert.equal((await request(server, `/trash/${aliceStory.data.id}/restore`, { method: 'POST', cookie: alice.cookie })).status, 200, 'Alice can restore it');
+  const bobTrash = await request(server, '/trash', { cookie: bob.cookie });
+  assert.equal(bobTrash.data.trash.length, 50, 'Bob is capped at his own 50 entries');
+});

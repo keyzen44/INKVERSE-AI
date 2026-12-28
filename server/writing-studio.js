@@ -30,6 +30,7 @@
  */
 import crypto from 'node:crypto';
 import { fail } from './security.js';
+import { TRASH_LIMIT } from './trash.js';
 import { providerChat, providerChatStream, providerModels, providerStatus, textProviderConfig } from './providers.js';
 import { retrieveMemories } from './memory.js';
 import { buildContext, retrievalLines } from './retrieval.js';
@@ -50,7 +51,7 @@ export const STORY_CATEGORIES = ['Fantasy', 'Science fiction', 'Mystery', 'Thril
 
 const MAX_INPUT_TEXT = 24_000;
 const MAX_HISTORY = 40;
-const MAX_TRASH = 50;
+const MAX_TRASH = TRASH_LIMIT;
 
 const clampText = (value, max) => String(value ?? '').replace(/\u0000/g, '').slice(0, max);
 const requireText = (value, max, label) => {

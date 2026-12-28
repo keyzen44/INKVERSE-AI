@@ -19,6 +19,7 @@
  *     the author can watch, cancel or retry it.
  */
 import crypto from 'node:crypto';
+import { waitUntil } from '@vercel/functions';
 import { fail } from './security.js';
 import { validateRequest } from './validation.js';
 import { createStorage, detectImageMime } from './storage.js';
@@ -401,7 +402,11 @@ export function attachImageStudio(app, store, storage = createStorage()) {
       const job = jobsById().get(id);
       if (!job || job.status !== 'queued') continue;
       active += 1;
-      runJob(job).catch(() => {}).finally(() => { active -= 1; pump(); });
+      const running = runJob(job).catch(() => {}).then(() => store.flushPostgres?.()).catch(() => {}).finally(() => { active -= 1; pump(); });
+      // Keep the invocation alive after the 202 response. On a normal Node
+      // server waitUntil is a no-op; on Vercel it prevents the image job from
+      // being frozen mid-generation.
+      try { waitUntil(running); } catch { /* non-Vercel runtime */ }
     }
   }
 

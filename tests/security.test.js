@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { makeSeed } from '../server/seed.js';
 import { characterReply, generateNarrative } from '../server/engine.js';
-import { safeError, securityConfig } from '../server/security.js';
+import { AI_ROUTE_PATTERNS, isAiRoute, safeError, securityConfig } from '../server/security.js';
 
 const freePort = () => new Promise(resolve => { const server = net.createServer(); server.listen(0, '127.0.0.1', () => { const port = server.address().port; server.close(() => resolve(port)); }); });
 const servers = [];
@@ -180,11 +180,12 @@ test('trust proxy keys account rate limits by the forwarded client ip', async ()
   const server = await start({ INKVERSE_AUTH_MODE: 'accounts', INKVERSE_TRUST_PROXY: '1' }, { novels: [], accounts: [], sessions: [], passwordResets: [], emailVerifications: [] });
   const registered = await request(server, '/account/register', { method: 'POST', body: { email: 'proxy-rate@example.com', name: 'Proxy Rate', password: 'correct-horse-42' } });
   assert.equal(registered.status, 201);
+  assert.equal((await request(server, '/account/register', { method: 'POST', body: { email: 'proxy-other@example.com', name: 'Proxy Other', password: 'correct-horse-42' } })).status, 201);
   const login = { method: 'POST', body: { email: 'proxy-rate@example.com', password: 'wrong-password-42' } };
   let last;
   for (let i = 0; i < 31; i++) last = await request(server, '/account/login', { ...login, headers: { 'X-Forwarded-For': '203.0.113.7' } });
   assert.equal(last.status, 429);
-  const other = await request(server, '/account/login', { ...login, headers: { 'X-Forwarded-For': '203.0.113.8' } });
+  const other = await request(server, '/account/login', { method: 'POST', body: { email: 'proxy-other@example.com', password: 'wrong-password-42' }, headers: { 'X-Forwarded-For': '203.0.113.8' } });
   assert.equal(other.status, 401);
 });
 
@@ -224,4 +225,184 @@ test('production responses carry a Content-Security-Policy', async () => {
   assert.ok(csp.includes("'wasm-unsafe-eval'"), csp);
   assert.ok(csp.includes("connect-src 'self' blob: data:"), csp);
   assert.ok(csp.includes("media-src 'self' data: blob:"), csp);
+});
+
+
+test('the AI gate covers every provider-calling route, including stream and module routes', { timeout: 120000 }, async () => {
+  const routes = [
+    '/api/novels/private-one/generate',
+    '/api/novels/private-one/generate/stream',
+    '/api/novels/private-one/chat',
+    '/api/novels/private-one/coauthor',
+    '/api/novels/private-one/suggestions',
+    '/api/novels/private-one/visuals/generate',
+    '/api/novels/private-one/plot/generate',
+    '/api/novels/private-one/creative/critic',
+    '/api/novels/private-one/creative/twists',
+    '/api/novels/private-one/creative/twists/generate',
+    '/api/novels/private-one/creative/endings',
+    '/api/novels/private-one/creative/endings/generate',
+    '/api/novels/private-one/creative/dialogue-analysis',
+    '/api/novels/private-one/creative/simulations',
+    '/api/novels/private-one/creative/what-if',
+    '/api/novels/private-one/what-if',
+    '/api/novels/private-one/plot-twists',
+    '/api/novels/private-one/characters/kael/lab/psychology/generate',
+    '/api/novels/private-one/characters/kael/lab/simulate',
+    '/api/novels/private-one/characters/kael/portrait',
+    '/api/novels/private-one/structure/generate',
+    '/api/novels/private-one/rough-work/transform',
+    '/api/novels/private-one/ai/tools/enhance-narration',
+    '/api/novels/private-one/images/cover',
+    '/api/novels/private-one/images/character',
+    '/api/novels/private-one/images/scene',
+    '/api/novels/private-one/images/img-1/regenerate',
+    '/api/novels/private-one/images/img-1/variations',
+    '/api/novels/private-one/images/img-1/background',
+    '/api/novels/private-one/images/jobs/job-1/retry',
+    '/api/novels/private-one/manga-studio/analyze',
+    '/api/novels/private-one/manga-studio/projects',
+    '/api/novels/private-one/manga-studio/projects/p1/panels/panel-1/regenerate',
+    '/api/novels/private-one/manga-studio/projects/p1/panels/panel-1/illustrate',
+    '/api/novels/private-one/manga/storyboard',
+    '/api/journal/assistant',
+    '/api/journal/j1/reflect',
+    '/api/journal/j1/assist',
+    '/api/ai/runtime/test',
+    '/api/providers/test',
+  ];
+  for (const path of routes) assert.equal(isAiRoute('POST', path), true, `${path} must be guarded`);
+  assert.equal(isAiRoute('POST', '/api/novels/private-one/chapters'), false);
+  assert.equal(isAiRoute('GET', '/api/providers/status'), false);
+  assert.ok(AI_ROUTE_PATTERNS.length >= 25, 'the exported pattern table is the source of truth');
+
+  // Previously these routes bypassed aiGuard because the matcher only looked
+  // at suffixes. Each gets a distinct forwarded client so limit=2 applies per
+  // route rather than to the whole test.
+  const server = await start({ INKVERSE_AI_RATE_LIMIT: '2', INKVERSE_AI_CONCURRENCY: '4', INKVERSE_AI_DEDUP_MS: '0', INKVERSE_TRUST_PROXY: '1' }, data);
+  const probe = ['/novels/private-one/generate/stream', '/novels/private-one/creative/critic', '/novels/private-one/characters/kael/lab/psychology/generate', '/novels/private-one/manga-studio/analyze'];
+  for (const [index, path] of probe.entries()) {
+    const headers = { 'X-Forwarded-For': `198.51.100.${index + 10}` };
+    const body = { prompt: 'A safe test premise', message: 'Hello', text: 'A safe test passage' };
+    const first = await request(server, path, { method: 'POST', body, headers });
+    const second = await request(server, path, { method: 'POST', body, headers });
+    const third = await request(server, path, { method: 'POST', body, headers });
+    assert.ok([200, 201, 400, 404, 409, 500, 502, 503].includes(first.status), `${path} first: ${first.status}`);
+    assert.ok([200, 201, 400, 404, 409, 500, 502, 503].includes(second.status), `${path} second: ${second.status}`);
+    assert.equal(third.status, 429, `${path} must be limited after two requests (got ${third.status})`);
+    assert.ok(third.headers.get('retry-after'));
+  }
+});
+
+test('an aborted AI request releases its concurrency slot immediately', { timeout: 120000 }, async () => {
+  let received;
+  const providerSawRequest = new Promise(resolve => { received = resolve; });
+  const provider = http.createServer((req, res) => {
+    let raw = ''; req.on('data', chunk => { raw += chunk; });
+    req.on('end', () => { received(); setTimeout(() => { if (!res.destroyed) { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ choices: [{ message: { content: 'slow provider answer' } }] })); } }, 900); });
+  });
+  await new Promise(resolve => provider.listen(0, '127.0.0.1', resolve));
+  providers.push(provider);
+  const server = await start({
+    OPENAI_API_KEY: 'provider-secret-marker', OPENAI_BASE_URL: `http://127.0.0.1:${provider.address().port}/v1`,
+    INKVERSE_AI_CONCURRENCY: '1', INKVERSE_AI_RATE_LIMIT: '20', INKVERSE_AI_DEDUP_MS: '0',
+  }, data);
+
+  const controller = new AbortController();
+  const first = fetch(`${server.base}/novels/private-one/generate`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prompt: 'A deliberately slow scene' }), signal: controller.signal,
+  }).catch(error => error);
+  await providerSawRequest;
+  controller.abort();
+  await first;
+  await new Promise(resolve => setTimeout(resolve, 100));
+  const second = await request(server, '/novels/private-one/generate', { method: 'POST', body: { prompt: 'A different scene after disconnect' } });
+  assert.notEqual(second.status, 429, 'the aborted request must not hold the only concurrency slot');
+  assert.ok([200, 201, 500, 502, 503].includes(second.status), JSON.stringify(second.data));
+});
+
+test('successful sign-ins never consume the account throttling budget', { timeout: 120000 }, async () => {
+  const server = await start({ INKVERSE_AUTH_MODE: 'accounts' }, { novels: [], accounts: [], sessions: [], passwordResets: [], emailVerifications: [] });
+  const registered = await request(server, '/account/register', { method: 'POST', body: { email: 'many-logins@example.com', name: 'Many Logins', password: 'correct-horse-42' } });
+  assert.equal(registered.status, 201);
+  for (let index = 0; index < 35; index++) {
+    const logged = await request(server, '/account/login', { method: 'POST', body: { email: 'many-logins@example.com', password: 'correct-horse-42' } });
+    assert.equal(logged.status, 200, `successful login ${index + 1} was ${logged.status}`);
+  }
+});
+
+test('failed logins are limited per email and per IP without punishing other accounts', { timeout: 120000 }, async () => {
+  const server = await start({ INKVERSE_AUTH_MODE: 'accounts' }, { novels: [], accounts: [], sessions: [], passwordResets: [], emailVerifications: [] });
+  for (const email of ['target-a@example.com', 'target-b@example.com', 'target-c@example.com']) {
+    assert.equal((await request(server, '/account/register', { method: 'POST', body: { email, name: 'Target', password: 'correct-horse-42' } })).status, 201);
+  }
+  const wrong = email => request(server, '/account/login', { method: 'POST', body: { email, password: 'wrong-password-42' } });
+  for (let index = 0; index < 10; index++) assert.equal((await wrong('target-a@example.com')).status, 401);
+  assert.equal((await wrong('target-a@example.com')).status, 429, 'the email failure budget is exhausted');
+
+  // A different account from the same IP is still usable: the IP budget is
+  // separate and looser than the per-email budget.
+  const other = await request(server, '/account/login', { method: 'POST', body: { email: 'target-b@example.com', password: 'correct-horse-42' } });
+  assert.equal(other.status, 200, 'unrelated account is not locked out by someone else\'s failures');
+
+  // Exhausting several email budgets eventually trips the per-IP failure cap.
+  for (const email of ['target-b@example.com', 'target-c@example.com']) {
+    for (let index = 0; index < 10; index++) await wrong(email);
+  }
+  assert.equal((await wrong('target-c@example.com')).status, 429);
+  const fourth = await request(server, '/account/register', { method: 'POST', body: { email: 'target-d@example.com', name: 'Fourth', password: 'correct-horse-42' } });
+  assert.equal(fourth.status, 201, 'registration has its own loose request ceiling');
+  const fourthLogin = await request(server, '/account/login', { method: 'POST', body: { email: 'target-d@example.com', password: 'correct-horse-42' } });
+  assert.equal(fourthLogin.status, 429, 'the per-IP failure cap also blocks a fresh account after sustained spraying');
+});
+
+test('500 diagnostics log request metadata and a stack without secrets or story text', () => {
+  const secret = 'qa-provider-secret-value-1234567890';
+  const originalEnv = process.env.INKVERSE_QA_SECRET;
+  process.env.INKVERSE_QA_SECRET = secret;
+  const response = {
+    statusCode: 200, headers: {},
+    setHeader(name, value) { this.headers[name] = value; },
+    status(code) { this.statusCode = code; return this; },
+    json(value) { this.value = value; return this; },
+  };
+  const error = new Error(`private manuscript sentence ${secret} /private/path`);
+  error.stack = `Error: private manuscript sentence ${secret} /private/path\n    at handler (/app/server/index.js:123:45)`;
+  const original = console.error;
+  let logged = '';
+  console.error = (...args) => { logged = args.join(' '); };
+  try {
+    safeError(error, { method: 'POST', path: '/api/novels/private-one/generate', inkverseRequestId: 'req-qa-123' }, response, () => {});
+  } finally {
+    console.error = original;
+    if (originalEnv === undefined) delete process.env.INKVERSE_QA_SECRET; else process.env.INKVERSE_QA_SECRET = originalEnv;
+  }
+  assert.equal(response.statusCode, 500);
+  assert.deepEqual(response.value, { error: 'Something went wrong. Please try again.' });
+  assert.equal(response.headers['X-Request-ID'], 'req-qa-123');
+  assert.match(logged, /req-qa-123/);
+  assert.match(logged, /POST \/api\/novels\/private-one\/generate/);
+  assert.match(logged, /at handler/);
+  assert.ok(!logged.includes(secret), 'provider secret is redacted');
+  assert.ok(!logged.includes('private manuscript sentence'), 'story/error text is not logged');
+});
+
+test('workspace-wide AI usage is visible only to an administrator', { timeout: 120000 }, async () => {
+  const server = await start({ INKVERSE_AUTH_MODE: 'accounts', INKVERSE_API_TOKEN: 'qa-admin-token' }, {
+    novels: [], accounts: [], sessions: [], passwordResets: [], emailVerifications: [],
+    aiUsage: { openai: { requests: 11, inputTokens: 100, outputTokens: 50, estimatedCostUsd: 0.42 } },
+    aiUsageByUser: { 'user-qa': { requests: 2, inputTokens: 5, outputTokens: 3, estimatedCostUsd: 0.01 } },
+  });
+  const registered = await request(server, '/account/register', { method: 'POST', body: { email: 'usage-reader@example.com', name: 'Usage Reader', password: 'correct-horse-42' } });
+  assert.equal(registered.status, 201);
+  const cookie = registered.headers.get('set-cookie')?.split(';')[0];
+  const member = await request(server, '/providers/status', { headers: { Cookie: cookie } });
+  assert.equal(member.status, 200);
+  assert.equal(member.data.persistedUsage, undefined, 'a signed-in reader never receives workspace spend');
+  assert.equal(member.data.yourUsage, null, 'per-user usage remains available');
+  const admin = await request(server, '/providers/status', { headers: { Cookie: cookie }, token: 'qa-admin-token' });
+  assert.equal(admin.status, 200);
+  assert.equal(admin.data.persistedUsage.openai.requests, 11, 'an administrator still receives the operator view');
+  assert.equal(admin.data.persistedUsage.openai.estimatedCostUsd, 0.42);
 });

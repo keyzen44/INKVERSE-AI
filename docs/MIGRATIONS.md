@@ -118,13 +118,13 @@ provides genuine benefit; hot entities are additionally indexed relationally.
   `branch.data.mangaProjects`, the same additive array used by earlier manga
   storyboards. No new Postgres mirror or JSON schema version is required;
   panel image files use the existing `files`/image-asset storage and quota.
-  The migration list remains **001–010**.
+  The migration list was **001–010** at that point.
 
 - **Phase 7 — JSON v11, no SQL migration.** Reader history
   (`data.readingHistory`, newest 500 events per reader) and aggregate story
   shares (`data.storyShares`) are additive document arrays. They live in the
   `inkverse_store.data` jsonb document and do not need a relational mirror, so
-  the migration list remains **001–010**. Older documents are backfilled with
+  the migration list was **001–010** at that point. Older documents are backfilled with
   empty arrays on boot; reading records gain optional progress timestamps when
   the reader next reads a chapter.
 
@@ -146,6 +146,12 @@ provides genuine benefit; hot entities are additionally indexed relationally.
   succeeds on databases without pgvector. Retrieval keeps working in process
   and `POST /api/context/vector/setup` can retry later. The JSON store schema
   stays at **v9** because all world data lives inside `branches.data`.
+
+- **011_file_objects** — Vercel/PostgreSQL object storage. Adds the additive
+  `inkverse_file_objects` table (`key`, `bytes` bytea, `size`, timestamps).
+  It is used only when `INKVERSE_STORAGE_PROVIDER=postgres` (or auto on Vercel
+  with a database and no S3 bucket); existing local/S3 deployments are
+  unaffected. The table is safe for older application versions to ignore.
 
 ## Backup & restore
 
@@ -177,7 +183,7 @@ Operational notes:
 
 ## Verification
 
-`tests/postgres-engine.test.js` runs all migrations (001–010), the mirror sync
+`tests/postgres-engine.test.js` runs all migrations (001–011), the mirror sync
 (including FK cascades), transaction rollback on failure, and backup/restore
 against real PostgreSQL semantics — via PGlite (PostgreSQL compiled to WASM)
 by default, or a real server when `INKVERSE_PG_URL` is set:

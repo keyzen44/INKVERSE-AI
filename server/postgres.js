@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url';
 
 const migrationsDir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'db', 'migrations');
 
-export const postgresUrl = (env = process.env) => env.DATABASE_URL || env.INKVERSE_DATABASE_URL || '';
+export const postgresUrl = (env = process.env) =>
+  env.DATABASE_URL || env.INKVERSE_DATABASE_URL || env.POSTGRES_URL || env.POSTGRES_PRISMA_URL || env.POSTGRES_URL_NON_POOLING || '';
 export const postgresEnabled = (env = process.env) => Boolean(postgresUrl(env));
 
 export function listMigrations(dir = migrationsDir) {
@@ -28,7 +29,7 @@ export async function runMigrations(pool, { dir = migrationsDir, log = () => {} 
     await pool.query('BEGIN');
     try {
       await pool.query(migration.sql);
-      await pool.query('INSERT INTO inkverse_migrations (version, name) VALUES ($1, $2)', [migration.version, migration.name]);
+      await pool.query('INSERT INTO inkverse_migrations (version, name) VALUES ($1, $2) ON CONFLICT (version) DO NOTHING', [migration.version, migration.name]);
       await pool.query('COMMIT');
       log(`applied migration ${migration.version} (${migration.name})`);
     } catch (error) {
@@ -234,8 +235,12 @@ export async function syncRelationalMirror(pool, data) {
         [entry.userId, entry.novelId, entry.chapterId || null, Number(entry.progress || 0), entry.bookmarked === true],
       );
     }
-    const readingKeys = (data.reading || []).map(r => r.userId);
-    if (readingKeys.length) await query('DELETE FROM reading_progress WHERE user_id = ANY($1::text[]) AND novel_id <> ALL($2::text[])', [readingKeys, novels.map(n => n.id)]);
+    // reading_progress has no FK to users (local/anonymous reading is valid),
+    // so reconcile by the full composite key. Otherwise deleting an account
+    // leaves its progress rows behind forever.
+    const readingKeys = (data.reading || []).map(r => `${r.userId}:${r.novelId}`);
+    if (readingKeys.length) await query('DELETE FROM reading_progress WHERE (user_id || chr(58) || novel_id) <> ALL($1::text[])', [readingKeys]);
+    else await query('DELETE FROM reading_progress');
     for (const file of data.files || []) {
       await query(
         `INSERT INTO files (id, owner_id, name, mime, size, storage_key, public, created_at)
@@ -565,6 +570,12 @@ export async function createPostgresBackendFromEnv(env = process.env, options = 
   const connectionString = postgresUrl(env);
   if (!connectionString) return null;
   const { default: pg } = await import('pg');
-  const pool = options.pool || new pg.Pool({ connectionString, max: Number(env.INKVERSE_PG_POOL_MAX || 10) });
+  const pool = options.pool || new pg.Pool({
+    connectionString,
+    max: Number(env.INKVERSE_PG_POOL_MAX || (env.VERCEL ? 3 : 10)),
+    idleTimeoutMillis: Number(env.INKVERSE_PG_IDLE_TIMEOUT_MS || 10000),
+    connectionTimeoutMillis: Number(env.INKVERSE_PG_CONNECT_TIMEOUT_MS || 10000),
+    application_name: 'inkverse-ai',
+  });
   return new PostgresBackend(pool, options);
 }

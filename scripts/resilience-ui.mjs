@@ -43,6 +43,24 @@ try {
   check('static-only deployment offers a retry action', await page.getByRole('button', { name: 'Try again', exact: true }).isVisible().catch(() => false));
   await page.unroute('**/api/health');
 
+  // A serverless deployment with missing secrets must name the configuration
+  // fields in the UI instead of only showing a generic "not configured" line.
+  await page.route('**/api/account', route => route.fulfill({
+    status: 503,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      error: 'Inkverse AI is not configured for this deployment. Add the missing Vercel environment variables and redeploy.',
+      code: 'deployment_unconfigured',
+      missing: ['DATABASE_URL (or POSTGRES_URL)', 'INKVERSE_JOURNAL_KEY'],
+    }),
+  }));
+  await page.goto(`${base}/#overview`, { waitUntil: 'domcontentloaded' });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const configError = page.getByText('Missing: DATABASE_URL (or POSTGRES_URL), INKVERSE_JOURNAL_KEY.', { exact: false });
+  await configError.waitFor({ timeout: 20000 }).catch(() => {});
+  check('deployment configuration error names the missing variables', await configError.isVisible().catch(() => false), (await configError.textContent().catch(() => '')) || 'message not shown');
+  await page.unroute('**/api/account');
+
   // Account status must not be reported as "disabled" when the API is unreachable.
   await page.route('**/api/account/status', route => route.fulfill({ status: 404, contentType: 'text/html', body: '<!doctype html><title>404: NOT_FOUND</title>' }));
   await page.goto(`${base}/#account`, { waitUntil: 'domcontentloaded' });

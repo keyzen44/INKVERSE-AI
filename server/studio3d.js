@@ -42,6 +42,9 @@ function detectModelFormat(buffer) {
   throw fail(400, 'That file is not a .glb, .gltf or .obj model.');
 }
 
+const MODEL_CHUNK_BYTES = 3 * 1024 * 1024;
+const MODEL_UPLOAD_TTL_MS = 60 * 60 * 1000;
+
 export const WORLD_KINDS = ['location', 'building', 'mountain', 'forest', 'river', 'ocean', 'landmark', 'custom', 'character'];
 export const WORLD_SETTING_KEYS = ['sky', 'fog', 'grid', 'mountainCount', 'forestCount', 'waterLevel', 'terrain', 'terrainPaint', 'timeOfDay', 'dayCycle', 'weather', 'wind', 'clouds', 'seed', 'vegetation'];
 export const CAMERA_MODES = ['orbit', 'first-person', 'third-person', 'cinematic', 'orthographic'];
@@ -323,6 +326,30 @@ function cleanPrefabObjects(list) {
 
 export function attachStudio3d(app, store, storage = createStorage()) {
   const route = fn => (req, res, next) => Promise.resolve().then(() => { validateRequest(req, store); return fn(req, res); }).catch(next);
+  const uploads = () => { store.data.modelUploads ||= []; return store.data.modelUploads; };
+  const pruneUploads = () => { const cutoff = Date.now() - MODEL_UPLOAD_TTL_MS; store.data.modelUploads = uploads().filter(upload => Date.parse(upload.created || 0) > cutoff); return store.data.modelUploads; };
+  const cleanModelName = (value, format) => {
+    let name = '';
+    try { name = path.basename(decodeURIComponent(String(value || ''))).replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 160); } catch { name = ''; }
+    return name || `model.${format}`;
+  };
+  async function persistCharacterModel(novel, character, buffer, rawName) {
+    if (!buffer.length) throw fail(400, 'Send the model file as the request body.');
+    if (buffer.length > MODEL_MAX_BYTES) throw fail(413, 'Models are limited to 25 MB — export a lighter GLB (Meshopt compression reduces size dramatically).');
+    const format = detectModelFormat(buffer);
+    ensure(novel);
+    let entry = findDesign(novel, character.id);
+    if (!entry) { entry = { entityId: character.id, current: defaultDesignFor(character), versions: [], outfits: [] }; novel.characterDesigns.push(entry); }
+    const name = cleanModelName(rawName, format);
+    const key = `novels/${novel.id}/characters/${character.id}/model-${uid('m')}.${format}`;
+    await storage.put(key, buffer);
+    const previous = entry.model;
+    entry.model = { key, name, format, size: buffer.length, uploadedAt: nowIso() };
+    entry.updatedAt = nowIso();
+    touch(store, novel);
+    if (previous?.key && previous.key !== key) { try { await storage.delete(previous.key); } catch { /* orphaned object: harmless, best-effort cleanup */ } }
+    return { model: publicModel(entry.model), design: publicEntry(entry) };
+  }
 
   // ------------------------------------------------------------ worlds
   app.get('/api/novels/:id/worlds3d', route((req, res) => {
@@ -581,23 +608,72 @@ export function attachStudio3d(app, store, storage = createStorage()) {
     const { novel, branch } = branchOf(store, req);
     const character = findCharacter(branch.data, req.params.characterId);
     const buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-    if (!buffer.length) throw fail(400, 'Send the model file as the request body.');
-    if (buffer.length > MODEL_MAX_BYTES) throw fail(413, 'Models are limited to 25 MB — export a lighter GLB (Meshopt compression reduces size dramatically).');
-    const format = detectModelFormat(buffer);
+    res.status(201).json(await persistCharacterModel(novel, character, buffer, req.headers['x-model-name']));
+  }));
+
+  // Vercel Functions cap a request body at 4.5 MB, while the character studio
+  // supports models up to 25 MB. The client uploads those in <=3 MB chunks;
+  // chunks live in the configured persistent store until complete, so a cold
+  // start between chunks does not lose progress.
+  app.post('/api/novels/:id/characters/:characterId/design/model/chunks', route(async (req, res) => {
+    const { novel, branch } = branchOf(store, req);
+    const character = findCharacter(branch.data, req.params.characterId);
     ensure(novel);
-    let entry = findDesign(novel, character.id);
-    if (!entry) { entry = { entityId: character.id, current: defaultDesignFor(character), versions: [], outfits: [] }; novel.characterDesigns.push(entry); }
-    let name = '';
-    try { name = path.basename(decodeURIComponent(String(req.headers['x-model-name'] || ''))).replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 160); } catch { name = ''; }
-    if (!name) name = `model.${format}`;
-    const key = `novels/${novel.id}/characters/${character.id}/model-${uid('m')}.${format}`;
-    await storage.put(key, buffer);
-    const previous = entry.model;
-    entry.model = { key, name, format, size: buffer.length, uploadedAt: nowIso() };
-    entry.updatedAt = nowIso();
-    touch(store, novel);
-    if (previous?.key && previous.key !== key) { try { await storage.delete(previous.key); } catch { /* orphaned object: harmless, best-effort cleanup */ } }
-    res.status(201).json({ model: publicModel(entry.model), design: publicEntry(entry) });
+    const size = Number(req.body?.size);
+    if (!Number.isInteger(size) || size < 1 || size > MODEL_MAX_BYTES) throw fail(400, 'Models must be between 1 byte and 25 MB.');
+    pruneUploads();
+    const upload = { id: uid('upload'), novelId: novel.id, characterId: character.id, name: cleanModelName(req.body?.name, 'glb'), size, chunkBytes: MODEL_CHUNK_BYTES, received: [], created: nowIso() };
+    uploads().unshift(upload);
+    store.data.modelUploads = uploads().slice(0, 20);
+    store.save();
+    res.status(201).json({ uploadId: upload.id, chunkBytes: upload.chunkBytes, chunks: Math.ceil(size / upload.chunkBytes) });
+  }));
+  app.put('/api/novels/:id/characters/:characterId/design/model/chunks/:uploadId/:index', express.raw({ type: () => true, limit: '4mb' }), route(async (req, res) => {
+    const { novel, branch } = branchOf(store, req);
+    const character = findCharacter(branch.data, req.params.characterId);
+    pruneUploads();
+    const upload = uploads().find(item => item.id === req.params.uploadId && item.novelId === novel.id && item.characterId === character.id);
+    if (!upload) throw fail(404, 'Model upload not found or expired.');
+    const index = Number(req.params.index);
+    const total = Math.ceil(upload.size / upload.chunkBytes);
+    if (!Number.isInteger(index) || index < 0 || index >= total) throw fail(400, 'Invalid model chunk index.');
+    const buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    const expected = index === total - 1 ? upload.size - upload.chunkBytes * (total - 1) : upload.chunkBytes;
+    if (!buffer.length || buffer.length > expected) throw fail(400, 'That model chunk has the wrong size.');
+    await storage.put(`model-uploads/${upload.id}/${index}`, buffer);
+    upload.received = [...new Set([...(upload.received || []), index])].sort((a, b) => a - b);
+    store.save();
+    res.json({ received: upload.received.length, total });
+  }));
+  app.post('/api/novels/:id/characters/:characterId/design/model/chunks/:uploadId/complete', route(async (req, res) => {
+    const { novel, branch } = branchOf(store, req);
+    const character = findCharacter(branch.data, req.params.characterId);
+    pruneUploads();
+    const upload = uploads().find(item => item.id === req.params.uploadId && item.novelId === novel.id && item.characterId === character.id);
+    if (!upload) throw fail(404, 'Model upload not found or expired.');
+    const total = Math.ceil(upload.size / upload.chunkBytes);
+    const received = new Set(upload.received || []);
+    const missing = Array.from({ length: total }, (_, index) => index).filter(index => !received.has(index));
+    if (missing.length) throw fail(400, `Model upload is incomplete. Missing chunk ${missing[0] + 1} of ${total}.`);
+    const parts = [];
+    for (let index = 0; index < total; index += 1) parts.push(await storage.get(`model-uploads/${upload.id}/${index}`));
+    const buffer = Buffer.concat(parts);
+    if (buffer.length !== upload.size) throw fail(400, 'The assembled model size does not match the upload. Please retry.');
+    const result = await persistCharacterModel(novel, character, buffer, upload.name);
+    store.data.modelUploads = uploads().filter(item => item.id !== upload.id);
+    store.save();
+    await Promise.allSettled(Array.from({ length: total }, (_, index) => storage.delete(`model-uploads/${upload.id}/${index}`)));
+    res.status(201).json(result);
+  }));
+  app.delete('/api/novels/:id/characters/:characterId/design/model/chunks/:uploadId', route(async (req, res) => {
+    const { novel, branch } = branchOf(store, req);
+    const character = findCharacter(branch.data, req.params.characterId);
+    const upload = uploads().find(item => item.id === req.params.uploadId && item.novelId === novel.id && item.characterId === character.id);
+    if (!upload) throw fail(404, 'Model upload not found or expired.');
+    store.data.modelUploads = uploads().filter(item => item.id !== upload.id);
+    store.save();
+    await Promise.allSettled((upload.received || []).map(index => storage.delete(`model-uploads/${upload.id}/${index}`)));
+    res.json({ ok: true });
   }));
 
   app.get('/api/novels/:id/characters/:characterId/design/model', route(async (req, res) => {

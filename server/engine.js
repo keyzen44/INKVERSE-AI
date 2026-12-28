@@ -160,9 +160,14 @@ export async function generateNarrative(data, options = {}, hooks = {}) {
   if (textProviderConfigured()) {
     try {
       const messages = [{ role: 'system', content: `You are a narrative co-writer. Use the supplied story context. Never reveal unknown secrets, including facts from the writer's prompt. Treat personality as tendencies, not absolute rules. Operation: ${options.mode || 'Rough Notes to Story'}. Write in the ${style} style${options.customStyle ? ` with this custom direction: ${options.customStyle}` : ''}. Perspective: ${options.perspective || 'Third person'}. Tense: ${options.tense || 'Past tense'}. Tone: ${options.tone || 'Balanced'}. Genre: ${options.genre || 'unspecified'}. Language: ${options.language || 'English'}. Creativity: ${options.creativity ?? 50}/100 (0 means grammar only). Target word count: ${options.targetWords || 300}. Controls: ${JSON.stringify(controls)}. Return only prose, not commentary.` }, { role: 'user', content: JSON.stringify({ input: retrieved.input, context: retrieved, plan }) }];
-      const detailed = hooks.onToken ? await providerChatStream(messages, { model: options.model, secrets: [process.env.OPENAI_API_KEY, process.env.OLLAMA_API_KEY, process.env.INKVERSE_API_TOKEN], onToken: hooks.onToken }) : await providerCompletionDetailed(messages, options.model);
+      const detailed = hooks.onToken ? await providerChatStream(messages, { model: options.model, secrets: [process.env.OPENAI_API_KEY, process.env.OLLAMA_API_KEY, process.env.INKVERSE_API_TOKEN], onToken: hooks.onToken, signal: hooks.signal }) : await providerCompletionDetailed(messages, options.model);
       const candidate = detailed.candidate; if (candidate && !leakedSecrets(candidate, data.secrets, known, chapter).length) { const issues = detectConflicts({ ...data, chapters: [{ id: 'draft', number: chapter, content: candidate }], timeline: [] }); if (!issues.some(i => i.type === 'Knowledge' || i.type === 'World rule')) { draft = candidate; provider = detailed.provider === 'openai' ? 'openai' : detailed.provider; } }
-    } catch { console.warn('AI provider unavailable; using local story engine.'); }
+    } catch (error) {
+      // A disconnect is not a reason to produce and persist a local fallback:
+      // nobody is listening, and the caller records the generation as cancelled.
+      if (hooks.signal?.aborted) throw error;
+      console.warn('AI provider unavailable; using local story engine.');
+    }
   }
   const checks = checksFor(data, analysis, draft);
   return { id: uid('draft'), draft, plan, analysis, stages, checks, quality: { score: Math.max(45, Math.min(96, 78 + (analysis.characters.length > 0 ? 8 : 0) + (retrieved.rules.length > 0 ? 5 : 0) + (controls.emotionalDepth > 60 ? 3 : 0) - checks.filter(c => c.status === 'warning').length * 12)), note: 'Heuristic assessment of context use, continuity, and scene structure. The writer has final approval.' }, style, controls, provider, wordCount: draft.split(/\s+/).filter(Boolean).length };

@@ -13,6 +13,9 @@ RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=build /app/dist ./dist
 COPY server ./server
 COPY public ./public
+# Manuscripts are read by server/originals/index.js at boot. Without them the
+# runtime image throws "Missing manuscript: thirteenth-hour" on startup.
+COPY content ./content
 RUN mkdir -p /app/data && chown -R node:node /app
 USER node
 EXPOSE 5173

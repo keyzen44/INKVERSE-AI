@@ -104,12 +104,12 @@ test('migrations 001-003 apply against real PostgreSQL and are idempotent', { sk
   const pool = await engine();
   t.after(() => pool.end().catch(() => {}));
   const first = await runMigrations(pool);
-  assert.deepEqual(first.ran, ['001_core', '002_indexes', '003_normalize', '004_intelligence', '005_phase2', '006_phase3', '007_foundation', '008_writing_studio', '009_world_intelligence', '010_image_studio']);
+  assert.deepEqual(first.ran, ['001_core', '002_indexes', '003_normalize', '004_intelligence', '005_phase2', '006_phase3', '007_foundation', '008_writing_studio', '009_world_intelligence', '010_image_studio', '011_file_objects']);
   const second = await runMigrations(pool);
   assert.deepEqual(second.ran, []);
   const { rows } = await pool.query("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename");
   const names = rows.map(r => r.tablename);
-  for (const expected of ['inkverse_store', 'inkverse_migrations', 'users', 'sessions', 'password_resets', 'novels', 'journal_entries', 'reading_progress', 'branches', 'chapters', 'characters', 'comments', 'notifications', 'files', 'ai_memories', 'consistency_issues', 'plot_versions', 'world_scenes', 'character_designs', 'scenes3d', 'character_locks', 'collaboration_rooms', 'companion_data', 'collections', 'profiles', 'user_preferences', 'activity_events', 'story_scenes', 'worlds', 'story_assets', 'image_assets', 'image_jobs']) {
+  for (const expected of ['inkverse_store', 'inkverse_migrations', 'users', 'sessions', 'password_resets', 'novels', 'journal_entries', 'reading_progress', 'branches', 'chapters', 'characters', 'comments', 'notifications', 'files', 'ai_memories', 'consistency_issues', 'plot_versions', 'world_scenes', 'character_designs', 'scenes3d', 'character_locks', 'collaboration_rooms', 'companion_data', 'collections', 'profiles', 'user_preferences', 'activity_events', 'story_scenes', 'worlds', 'story_assets', 'image_assets', 'image_jobs', 'inkverse_file_objects']) {
     assert.ok(names.includes(expected), `missing table ${expected}`);
   }
 });
@@ -252,4 +252,42 @@ test('Phase 1 foundation tables mirror accounts, profiles, preferences, activity
   assert.equal(await count('SELECT count(*) AS c FROM sessions'), 0);
   assert.equal(await count('SELECT count(*) AS c FROM activity_events'), 0);
   assert.equal(await count('SELECT count(*) AS c FROM journal_entries'), 1, 'journal rows are purged by the account-deletion route, not by a user FK');
+});
+
+test('two app instances using the same PostgreSQL document can overwrite each other (last-write-wins)', { skip, timeout: 180000 }, async (t) => {
+  const pool = await engine();
+  t.after(() => pool.end().catch(() => {}));
+  await runMigrations(pool);
+  const seedBackend = new PostgresBackend(pool);
+  const seed = fixture();
+  seed.schemaVersion = 11;
+  seed.novels[0].title = 'Original title';
+  seed.novels[0].branches[0].data.chapters[0].content = 'Original chapter text.';
+  await seedBackend.saveNow(seed);
+
+  // Two replicas load the same whole-document row at startup.
+  const replicaA = new PostgresBackend(pool);
+  const replicaB = new PostgresBackend(pool);
+  const documentA = await replicaA.init();
+  const documentB = await replicaB.init();
+  assert.equal(documentA.novels[0].title, 'Original title');
+  assert.equal(documentB.novels[0].title, 'Original title');
+
+  // A saves a change. There is no version/etag/compare-and-swap in the write.
+  documentA.novels[0].title = 'Title from instance A';
+  documentA.novels[0].branches[0].data.chapters[0].content = 'Chapter edited by A.';
+  await replicaA.saveNow(documentA);
+  const afterA = await new PostgresBackend(pool).init();
+  assert.equal(afterA.novels[0].title, 'Title from instance A');
+
+  // B still holds its stale copy. Saving it replaces the entire jsonb document
+  // and silently discards A's title/chapter change.
+  documentB.novels[0].title = 'Title from instance B';
+  documentB.novels[0].branches[0].data.chapters[0].content = 'Chapter edited by B.';
+  await replicaB.saveNow(documentB);
+  const final = await new PostgresBackend(pool).init();
+  assert.equal(final.novels[0].title, 'Title from instance B');
+  assert.equal(final.novels[0].branches[0].data.chapters[0].content, 'Chapter edited by B.');
+  assert.ok(!JSON.stringify(final).includes('Title from instance A'), 'A\'s change was lost');
+  assert.ok(!JSON.stringify(final).includes('Chapter edited by A'), 'A\'s chapter change was lost');
 });

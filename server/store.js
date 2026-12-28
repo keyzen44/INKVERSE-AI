@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { makeSeed } from './seed.js';
 import { initializePositions } from './graph.js';
@@ -6,7 +7,7 @@ import { seedOriginals } from './originals/index.js';
 import { migrateLegacyJournal } from './journal-crypto.js';
 
 export class Store {
-  constructor(file = process.env.INKVERSE_DATA_FILE || path.resolve('data/store.json'), options = {}) {
+  constructor(file = process.env.INKVERSE_DATA_FILE || (process.env.VERCEL ? path.join(os.tmpdir(), 'inkverse', 'store.json') : path.resolve('data/store.json')), options = {}) {
     this.file = file;
     this.postgres = options.postgres || null;
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -32,7 +33,7 @@ export class Store {
     if (schema < 9) { this.data.schemaVersion = 9; migrated = true; }
     if (schema < 10) { this.data.schemaVersion = 10; migrated = true; }
     if (schema < 11) { this.data.schemaVersion = 11; migrated = true; }
-    for (const key of ['accounts', 'sessions', 'passwordResets', 'emailVerifications', 'files', 'journals', 'reading', 'readingHistory', 'mangaReading', 'community', 'notifications', 'collections', 'storyShares', 'activity', 'trash']) if (!Array.isArray(this.data[key])) { this.data[key] = []; migrated = true; }
+    for (const key of ['accounts', 'sessions', 'passwordResets', 'emailVerifications', 'files', 'journals', 'reading', 'readingHistory', 'mangaReading', 'community', 'notifications', 'collections', 'storyShares', 'activity', 'trash', 'modelUploads']) if (!Array.isArray(this.data[key])) { this.data[key] = []; migrated = true; }
     for (const entry of this.data.journals) if (migrateLegacyJournal(entry, this.file)) { migrated = true; this.journalMigrated = true; }
     if (!this.data.aiUsage || typeof this.data.aiUsage !== 'object' || Array.isArray(this.data.aiUsage)) { this.data.aiUsage = {}; migrated = true; }
     if (!this.data.aiSettings || typeof this.data.aiSettings !== 'object' || Array.isArray(this.data.aiSettings)) { this.data.aiSettings = {}; migrated = true; }
@@ -96,6 +97,17 @@ export class Store {
       const kept = data.journals.filter(entry => !predicate(entry));
       if (kept.length === data.journals.length) return;
       data.journals = kept;
+      fs.writeFileSync(file, JSON.stringify(data, null, 2));
+    } catch { /* a malformed backup is not a reason to fail the live deletion */ }
+  }
+  /** Apply a redaction/migration to the pre-change backup document. */
+  purgeBackup(mutator) {
+    const file = `${this.file}.bak`;
+    if (!fs.existsSync(file)) return;
+    try {
+      const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (!data || typeof data !== 'object') return;
+      mutator(data);
       fs.writeFileSync(file, JSON.stringify(data, null, 2));
     } catch { /* a malformed backup is not a reason to fail the live deletion */ }
   }

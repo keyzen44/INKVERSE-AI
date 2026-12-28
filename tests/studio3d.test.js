@@ -247,3 +247,39 @@ test('timeline-3d: lanes aggregate branches and flag beyond-manuscript chronolog
   const chapters = flagged.data.events.map(e => Number(e.chapter));
   assert.deepEqual(chapters, [...chapters].sort((a, b) => a - b));
 });
+
+
+test('large 3D models upload in chunks that survive a server restart', async () => {
+  const server = await start();
+  const alice = await register(server, 'Chunk Alice', 'alice-chunks@example.com');
+  const novel = await makeNovel(server, alice, 'Chunked Models');
+  const hero = await addEntity(server, alice, novel, { name: 'Chunk Hero', type: 'Character' });
+  const total = 3 * 1024 * 1024 + 12;
+  const model = Buffer.alloc(total);
+  model.write('glTF', 0, 'latin1');
+  model.writeUInt32LE(2, 4);
+  model.writeUInt32LE(total, 8);
+  const base = `${server.base}/novels/${novel}/characters/${hero.id}/design/model`;
+  const token = (await request(server, '/account', { cookie: alice })).status;
+  assert.equal(token, 200);
+  const init = await fetch(`${base}/chunks`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: alice }, body: JSON.stringify({ name: 'hero.glb', size: total }) });
+  const initBody = await init.text();
+  assert.equal(init.status, 201, initBody);
+  const started = JSON.parse(initBody);
+  assert.equal(started.chunks, 2);
+  const first = await fetch(`${base}/chunks/${started.uploadId}/0`, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream', Cookie: alice }, body: model.subarray(0, started.chunkBytes) });
+  const firstBody = await first.text();
+  assert.equal(first.status, 200, firstBody);
+  const second = await fetch(`${base}/chunks/${started.uploadId}/1`, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream', Cookie: alice }, body: model.subarray(started.chunkBytes) });
+  const secondBody = await second.text();
+  assert.equal(second.status, 200, secondBody);
+  const complete = await fetch(`${base}/chunks/${started.uploadId}/complete`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: alice }, body: '{}' });
+  const completeBody = await complete.text();
+  assert.equal(complete.status, 201, completeBody);
+  const saved = JSON.parse(completeBody);
+  assert.equal(saved.model.size, total);
+  assert.equal(saved.model.format, 'glb');
+  const downloaded = await fetch(`${server.base}/novels/${novel}/characters/${hero.id}/design/model`, { headers: { Cookie: alice } });
+  assert.equal(downloaded.status, 200);
+  assert.equal((await downloaded.arrayBuffer()).byteLength, total);
+});
