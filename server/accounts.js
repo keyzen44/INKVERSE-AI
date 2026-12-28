@@ -47,6 +47,56 @@ export function canAccessNovel(store, req, id) {
   return false;
 }
 
+
+/**
+ * Remove one account's data from a store document. Used for the live document
+ * and again for its pre-deletion `.bak` copy, so deletion cannot be undone by
+ * restoring the backup. Collaborative records that cannot be attributed to the
+ * deleted user (anonymous share counters, other people's AI history on a shared
+ * story) are intentionally retained; see docs/QA_ACCOUNT_DELETION.md.
+ */
+export function removeAccountData(data, account) {
+  const userId = typeof account === 'string' ? account : account?.id;
+  const accountEmail = typeof account === 'object' ? String(account?.email || '').toLowerCase() : '';
+  if (!data || typeof data !== 'object' || !userId) return;
+  const ownedNovelIds = new Set((data.novels || []).filter(novel => novel.ownerId === userId).map(novel => novel.id));
+  data.novels = (data.novels || []).filter(novel => novel.ownerId !== userId);
+  data.trash = (data.trash || []).filter(novel => novel.ownerId !== userId && novel.trashedBy !== userId);
+  data.accounts = (data.accounts || []).filter(user => user.id !== userId);
+  data.sessions = (data.sessions || []).filter(session => session.userId !== userId);
+  data.passwordResets = (data.passwordResets || []).filter(reset => reset.userId !== userId);
+  data.emailVerifications = (data.emailVerifications || []).filter(entry => entry.userId !== userId);
+  for (const entry of (data.journals || []).filter(journal => journal.ownerId === userId)) { entry.payloadEnc = ''; entry.clientCipherEnc = ''; }
+  data.journals = (data.journals || []).filter(journal => journal.ownerId !== userId);
+  data.files = (data.files || []).filter(file => file.ownerId !== userId);
+  data.modelUploads = (data.modelUploads || []).filter(upload => upload.ownerId !== userId);
+  data.reading = (data.reading || []).filter(record => record.userId !== userId);
+  data.readingHistory = (data.readingHistory || []).filter(record => record.userId !== userId);
+  data.mangaReading = (data.mangaReading || []).filter(record => record.userId !== userId);
+  data.collections = (data.collections || []).filter(collection => collection.userId !== userId);
+  data.community = (data.community || []).filter(entry => entry.userId !== userId && entry.authorId !== userId && !ownedNovelIds.has(entry.novelId));
+  data.notifications = (data.notifications || []).filter(note => note.userId !== userId);
+  data.activity = (data.activity || []).filter(event => event.userId !== userId);
+  // Share counters are anonymous by design (the public share route has no
+  // account), so remove the counter belonging to a deleted story rather than
+  // pretending it can be attributed to the deleted user.
+  data.storyShares = (data.storyShares || []).filter(share => !ownedNovelIds.has(share.novelId));
+  if (data.aiUsageByUser) delete data.aiUsageByUser[userId];
+  if (data.aiSettings) delete data.aiSettings[userId];
+  if (data.companion && typeof data.companion === 'object') for (const key of Object.keys(data.companion)) if (key.startsWith(`${userId}:`)) delete data.companion[key];
+  for (const novel of data.novels || []) {
+    if (!Array.isArray(novel.rooms)) continue;
+    novel.rooms = novel.rooms.filter(room => room.createdBy !== userId);
+    for (const room of novel.rooms) {
+      room.members = (room.members || []).filter(member => member.userId !== userId);
+      room.comments = (room.comments || []).filter(comment => comment.userId !== userId);
+      room.suggestions = (room.suggestions || []).filter(suggestion => suggestion.userId !== userId);
+      room.activity = (room.activity || []).filter(event => event.userId !== userId && (!accountEmail || !String(event.detail || '').toLowerCase().includes(accountEmail)));
+      room.invites = (room.invites || []).filter(invite => invite.invitedBy !== userId && invite.acceptedBy !== userId && (!accountEmail || String(invite.email || '').toLowerCase() !== accountEmail));
+    }
+  }
+}
+
 export function attachAccounts(app, store) {
   const rate = new Map();
   const limit = req => { const key = req.ip || 'local'; const now = Date.now(); const entry = rate.get(key); if (!entry || entry.until <= now) { rate.set(key, { count: 1, until: now + 900000 }); } else if (entry.count >= 30) throw fail(429, 'Too many account attempts. Please try again in 15 minutes.'); else entry.count++; for (const [id, item] of rate) if (item.until <= now) rate.delete(id); };
@@ -92,11 +142,19 @@ export function attachAccounts(app, store) {
     if (body.password !== undefined) { password(body.password); if (!await matches(user, body.currentPassword)) throw fail(403, 'Current password is incorrect.'); Object.assign(next, await makePassword(body.password)); store.data.sessions = store.data.sessions.filter(s => s.userId !== user.id || s.hash === hash(cookie(req, cookieName) || '')); }
     Object.assign(user, next); store.save(); res.json({ user: publicUser(user) });
   }));
-  app.delete('/api/account', handle(async (req, res) => { const user = logged(req); if (!await matches(user, req.body?.password)) throw fail(403, 'Password is incorrect.'); store.backup(); store.data.novels = store.data.novels.filter(n => n.ownerId !== user.id); store.data.accounts = store.data.accounts.filter(u => u.id !== user.id); store.data.sessions = store.data.sessions.filter(s => s.userId !== user.id); store.data.passwordResets = store.data.passwordResets.filter(r => r.userId !== user.id); store.data.emailVerifications = (store.data.emailVerifications || []).filter(v => v.userId !== user.id); for (const entry of store.data.journals.filter(j => j.ownerId === user.id)) { entry.payloadEnc = ''; entry.clientCipherEnc = ''; } store.data.journals = store.data.journals.filter(j => j.ownerId !== user.id);
+  app.delete('/api/account', handle(async (req, res) => { const user = logged(req); if (!await matches(user, req.body?.password)) throw fail(403, 'Password is incorrect.'); store.backup();
     const ownedFiles = (store.data.files || []).filter(f => f.ownerId === user.id);
-    store.data.files = (store.data.files || []).filter(f => f.ownerId !== user.id);
-    store.save(); store.purgeJournalBackup(entry => entry.ownerId === user.id); setCookie(req, res, '');
+    removeAccountData(store.data, user);
+    store.save();
+    // Rewrite the pre-deletion backup too: otherwise anyone with filesystem
+    // access can restore the account's novels, trashed stories, journals and
+    // messages from `.bak` after the live deletion.
+    store.purgeBackup(data => removeAccountData(data, user));
+    setCookie(req, res, '');
     if (ownedFiles.length) { const storage = createStorage(); await Promise.allSettled(ownedFiles.map(f => storage.delete(f.storageKey))); }
+    // The relational mirror is derived from the store document; flush now so
+    // deleted users/novels do not linger in PostgreSQL until a debounce tick.
+    if (store.flushPostgres) await store.flushPostgres().catch(error => console.error(`Account deletion: PostgreSQL flush failed: ${error.message}`));
     res.json({ ok: true }); }));
   app.post('/api/account/recover', handle(async (req, res) => {
     enabled(); limit(req); if (!recoveryAvailable()) throw fail(503, 'Password recovery email is not configured. Contact the administrator.');

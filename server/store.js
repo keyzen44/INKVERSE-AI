@@ -100,6 +100,17 @@ export class Store {
       fs.writeFileSync(file, JSON.stringify(data, null, 2));
     } catch { /* a malformed backup is not a reason to fail the live deletion */ }
   }
+  /** Apply a redaction/migration to the pre-change backup document. */
+  purgeBackup(mutator) {
+    const file = `${this.file}.bak`;
+    if (!fs.existsSync(file)) return;
+    try {
+      const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (!data || typeof data !== 'object') return;
+      mutator(data);
+      fs.writeFileSync(file, JSON.stringify(data, null, 2));
+    } catch { /* a malformed backup is not a reason to fail the live deletion */ }
+  }
   /** A pre-migration backup must not preserve plaintext journal content. */
   scrubJournalBackup() {
     const file = `${this.file}.bak`;

@@ -235,8 +235,12 @@ export async function syncRelationalMirror(pool, data) {
         [entry.userId, entry.novelId, entry.chapterId || null, Number(entry.progress || 0), entry.bookmarked === true],
       );
     }
-    const readingKeys = (data.reading || []).map(r => r.userId);
-    if (readingKeys.length) await query('DELETE FROM reading_progress WHERE user_id = ANY($1::text[]) AND novel_id <> ALL($2::text[])', [readingKeys, novels.map(n => n.id)]);
+    // reading_progress has no FK to users (local/anonymous reading is valid),
+    // so reconcile by the full composite key. Otherwise deleting an account
+    // leaves its progress rows behind forever.
+    const readingKeys = (data.reading || []).map(r => `${r.userId}:${r.novelId}`);
+    if (readingKeys.length) await query('DELETE FROM reading_progress WHERE (user_id || chr(58) || novel_id) <> ALL($1::text[])', [readingKeys]);
+    else await query('DELETE FROM reading_progress');
     for (const file of data.files || []) {
       await query(
         `INSERT INTO files (id, owner_id, name, mime, size, storage_key, public, created_at)
