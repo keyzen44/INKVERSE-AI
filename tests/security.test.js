@@ -320,3 +320,38 @@ test('an aborted AI request releases its concurrency slot immediately', { timeou
   assert.notEqual(second.status, 429, 'the aborted request must not hold the only concurrency slot');
   assert.ok([200, 201, 500, 502, 503].includes(second.status), JSON.stringify(second.data));
 });
+
+test('successful sign-ins never consume the account throttling budget', { timeout: 120000 }, async () => {
+  const server = await start({ INKVERSE_AUTH_MODE: 'accounts' }, { novels: [], accounts: [], sessions: [], passwordResets: [], emailVerifications: [] });
+  const registered = await request(server, '/account/register', { method: 'POST', body: { email: 'many-logins@example.com', name: 'Many Logins', password: 'correct-horse-42' } });
+  assert.equal(registered.status, 201);
+  for (let index = 0; index < 35; index++) {
+    const logged = await request(server, '/account/login', { method: 'POST', body: { email: 'many-logins@example.com', password: 'correct-horse-42' } });
+    assert.equal(logged.status, 200, `successful login ${index + 1} was ${logged.status}`);
+  }
+});
+
+test('failed logins are limited per email and per IP without punishing other accounts', { timeout: 120000 }, async () => {
+  const server = await start({ INKVERSE_AUTH_MODE: 'accounts' }, { novels: [], accounts: [], sessions: [], passwordResets: [], emailVerifications: [] });
+  for (const email of ['target-a@example.com', 'target-b@example.com', 'target-c@example.com']) {
+    assert.equal((await request(server, '/account/register', { method: 'POST', body: { email, name: 'Target', password: 'correct-horse-42' } })).status, 201);
+  }
+  const wrong = email => request(server, '/account/login', { method: 'POST', body: { email, password: 'wrong-password-42' } });
+  for (let index = 0; index < 10; index++) assert.equal((await wrong('target-a@example.com')).status, 401);
+  assert.equal((await wrong('target-a@example.com')).status, 429, 'the email failure budget is exhausted');
+
+  // A different account from the same IP is still usable: the IP budget is
+  // separate and looser than the per-email budget.
+  const other = await request(server, '/account/login', { method: 'POST', body: { email: 'target-b@example.com', password: 'correct-horse-42' } });
+  assert.equal(other.status, 200, 'unrelated account is not locked out by someone else\'s failures');
+
+  // Exhausting several email budgets eventually trips the per-IP failure cap.
+  for (const email of ['target-b@example.com', 'target-c@example.com']) {
+    for (let index = 0; index < 10; index++) await wrong(email);
+  }
+  assert.equal((await wrong('target-c@example.com')).status, 429);
+  const fourth = await request(server, '/account/register', { method: 'POST', body: { email: 'target-d@example.com', name: 'Fourth', password: 'correct-horse-42' } });
+  assert.equal(fourth.status, 201, 'registration has its own loose request ceiling');
+  const fourthLogin = await request(server, '/account/login', { method: 'POST', body: { email: 'target-d@example.com', password: 'correct-horse-42' } });
+  assert.equal(fourthLogin.status, 429, 'the per-IP failure cap also blocks a fresh account after sustained spraying');
+});

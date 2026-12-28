@@ -98,8 +98,49 @@ export function removeAccountData(data, account) {
 }
 
 export function attachAccounts(app, store) {
-  const rate = new Map();
-  const limit = req => { const key = req.ip || 'local'; const now = Date.now(); const entry = rate.get(key); if (!entry || entry.until <= now) { rate.set(key, { count: 1, until: now + 900000 }); } else if (entry.count >= 30) throw fail(429, 'Too many account attempts. Please try again in 15 minutes.'); else entry.count++; for (const [id, item] of rate) if (item.until <= now) rate.delete(id); };
+  /*
+   * Account throttling has three separate budgets:
+   *   - a loose ceiling for every account request from one IP (NAT/proxy safe),
+   *   - failed logins per IP (an attacker spraying many accounts),
+   *   - failed logins per email (an attacker targeting one account).
+   * Successful logins never consume a failure budget, so a shared office or
+   * reverse proxy cannot be locked out by ordinary sign-ins. Set
+   * INKVERSE_TRUST_PROXY so req.ip is the real client behind a proxy; enabling
+   * it without a trusted proxy lets clients spoof X-Forwarded-For.
+   */
+  const WINDOW_MS = 900000;
+  const IP_REQUEST_CEILING = 120;
+  const IP_FAILURE_LIMIT = 30;
+  const EMAIL_FAILURE_LIMIT = 10;
+  const requests = new Map();
+  const failures = new Map();
+  const fresh = (entry, now) => entry && entry.until > now;
+  const prune = (map, now) => { for (const [key, entry] of map) if (entry.until <= now) map.delete(key); };
+  const count = (map, key, limit, now) => {
+    const entry = fresh(map.get(key), now) ? map.get(key) : { count: 0, until: now + WINDOW_MS };
+    if (entry.count >= limit) { map.set(key, entry); throw fail(429, 'Too many account attempts. Please try again in 15 minutes.'); }
+    entry.count += 1; map.set(key, entry); return entry;
+  };
+  const attempt = req => {
+    const now = Date.now(); prune(requests, now);
+    count(requests, req.ip || 'local', IP_REQUEST_CEILING, now);
+  };
+  const failureKeys = (req, address) => [
+    { key: `ip:${req.ip || 'local'}`, limit: IP_FAILURE_LIMIT },
+    { key: `email:${address}`, limit: EMAIL_FAILURE_LIMIT },
+  ];
+  const assertLoginAllowed = (req, address) => {
+    const now = Date.now(); prune(failures, now);
+    for (const { key, limit } of failureKeys(req, address)) {
+      const entry = failures.get(key);
+      if (fresh(entry, now) && entry.count >= limit) throw fail(429, 'Too many failed sign-in attempts. Please try again in 15 minutes.');
+    }
+  };
+  const recordLoginFailure = (req, address) => {
+    const now = Date.now();
+    for (const { key, limit } of failureKeys(req, address)) count(failures, key, limit, now);
+  };
+  const clearEmailFailure = address => failures.delete(`email:${address}`);
   const legacyOwnerEmail = () => process.env.INKVERSE_LEGACY_OWNER_EMAIL?.trim().toLowerCase() || '';
   /**
    * Claim ownerless legacy stories only after the matching email has been
@@ -121,7 +162,7 @@ export function attachAccounts(app, store) {
   app.get('/api/account/status', (_req, res) => res.json({ enabled: accountsEnabled(), recovery: recoveryAvailable(), verification: mailEnabled() || devTokenExposed() }));
   app.get('/api/account', handle((req, res) => res.json({ user: req.inkverseAuth?.user ? publicUser(req.inkverseAuth.user) : null })));
   app.post('/api/account/register', handle(async (req, res) => {
-    enabled(); limit(req);
+    enabled(); attempt(req);
     const address = email(req.body?.email); const display = name(req.body?.name); const pass = password(req.body?.password); const selectedRole = role(req.body?.role || 'both');
     if (store.data.accounts.some(user => user.email === address)) throw fail(409, 'An account with this email already exists.');
     const credentials = await makePassword(pass); if (store.data.accounts.some(user => user.email === address)) throw fail(409, 'An account with this email already exists.');
@@ -131,18 +172,20 @@ export function attachAccounts(app, store) {
     const verificationToken = await issueVerification(user); createSession(req, res, user); res.status(201).json({ user: publicUser(user), ...(devTokenExposed() ? { developmentVerificationToken: verificationToken } : {}) });
   }));
   app.post('/api/account/login', handle(async (req, res) => {
-    enabled(); limit(req); const address = email(req.body?.email); const supplied = req.body?.password;
+    enabled(); attempt(req); const address = email(req.body?.email); const supplied = req.body?.password;
     if (typeof supplied !== 'string' || supplied.length > 128) throw fail(400, 'Enter your password.');
+    assertLoginAllowed(req, address);
     const user = store.data.accounts.find(u => u.email === address);
-    if (!user) { await scrypt('invalid-account-password', 'inkverse-dummy-salt', 64); throw fail(401, 'Email or password is incorrect.'); }
-    if (!await matches(user, supplied)) throw fail(401, 'Email or password is incorrect.');
-    if (process.env.INKVERSE_REQUIRE_VERIFIED === 'true' && user.verified === false) throw fail(403, 'Verify your email address before signing in. Check your inbox or resend the verification email.');
+    if (!user) { await scrypt('invalid-account-password', 'inkverse-dummy-salt', 64); recordLoginFailure(req, address); throw fail(401, 'Email or password is incorrect.'); }
+    if (!await matches(user, supplied)) { recordLoginFailure(req, address); throw fail(401, 'Email or password is incorrect.'); }
+    if (process.env.INKVERSE_REQUIRE_VERIFIED === 'true' && user.verified === false) { recordLoginFailure(req, address); throw fail(403, 'Verify your email address before signing in. Check your inbox or resend the verification email.'); }
+    clearEmailFailure(address);
     claimLegacyStories(user);
     createSession(req, res, user); res.json({ user: publicUser(user) });
   }));
   app.post('/api/account/logout', handle((req, res) => { const raw = cookie(req, cookieName); if (raw) store.data.sessions = store.data.sessions.filter(s => s.hash !== hash(raw)); store.save(); setCookie(req, res, ''); res.json({ ok: true }); }));
-  app.post('/api/account/verify', handle(async (req, res) => { enabled(); limit(req); const raw = req.body?.token; if (typeof raw !== 'string' || !/^[a-f0-9]{64}$/.test(raw)) throw fail(400, 'Invalid or expired verification link.'); store.data.emailVerifications = store.data.emailVerifications || []; const entry = store.data.emailVerifications.find(v => v.hash === hash(raw) && v.expires > Date.now()); if (!entry) throw fail(400, 'Invalid or expired verification link.'); const user = store.data.accounts.find(u => u.id === entry.userId); if (!user) throw fail(400, 'Invalid or expired verification link.'); user.verified = true; store.data.emailVerifications = store.data.emailVerifications.filter(v => v.userId !== user.id); store.save(); claimLegacyStories(user); res.json({ ok: true, verified: true }); }));
-  app.post('/api/account/resend-verification', handle(async (req, res) => { enabled(); limit(req); const user = logged(req); if (user.verified !== false) return res.json({ ok: true, verified: true }); const raw = await issueVerification(user); res.json({ ok: true, ...(devTokenExposed() ? { developmentToken: raw } : {}) }); }));
+  app.post('/api/account/verify', handle(async (req, res) => { enabled(); attempt(req); const raw = req.body?.token; if (typeof raw !== 'string' || !/^[a-f0-9]{64}$/.test(raw)) throw fail(400, 'Invalid or expired verification link.'); store.data.emailVerifications = store.data.emailVerifications || []; const entry = store.data.emailVerifications.find(v => v.hash === hash(raw) && v.expires > Date.now()); if (!entry) throw fail(400, 'Invalid or expired verification link.'); const user = store.data.accounts.find(u => u.id === entry.userId); if (!user) throw fail(400, 'Invalid or expired verification link.'); user.verified = true; store.data.emailVerifications = store.data.emailVerifications.filter(v => v.userId !== user.id); store.save(); claimLegacyStories(user); res.json({ ok: true, verified: true }); }));
+  app.post('/api/account/resend-verification', handle(async (req, res) => { enabled(); attempt(req); const user = logged(req); if (user.verified !== false) return res.json({ ok: true, verified: true }); const raw = await issueVerification(user); res.json({ ok: true, ...(devTokenExposed() ? { developmentToken: raw } : {}) }); }));
   app.post('/api/account/logout-all', handle((req, res) => { const user = logged(req); store.data.sessions = store.data.sessions.filter(s => s.userId !== user.id); store.save(); setCookie(req, res, ''); res.json({ ok: true }); }));
   app.get('/api/account/sessions', handle((req, res) => { const user = logged(req); const current = hash(cookie(req, cookieName) || ''); res.json({ sessions: store.data.sessions.filter(s => s.userId === user.id).sort((a, b) => (b.created || '').localeCompare(a.created || '')).map(s => ({ hashPrefix: s.hash.slice(0, 8), current: s.hash === current, created: s.created || null, expires: s.expires })) }); }));
   app.post('/api/account/sessions/revoke', handle((req, res) => { const user = logged(req); const prefix = String(req.body?.hashPrefix || ''); if (!/^[a-f0-9]{8,64}$/.test(prefix)) throw fail(400, 'Choose a session to revoke.'); const before = store.data.sessions.length; store.data.sessions = store.data.sessions.filter(s => !(s.userId === user.id && s.hash.startsWith(prefix))); if (store.data.sessions.length === before) throw fail(404, 'Session not found.'); store.save(); res.json({ ok: true }); }));
@@ -170,12 +213,12 @@ export function attachAccounts(app, store) {
     if (store.flushPostgres) await store.flushPostgres().catch(error => console.error(`Account deletion: PostgreSQL flush failed: ${error.message}`));
     res.json({ ok: true }); }));
   app.post('/api/account/recover', handle(async (req, res) => {
-    enabled(); limit(req); if (!recoveryAvailable()) throw fail(503, 'Password recovery email is not configured. Contact the administrator.');
+    enabled(); attempt(req); if (!recoveryAvailable()) throw fail(503, 'Password recovery email is not configured. Contact the administrator.');
     const address = email(req.body?.email); const user = store.data.accounts.find(u => u.email === address);
     if (user) { const raw = token(); store.data.passwordResets = store.data.passwordResets.filter(r => r.userId !== user.id && r.expires > Date.now()); store.data.passwordResets.push({ hash: hash(raw), userId: user.id, expires: Date.now() + 1800000 }); store.save(); if (mailEnabled()) { const transport = nodemailer.createTransport({ host: process.env.SMTP_HOST, port: Number(process.env.SMTP_PORT || 587), secure: process.env.SMTP_SECURE === 'true', ...(process.env.SMTP_USER ? { auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } } : {}) }); const url = `${(process.env.INKVERSE_APP_URL || 'http://localhost:5173').replace(/\/$/, '')}/#reset?token=${raw}`; await transport.sendMail({ from: process.env.SMTP_FROM, to: user.email, subject: 'Reset your Inkverse AI password', text: `Reset your password within 30 minutes: ${url}\nIf you did not request this, ignore this email.` }); } else if (process.env.INKVERSE_DEV_RECOVERY === 'true' && process.env.NODE_ENV !== 'production') return res.json({ ok: true, developmentToken: raw }); }
     res.json({ ok: true });
   }));
   app.post('/api/account/reset', handle(async (req, res) => {
-    enabled(); limit(req); const raw = req.body?.token; if (typeof raw !== 'string' || !/^[a-f0-9]{64}$/.test(raw)) throw fail(400, 'Invalid or expired recovery link.'); const reset = store.data.passwordResets.find(r => r.hash === hash(raw) && r.expires > Date.now()); if (!reset) throw fail(400, 'Invalid or expired recovery link.'); const user = store.data.accounts.find(u => u.id === reset.userId); if (!user) throw fail(400, 'Invalid or expired recovery link.'); Object.assign(user, await makePassword(password(req.body?.password))); store.data.passwordResets = store.data.passwordResets.filter(r => r.userId !== user.id); store.data.sessions = store.data.sessions.filter(s => s.userId !== user.id); store.save(); setCookie(req, res, ''); res.json({ ok: true });
+    enabled(); attempt(req); const raw = req.body?.token; if (typeof raw !== 'string' || !/^[a-f0-9]{64}$/.test(raw)) throw fail(400, 'Invalid or expired recovery link.'); const reset = store.data.passwordResets.find(r => r.hash === hash(raw) && r.expires > Date.now()); if (!reset) throw fail(400, 'Invalid or expired recovery link.'); const user = store.data.accounts.find(u => u.id === reset.userId); if (!user) throw fail(400, 'Invalid or expired recovery link.'); Object.assign(user, await makePassword(password(req.body?.password))); store.data.passwordResets = store.data.passwordResets.filter(r => r.userId !== user.id); store.data.sessions = store.data.sessions.filter(s => s.userId !== user.id); store.save(); setCookie(req, res, ''); res.json({ ok: true });
   }));
 }

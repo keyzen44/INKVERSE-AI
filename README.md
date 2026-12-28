@@ -174,6 +174,8 @@ Set `INKVERSE_AUTH_MODE=accounts` to enable registration, login, logout, profile
 
 Configure SMTP variables for password recovery email. `INKVERSE_DEV_RECOVERY=true` exposes recovery tokens only in non-production development and is intended solely for local testing. Never enable it publicly.
 
+Account throttling keeps three separate 15-minute budgets: a loose ceiling of 120 account requests per IP, 30 failed logins per IP, and 10 failed logins per email. Successful sign-ins do not consume a failure budget. Behind a reverse proxy, set `INKVERSE_TRUST_PROXY` to the number of trusted hops (for example `1`), `true`, or a comma-separated list of trusted proxy addresses so `req.ip` is the real client; enabling it without a trusted proxy lets clients spoof `X-Forwarded-For` and evade these limits.
+
 ## Writing, publishing, and journal
 
 - The writing studio supports debounced autosave, session recovery, revision conflicts, 30-version history, chapter reordering, scenes, rich-text mode, search/replace, focus mode, notes, goals, and PDF/DOCX/EPUB/Markdown/TXT export.
