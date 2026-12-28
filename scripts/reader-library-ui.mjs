@@ -128,6 +128,27 @@ try {
   check('successful empty response shows the empty state', (await tiles().count()) === 0 && (await errorBanner().count()) === 0);
   await page.unroute('**/api/reader?*');
 
+  // A 200 response with the wrong schema is a failed contract, not an empty library.
+  await page.route('**/api/reader?*', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], total: 'not-a-number' }) }));
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.getByText('The story catalog returned an invalid response.', { exact: false }).waitFor();
+  check('malformed catalog response is an error, not an empty library', (await errorBanner().count()) === 1 && (await page.getByText('No stories found', { exact: false }).count()) === 0 && (await page.getByText('0 stories', { exact: false }).count()) === 0);
+  await page.unroute('**/api/reader?*');
+  await page.getByRole('button', { name: 'Try again', exact: true }).click();
+  await waitForTiles(10);
+  check('malformed catalog response can be retried', (await errorBanner().count()) === 0);
+
+  // Discovery is independently validated; a malformed section must not crash
+  // or blank the valid catalogue that is already on screen.
+  await page.route('**/api/reader/discover', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ total: 10, featured: [] }) }));
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.getByText('The reader universe returned an invalid response.', { exact: false }).waitFor();
+  check('malformed discovery shows a contained error alongside the catalogue', (await errorBanner().count()) === 1 && (await tiles().count()) === 10);
+  await page.unroute('**/api/reader/discover');
+  await page.getByRole('button', { name: 'Try again', exact: true }).click();
+  await page.getByRole('heading', { name: 'Trending now', exact: true }).waitFor();
+  check('malformed discovery retry recovers', (await errorBanner().count()) === 0);
+
   // Both the catalogue and discovery requests fail: the page must show one error.
   await page.route('**/api/reader?*', route => route.fulfill({ status: 404, contentType: 'text/html', body: '<!doctype html><title>404: NOT_FOUND</title>' }));
   await page.route('**/api/reader/discover', route => route.fulfill({ status: 404, contentType: 'text/html', body: '<!doctype html><title>404: NOT_FOUND</title>' }));
