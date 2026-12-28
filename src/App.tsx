@@ -65,6 +65,7 @@ export default function App() {
   const [provider,setProvider] = useState('local');
   const [user,setUser] = useState<User | null>(null);
   const [accountsEnabled,setAccountsEnabled] = useState(false);
+  const loadSequence = useRef(0);
   const [emptyTitle,setEmptyTitle] = useState('');
   const [noStories,setNoStories] = useState(false);
   const [theme,setTheme] = useState(() => localStorage.getItem('inkverse.theme') || 'dark');
@@ -72,7 +73,60 @@ export default function App() {
   const chooseTheme = (next:string) => { setTheme(next); localStorage.setItem('inkverse.theme', next); if (user) savePreferences({ theme: next as 'dark' | 'light' }).catch(() => {}); };
   const toast = useCallback((message:string,type='success') => { setToastMessage({message,type}); },[]);
   useEffect(() => { if (!toastMessage) return; const timer = setTimeout(() => setToastMessage(null),4000); return () => clearTimeout(timer); },[toastMessage]);
-  const load = async () => { try { setError(''); const account = await api('/account').catch(() => ({ user: null })); setUser(account.user || null); const status = await api('/account/status').catch(() => ({ enabled: false, recovery: false })); setAccountsEnabled(Boolean(status.enabled)); if (account.user) { const saved = await api('/preferences').catch(() => null); if (saved?.preferences) { syncPreferences(saved.preferences); if (saved.preferences.theme && saved.preferences.theme !== theme) { setTheme(saved.preferences.theme); localStorage.setItem('inkverse.theme', saved.preferences.theme); } } } const health = await api('/health'); setProvider(health.provider); const currentView = viewFromHash(); if (currentView === 'landing' || currentView === 'reader' || currentView === 'account' || currentView === 'journal' || currentView === 'dashboard') { if (currentView !== 'journal' || (status.enabled && !account.user)) { if (!account.user && status.enabled) setStory(null); return; } } const list = await api<NovelSummary[]>('/novels'); setNovels(list); const remembered = localStorage.getItem('inkverse.novel'); const id = list.find(n => n.id === remembered)?.id || list[0]?.id; if (id) { const current = await api<Story>(`/novels/${encodeURIComponent(id)}`); setStory(current); setNoStories(false); } else { setStory(null); setNoStories(true); } setAuthRequired(false); } catch(e:any) { setError(e.message); if (e.status === 401) setAuthRequired(true); } };
+  const load = async () => {
+    // Several loads can overlap during sign-in: the account screen refreshes
+    // immediately, then the hash change triggers the workspace bootstrap.
+    // Only the newest request may update auth state or workspace data.
+    const sequence = ++loadSequence.current;
+    const isCurrent = () => sequence === loadSequence.current;
+    try {
+      setError('');
+      const [account, status] = await Promise.all([api('/account'), api('/account/status')]);
+      if (!isCurrent()) return;
+      setUser(account.user || null);
+      setAccountsEnabled(Boolean(status.enabled));
+      if (account.user) {
+        const saved = await api('/preferences').catch(() => null);
+        if (!isCurrent()) return;
+        if (saved?.preferences) {
+          syncPreferences(saved.preferences);
+          if (saved.preferences.theme && saved.preferences.theme !== theme) {
+            setTheme(saved.preferences.theme);
+            localStorage.setItem('inkverse.theme', saved.preferences.theme);
+          }
+        }
+      }
+      const health = await api('/health');
+      if (!isCurrent()) return;
+      setProvider(health.provider);
+      const currentView = viewFromHash();
+      if (currentView === 'landing' || currentView === 'reader' || currentView === 'account' || currentView === 'journal' || currentView === 'dashboard') {
+        if (currentView !== 'journal' || (status.enabled && !account.user)) {
+          if (!account.user && status.enabled) setStory(null);
+          return;
+        }
+      }
+      const list = await api<NovelSummary[]>('/novels');
+      if (!isCurrent()) return;
+      setNovels(list);
+      const remembered = localStorage.getItem('inkverse.novel');
+      const id = list.find(n => n.id === remembered)?.id || list[0]?.id;
+      if (id) {
+        const current = await api<Story>(`/novels/${encodeURIComponent(id)}`);
+        if (!isCurrent()) return;
+        setStory(current);
+        setNoStories(false);
+      } else {
+        setStory(null);
+        setNoStories(true);
+      }
+      setAuthRequired(false);
+    } catch (e: any) {
+      if (!isCurrent()) return;
+      setError(e.message);
+      if (e.status === 401) setAuthRequired(true);
+    }
+  };
   useEffect(() => { load(); },[view]);
   useEffect(() => {
     if (!mobileNav) return;
