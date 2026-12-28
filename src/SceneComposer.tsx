@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, Clapperboard, MessageSquarePlus, Plus, Save, Trash2, Copy, Upload } from 'lucide-react';
-import { api, getApiToken } from './api';
+import { api, apiUrl, getApiToken } from './api';
 import { useApp } from './context';
 import { Badge, Button, Field, PageHeading } from './ui';
 import { FALLBACK_DESIGN, buildFigure, buildKindMesh, makeLabel, type DesignParams } from './figure3d';
@@ -200,7 +200,7 @@ export default function SceneComposerPage() {
         if (!meta || glbCacheRef.current.has(id)) continue;
         try {
           const token = getApiToken();
-          const response = await fetch(`/api/novels/${story.id}/characters/${id}/design/model?branchId=${story.branchId}`, {
+          const response = await fetch(apiUrl(`/novels/${story.id}/characters/${id}/design/model?branchId=${story.branchId}`), {
             headers: token ? { Authorization: `Bearer ${token}` } : {},
           });
           if (!response.ok) continue;

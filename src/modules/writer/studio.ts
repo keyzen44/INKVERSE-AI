@@ -1,4 +1,4 @@
-import { api, getApiToken } from '../../api';
+import { api, apiUrl, getApiToken } from '../../api';
 
 /**
  * Phase 2 — Advanced AI Writer Studio client.
@@ -90,7 +90,7 @@ async function readEvents(response: Response, handlers: ToolStreamHandlers, onEv
 async function stream(path: string, body: unknown, handlers: ToolStreamHandlers = {}): Promise<ToolStreamResult> {
   let response: Response;
   try {
-    response = await fetch(`/api${path}`, { method: 'POST', headers: headers(), body: JSON.stringify(body), signal: handlers.signal });
+    response = await fetch(apiUrl(path), { method: 'POST', headers: headers(), body: JSON.stringify(body), signal: handlers.signal });
   } catch (error: any) {
     if (error?.name === 'AbortError') throw new AiStreamError('Generation cancelled.', 'cancelled');
     throw new AiStreamError('Could not reach the AI provider. Check your connection.', 'network');

@@ -200,6 +200,7 @@ The root URL shows the cinematic landing page. The existing workspace remains at
 - [Phase 10 QA and production release report](docs/PHASE10_RELEASE_REPORT.md)
 - [Installation guide](docs/INSTALLATION.md)
 - [Deployment and Docker](docs/DEPLOYMENT.md)
+- [Vercel: frontend-only limits and API proxy](docs/VERCEL_DEPLOYMENT.md)
 - [Production deployment (Caddy, TLS, Compose)](docs/PRODUCTION_DEPLOYMENT.md)
 - [Backup and recovery runbook](docs/BACKUP_RECOVERY.md)
 - [Local AI setup (Ollama, ComfyUI)](docs/LOCAL_AI.md)

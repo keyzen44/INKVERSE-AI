@@ -3,7 +3,7 @@ import { Camera, Check, Copy, Download, FileText, History, Layers, Maximize, Plu
 import { computeMeshStats, collectGeometries, type MeshStats } from './meshStats';
 import { toCharacterSpec, fromCharacterSpec, formatHeight } from './characterSpec';
 import { SHEET_TEMPLATES, composeReferenceSheet, sheetToPdfBlob } from './referenceSheet';
-import { api, getApiToken } from './api';
+import { api, apiUrl, getApiToken } from './api';
 import { useApp } from './context';
 import { Badge, Button, Field, PageHeading } from './ui';
 import { FALLBACK_DESIGN, buildFigure, type DesignParams } from './figure3d';
@@ -881,7 +881,7 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
       const clipCount = (gltf.animations || []).length;
       try {
         const token = getApiToken();
-        const response = await fetch(`/api${modelEndpoint(character.id)}`, {
+        const response = await fetch(apiUrl(modelEndpoint(character.id)), {
           method: 'POST',
           headers: { 'Content-Type': 'application/octet-stream', 'x-model-name': encodeURIComponent(file.name), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
           body: file,
@@ -928,7 +928,7 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
     void (async () => {
       try {
         const token = getApiToken();
-        const response = await fetch(`/api${modelEndpoint(character.id)}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+        const response = await fetch(apiUrl(modelEndpoint(character.id)), { headers: token ? { Authorization: `Bearer ${token}` } : {} });
         if (!response.ok) throw new Error('download failed');
         const blob = await response.blob();
         if (await loadModelFromBlob(blob)) setImportedModel(savedModel.name);

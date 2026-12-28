@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Check, Eye, Plus, Trash2, Upload } from 'lucide-react';
-import { api, getApiToken } from './api';
+import { api, apiUrl, getApiToken } from './api';
 import { useApp } from './context';
 import { Badge, Button, Field, PageHeading } from './ui';
 import { createStudioRenderer, disposeObjectTree } from './sceneKit';
@@ -74,7 +74,7 @@ export default function AssetLibraryPage() {
   const uploadModel = (file: File) => act(async () => {
     if (file.size > 25 * 1024 * 1024) { toast('That model is larger than 25 MB.', 'error'); return; }
     const token = getApiToken();
-    const response = await fetch(`/api/novels/${story.id}/assets3d/model?branchId=${story.branchId}`, {
+    const response = await fetch(apiUrl(`/novels/${story.id}/assets3d/model?branchId=${story.branchId}`), {
       method: 'POST',
       body: file,
       headers: {
@@ -154,7 +154,7 @@ export default function AssetLibraryPage() {
       import('three/addons/libs/meshopt_decoder.module.js').catch(() => null),
     ]);
     const token = getApiToken();
-    const response = await fetch(`/api/novels/${story.id}/assets3d/${asset.id}/file?branchId=${story.branchId}`, {
+    const response = await fetch(apiUrl(`/novels/${story.id}/assets3d/${asset.id}/file?branchId=${story.branchId}`), {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
     if (!response.ok) throw new Error('Could not download the asset file.');
