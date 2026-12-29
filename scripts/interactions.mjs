@@ -28,7 +28,9 @@ const browser = await launchBrowser();
 try {
   const page = await browser.newPage({ viewport: { width: 1366, height: 768 }, deviceScaleFactor: 1 });
   const errors = [];
+  const warnings = [];
   page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => { if (m.type() === 'warning') warnings.push(m.text()); });
   await page.goto(`http://127.0.0.1:${port}`, { waitUntil: 'networkidle' });
   await page.getByRole('heading', { name: 'Every Universe Begins With a Thought.', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Transform example', exact: true }).click();
@@ -280,6 +282,24 @@ try {
     return out;
   });
   check('cc0 hdri environments are served', hdriStatus.every(status => status === 200), hdriStatus.join(','));
+  // three 0.188 deprecates Clock and RGBELoader; the studio must use Timer/HDRLoader.
+  const deprecated = warnings.filter(text => /deprecat/i.test(text));
+  check('studio loads without three.js deprecation warnings', deprecated.length === 0, deprecated.slice(0, 2).join(' | '));
+  // Blink geometry: the realistic figure drives whole eye groups (sclera + iris +
+  // pupil) and rotates a lid shell, so a blink actually closes the eye instead of
+  // collapsing the sclera behind a full-size iris.
+  await page.locator('#char-sec-face [aria-label="Figure style"] button').filter({ hasText: 'Realistic' }).click().catch(() => undefined);
+  await page.waitForTimeout(1200);
+  const blinkRig = await page.evaluate(() => {
+    const parts = window.__INKVERSE_STUDIO_FIGURE__?.userData?.faceParts;
+    if (!parts) return null;
+    return {
+      eyes: (parts.eyes || []).map(eye => ({ group: !!eye?.isGroup || eye?.type === 'Group', baseY: parts.eyeBaseY?.[0] })),
+      lids: (parts.eyelids || []).map(lid => ({ mode: lid?.userData?.blinkMode || 'shutter', restX: lid?.userData?.restX })),
+    };
+  });
+  check('realistic eyes blink as whole groups', !!blinkRig && blinkRig.eyes.length === 2 && blinkRig.eyes.every(eye => eye.group), JSON.stringify(blinkRig?.eyes));
+  check('realistic lids animate by rotation', !!blinkRig && blinkRig.lids.length === 2 && blinkRig.lids.every(lid => lid.mode === 'rotate'), JSON.stringify(blinkRig?.lids));
   await page.evaluate(() => { window.location.hash = 'network'; });
   await page.getByRole('heading', { name: 'Relationship network', exact: true }).waitFor({ timeout: 20000 });
   const relSearch = page.getByLabel('Search characters in network', { exact: true });
@@ -439,6 +459,17 @@ try {
   await rmPage.evaluate(() => { window.location.hash = 'timeline3d'; });
   await rmPage.locator('.scene-viewport canvas').first().waitFor({ timeout: 20000 });
   check('reduced-motion: timeline canvas renders (demand-driven)', true);
+  // The studio renders on demand in this mode; controls.update() re-dispatches
+  // 'change', which used to recurse until the stack blew on every camera move.
+  const rmErrors = [];
+  rmPage.on('pageerror', e => rmErrors.push(e.message));
+  await rmPage.evaluate(() => { window.location.hash = 'characters3d'; });
+  await rmPage.locator('.studio3d-bottombar [aria-label="Camera views"] button').nth(3).waitFor({ timeout: 30000 });
+  await rmPage.locator('.studio3d-bottombar [aria-label="Camera views"] button').nth(3).click();
+  await rmPage.waitForTimeout(1200);
+  await rmPage.evaluate(() => { window.location.hash = 'timeline3d'; });
+  await rmPage.waitForTimeout(400);
+  check('reduced-motion: studio camera moves without recursion', rmErrors.length === 0, rmErrors.join('; ').slice(0, 160));
   await rmContext.close();
 
   // ---- Advanced 3D Evolution: terrain brush/gizmo, character rig+IK, scene shots, asset library ----

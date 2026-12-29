@@ -101,6 +101,20 @@ New interaction checks (all PASS): realism section renders · five style presets
 
 `docs/realism/after-front.png` (full body, front), `after-threequarter.png` (¾), `after-side.png` (profile), `after-face.png` (face close-up), `after-full.png` (tall full-body framing). `before-*.png` are the same framings from before this pass. `docs/realism/debug-bald.png` and `debug-layered.png` are diagnostic close-ups (bald vs layered) used while tuning the head and hair.
 
+### Debug pass (feature audit)
+
+A scripted audit (`/tmp` harness, not shipped) drove every studio control on the production build: 5 realism presets, all 13 hair styles in both figure styles, 6 lighting rigs, 6 camera views, all 11 procedural motions, both export paths (PNG rounded-trip, GLB, spec-v2 JSON) and save/reload persistence. Everything was functionally live — presets, hair styles, lighting, camera views, motions, exports and persistence all changed the rendered figure. Five real defects came out of it and were fixed in this pass:
+
+| Defect | Cause | Fix |
+| --- | --- | --- |
+| Blink never happened on the default (Realistic) figure | The realistic rig stored `faceParts.eyes` as the sclera *meshes* and blinked by scaling them, but the iris/pupil/limbal caps are siblings — squashing the white left a full-size iris floating over a collapsed eyeball. Its lid pivots also carried no `userData.openY`, so the shutter-style blink wrote `position.y = 0` forever. | Realistic eyes are now registered as whole eye *groups* (sclera + iris + pupil + lash + lids squash together), lid pivots declare `blinkMode: 'rotate'` with their rest tilt in `userData.restX`, and `blinkLid()` in `CharacterStudio.tsx` drives either construction. A side effect of the same bug was that the expression eye-squint (`eyeY`) was pinned back to `1` on every frame; it now respects `eyeBaseY`. |
+| Studio froze under `prefers-reduced-motion` | In that mode the renderer draws on demand and `renderOnce` is the OrbitControls `'change'` handler, but it called `controls.update()`, which re-dispatches `'change'` — recursion until `Maximum call stack size exceeded`, and the frame was never drawn. | Re-entrancy guard (`renderingOnChange`) around `controls.update()` + `renderFrame()`. Camera chips now move the reduced-motion studio instead of throwing. |
+| Slider drags rebuilt the whole figure per input event | `useEffect(..., [params])` called `rebuildFigure()` synchronously for every pixel of movement (190 hair cards + SSS materials + PMREM env). | Coalesced to at most one rebuild per animation frame, latest params winning (`paramsRef` is read inside the rebuild). |
+| Three.js deprecation warnings on every studio load | `THREE.Clock` (deprecated in 0.188 → `Timer`), `RGBELoader` (→ `HDRLoader`), `DRACOLoader.setDecoderConfig` (removed in r194). | Both render loops use `THREE.Timer` (`update()`/`getDelta()`, `connect(document)` for tab-visibility deltas, `reset()` in place of `start()`, `dispose()` on cleanup); HDRIs load through `HDRLoader`; `setDecoderConfig` dropped — the loader already selects the wasm decoder when `WebAssembly` is present, which is what `{ type: 'wasm' }` was asking for. |
+| `hair: long` looked like it did not change the model | Probe artifact: the audit compared mesh counts, which are equal for styles that only reshape the cap. | Re-measured per style by vertices and geometry signature — every style (and both figure styles) produces different geometry. No code change. |
+
+New interaction checks cover the regressions: `studio loads without three.js deprecation warnings`, `realistic eyes blink as whole groups`, `realistic lids animate by rotation`, `reduced-motion: studio camera moves without recursion`.
+
 ---
 
 ## 4. Honest limitations
@@ -109,7 +123,7 @@ These are deliberate statements of what this delivery is and is not:
 
 - **No reference image was ever supplied** in this task. Nothing here is a pixel or similarity match to a specific character; the reference preset (`silver-amber-studio`) reproduces the described *properties* (silver layered hair, amber eyes, lean athletic build, white shirt with black sleeves/collar, black cargo trousers, black sneakers).
 - **The figure is procedural**, built from code in the browser. It is not a sculpted, artist-retopologised production mesh, and it does not reach the fidelity of a AAA game character. It reads as a stylised semi-realistic anime figure.
-- **No skinned mesh or blend shapes.** The rig is a group hierarchy (shoulders, elbows, hips, knees, neck, head) with procedural motion. Blinking uses a lid shutter panel, not morph targets; there is no cloth or hair simulation, only driven sway.
+- **No skinned mesh or blend shapes.** The rig is a group hierarchy (shoulders, elbows, hips, knees, neck, head) with procedural motion. Blinking is geometry-driven, not a morph target: the anime figure slides a shutter panel, the realistic figure rotates a lid shell on a pivot and squashes the whole eye group; there is no cloth or hair simulation, only driven sway.
 - **Textures are generated at runtime** (skin 256², fabric 192², iris/sclera/hair 512²-ish) rather than authored 4K scans, to keep the app self-contained and mobile-friendly. The only third-party assets bundled are the CC0 HDRIs in `public/assets/hdri` (Poly Haven, attribution included). No model, head scan or fabric scan is shipped: the licensed options that were reachable from this sandbox (three.js examples, Khronos sample assets, VRM samples, npm) are either low-poly, closed-eye scans, or under licences that do not permit redistribution (Mixamo, VRoid/VRM sample avatars, Face Cap).
 - **Card hair still reads as clumps, not strands**, and the scalp layer can peek through where card coverage is thin; a strand-level system or a second card tier would be needed to close that gap.
 - **Subsurface scattering is an approximation** (wrap diffuse + tint), not a screen-space or thickness-map SSS pass.

@@ -166,7 +166,6 @@ export default function AssetLibraryPage() {
       const { DRACOLoader } = await import('three/addons/loaders/DRACOLoader.js');
       const draco = new DRACOLoader();
       draco.setDecoderPath('/draco/');
-      draco.setDecoderConfig({ type: 'wasm' });
       loader.setDRACOLoader(draco);
     } catch { /* optional */ }
     let gltf: any;
@@ -212,9 +211,10 @@ export default function AssetLibraryPage() {
       mixer = new THREE.AnimationMixer(model);
       gltf.animations.forEach((clip: any) => mixer.clipAction(clip).play());
     }
-    const clock = new THREE.Clock();
+    const clock = new THREE.Timer();
     const loop = () => {
       raf = requestAnimationFrame(loop);
+      clock.update(performance.now());
       mixer?.update(Math.min(clock.getDelta(), 0.05));
       controls.update();
       renderer.render(scene, camera);
@@ -224,6 +224,7 @@ export default function AssetLibraryPage() {
     if (!asset.thumbnail) void captureThumbnail(asset, renderer.domElement);
     previewCleanupRef.current = () => {
       cancelAnimationFrame(raf);
+      clock.dispose();
       controls.dispose();
       disposeObjectTree(scene);
       renderer.dispose();

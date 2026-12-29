@@ -150,6 +150,26 @@ LIGHT_SETUPS.warm = LIGHT_SETUPS.sunset;
 LIGHT_SETUPS.noir = LIGHT_SETUPS.night;
 LIGHT_SETUPS.moonlit = LIGHT_SETUPS.night;
 
+/** Height (radians) the realistic lid shell swings through to shut the eye. */
+const LID_CLOSE_X = 0.9;
+
+/**
+ * Applies a blink to one upper-lid pivot. Two lid constructions exist:
+ * the anime figure slides a shutter down over the aperture (`userData.openY`
+ * is the open height), the realistic figure rotates a lid shell on a pivot
+ * (`userData.blinkMode === 'rotate'`, rest tilt in `userData.restX`).
+ */
+function blinkLid(lid: any, closed: number) {
+  if (!lid) return;
+  if (lid.userData?.blinkMode === 'rotate') {
+    lid.rotation.x = (Number(lid.userData?.restX) || 0) + closed * LID_CLOSE_X;
+    lid.position.y = 0;
+    return;
+  }
+  lid.rotation.x = 0;
+  lid.position.y = (Number(lid.userData?.openY) || 0) * (1 - closed);
+}
+
 /**
  * CC0 Poly Haven HDRIs from `public/assets/hdri`, baked to PMREM once per file and
  * cached for the life of the page. Real image-based lighting gives the PBR
@@ -165,8 +185,8 @@ async function loadHdriEnvironment(THREE: any, renderer: any, file: string) {
   const pending = HDRI_ENV_PENDING.get(url);
   if (pending) return pending;
   const promise = (async () => {
-    const { RGBELoader } = await import('three/addons/loaders/RGBELoader.js');
-    const texture = await new RGBELoader().loadAsync(url);
+    const { HDRLoader } = await import('three/addons/loaders/HDRLoader.js');
+    const texture = await new HDRLoader().loadAsync(url);
     texture.mapping = THREE.EquirectangularReflectionMapping;
     const pmrem = new THREE.PMREMGenerator(renderer);
     const env = pmrem.fromEquirectangular(texture).texture;
@@ -490,7 +510,18 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
     refs.renderOnce?.();
   }, []);
 
-  useEffect(() => { rebuildFigure(); }, [params, rebuildFigure]);
+  // Every slider pushes a new params object per input event; rebuilding the
+  // procedural figure (190 hair cards + SSS materials) on each one janks the
+  // drag. Coalesce to at most one rebuild per frame — rebuildFigure reads
+  // paramsRef, so the newest values always win.
+  const rebuildRafRef = useRef(0);
+  useEffect(() => {
+    if (rebuildRafRef.current) return;
+    rebuildRafRef.current = requestAnimationFrame(() => {
+      rebuildRafRef.current = 0;
+      rebuildFigure();
+    });
+  }, [params, rebuildFigure]);
 
   useEffect(() => {
     let disposed = false;
@@ -599,7 +630,10 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
       setSceneReady(true);
       rebuildFigure();
       let raf = 0;
-      const clock = new THREE.Clock();
+      // three 0.188 deprecates Clock in favour of Timer; connect() keeps deltas
+      // small when the tab was hidden, and reset() replaces Clock#start().
+      const clock = new THREE.Timer();
+      clock.connect(document);
       let viewportVisible = true;
       const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       // Post-processing: composer created once, enabled on High/Ultra profiles:
@@ -620,12 +654,21 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
           composer.setSize(mount.clientWidth, mount.clientHeight);
           postEnabled = ['high', 'ultra'].includes(effectiveProfile());
         } catch { composer = null; postEnabled = false; }
-      const renderOnce = () => { controls.update(); renderFrame(); };
+      // controls.update() re-dispatches 'change', so on the reduced-motion path
+      // (where this is the 'change' handler) the nested call recursed until the
+      // stack blew and the frame was never drawn. Guard re-entrancy.
+      let renderingOnChange = false;
+      const renderOnce = () => {
+        if (renderingOnChange) return;
+        renderingOnChange = true;
+        try { controls.update(); renderFrame(); } finally { renderingOnChange = false; }
+      };
       let elapsed = 0;
       const loop = () => {
         if (!viewportVisible) { raf = 0; return; }
         raf = requestAnimationFrame(loop);
         perfFramesRef.current++;
+        clock.update(performance.now());
         const delta = Math.min(clock.getDelta(), 0.05);
         elapsed += delta;
         modelMixerRef.current?.update(delta);
@@ -652,7 +695,7 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
               eye.rotation.y = 0; eye.rotation.x = 0;
             });
             if (faceParts.mouth) faceParts.mouth.scale.set(1, 1, 1);
-            faceParts.eyelids?.forEach((lid: any) => { if (lid) { lid.rotation.x = 0; lid.position.y = Number(lid.userData?.openY) || 0; } });
+            faceParts.eyelids?.forEach((lid: any) => blinkLid(lid, 0));
           }
           if (motion !== 'none') {
             motionTimeRef.current += delta * animSpeedRef.current;
@@ -736,17 +779,11 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
               const second = (t + 2.7) % 9.4 < 0.13;
               const raw = cycle < 0.13 ? cycle / 0.13 : 1;
               const blinkScale = second ? 0.15 : (cycle < 0.13 ? 1 - Math.sin(raw * Math.PI) * 0.88 : 1);
-              if (faceParts.eyelids) {
-                faceParts.eyelids.forEach((lid: any) => {
-                  if (!lid) return;
-                  const openY = Number(lid.userData?.openY) || 0;
-                  lid.position.y = openY * blinkScale;
-                  lid.rotation.x = 0;
-                });
-                faceParts.eyes.forEach((eye: any) => { if (eye) eye.scale.y = 1; });
-              } else {
-                faceParts.eyes.forEach((eye: any, i: number) => { if (eye) eye.scale.y = (faceParts.eyeBaseY?.[i] ?? 1) * blinkScale; });
-              }
+              const closed = 1 - blinkScale;
+              faceParts.eyelids?.forEach((lid: any) => blinkLid(lid, closed));
+              faceParts.eyes.forEach((eye: any, i: number) => {
+                if (eye) eye.scale.y = (faceParts.eyeBaseY?.[i] ?? 1) * blinkScale;
+              });
             }
             // Hair sway: ponytail/twintails/braid/long falls follow the body motion.
             const hairPivots = (figureRef.current as any)?.userData?.hairMotion as any[] | undefined;
@@ -773,7 +810,7 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
       const unwatchReducedMotion = () => controls.removeEventListener('change', renderOnce);
       const unwatchVisibility = watchVisibility(mount, visible => {
         viewportVisible = visible;
-        if (visible && !reducedMotion && !raf) { clock.start(); loop(); }
+        if (visible && !reducedMotion && !raf) { clock.reset(); loop(); }
         else if (reducedMotion && visible) renderOnce();
       });
       const resize = () => {
@@ -794,6 +831,7 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
         if (sceneRef.current?.scene) disposeObjectTree(sceneRef.current.scene);
         observer.disconnect();
         controls.dispose();
+        clock.dispose();
         renderer.dispose();
         mount.removeChild(renderer.domElement);
         sceneRef.current = null;
@@ -875,7 +913,6 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
       const { DRACOLoader } = await import('three/addons/loaders/DRACOLoader.js');
       const draco = new DRACOLoader();
       draco.setDecoderPath('/draco/');
-      draco.setDecoderConfig({ type: 'wasm' });
       loader.setDRACOLoader(draco);
     } catch { /* Draco optional — Meshopt/uncompressed models still load */ }
     return loader;
