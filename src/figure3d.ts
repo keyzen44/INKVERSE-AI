@@ -48,6 +48,12 @@ export interface DesignParams {
   mouthWidth?: number; mouthPosition?: number; earPosition?: number; earShape?: string;
   hairVolume?: number; hairFringe?: number; hairGradient?: boolean; torsoLength?: number; footScale?: number;
   sleeveColor?: string; collarColor?: string; outlineWidth?: number;
+  /** Cinematic realism layer (additive): one preset plus independently
+   * adjustable material/geometry detail. These select PBR materials, facial
+   * density, hair cards, eye construction and outline weight in the anime
+   * renderer; they are not cosmetic labels. */
+  realismPreset?: string; skinDetail?: number; eyeRealism?: number; hairRealism?: number;
+  facialDetail?: number; materialRoughness?: number; lightingIntensity?: number; outlineStrength?: number;
 }
 
 export const FALLBACK_DESIGN: DesignParams = {
@@ -65,6 +71,8 @@ export const FALLBACK_DESIGN: DesignParams = {
   mouthWidth: 1, mouthPosition: 0, earPosition: 0, earShape: 'round',
   hairVolume: 1, hairFringe: 0.85, hairGradient: true, torsoLength: 1, footScale: 1,
   sleeveColor: '#17181d', collarColor: '#17181d', outlineWidth: 1,
+  realismPreset: 'semi-realistic', skinDetail: 0.7, eyeRealism: 0.8, hairRealism: 0.72,
+  facialDetail: 0.8, materialRoughness: 0.58, lightingIntensity: 1, outlineStrength: 0.35,
 };
 
 /** Material finishes (mirrors sceneKit.MATERIAL_FINISHES values). */
