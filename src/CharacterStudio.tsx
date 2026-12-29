@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { uploadModelInChunks } from './modelUpload';
-import { Camera, Check, Copy, Download, FileText, History, Layers, Maximize, Plus, Redo2, RotateCcw, Save, Shirt, Sparkles, Trash2, Undo2, Upload, X } from 'lucide-react';
+import { Camera, Check, Copy, Download, Eye, FileText, History, Layers, Maximize, Plus, Redo2, RotateCcw, Save, Shirt, Shuffle, Sparkles, Trash2, Undo2, Upload, X } from 'lucide-react';
 import { computeMeshStats, collectGeometries, type MeshStats } from './meshStats';
 import { toCharacterSpec, fromCharacterSpec, formatHeight } from './characterSpec';
 import { SHEET_TEMPLATES, composeReferenceSheet, sheetToPdfBlob } from './referenceSheet';
@@ -45,8 +45,8 @@ const TOPOLOGY_OPTIONS = [
   { id: 'd', label: 'd · Anime simple' },
 ];
 const BUILD_TYPE_OPTIONS = ['neutral', 'lean', 'athletic', 'feminine', 'curvy', 'heavy'];
-const EXPRESSIONS = ['neutral', 'smile', 'happy', 'serious', 'fierce', 'angry', 'sad', 'surprised', 'confused', 'nervous'];
-const EXPRESSION_LABELS: Record<string, string> = { neutral: 'Neutral', smile: 'Smile', happy: 'Happy', serious: 'Serious', fierce: 'Fierce', angry: 'Angry', sad: 'Sad', surprised: 'Surprised', confused: 'Confused', nervous: 'Nervous' };
+const EXPRESSIONS = ['neutral', 'smile', 'happy', 'serious', 'fierce', 'angry', 'sad', 'surprised', 'confused', 'nervous', 'determined', 'tired', 'embarrassed'];
+const EXPRESSION_LABELS: Record<string, string> = { neutral: 'Neutral', smile: 'Smiling', happy: 'Happy', serious: 'Serious', fierce: 'Fierce', angry: 'Angry', sad: 'Sad', surprised: 'Surprised', confused: 'Confused', nervous: 'Nervous', determined: 'Determined', tired: 'Tired', embarrassed: 'Embarrassed' };
 const LIGHTINGS = ['studio', 'warm', 'noir', 'daylight', 'moonlit'];
 const ACCESSORIES = ['glasses', 'hat', 'earring', 'earrings', 'necklace', 'cloak', 'sword', 'headphones', 'gloves', 'belt', 'bracelet'];
 const TOPS = ['sleeveless', 'shirt', 'hoodie', 'jacket', 'dress', 'tunic', 'armor', 'robe'];
@@ -58,6 +58,7 @@ const BACKDROPS = [
   { id: '#0f2a26', label: 'Deep teal' }, { id: '#0c0e14', label: 'Noir' }, { id: '#8b93a5', label: 'Light grey' },
 ];
 const STUDIO_PRESETS: { id: string; name: string; blurb: string; params: Partial<DesignParams> }[] = [
+  { id: 'silver-amber-studio', name: 'Silver-Gray · Amber Eyes', blurb: 'The studio reference: layered silver-gray hair with a side-parted fringe, golden-amber anime eyes, white raglan tee with black sleeves and collar, loose black cargo trousers, black sneakers with pale soles.', params: { figureStyle: 'anime', styleShader: 'toon', styleOutline: true, outlineWidth: 1.1, height: 1.78, build: 3, buildType: 'athletic', skinTone: '#f0d2b8', eyeColor: '#d99a2b', hairStyle: 'layered', hairColor: '#b7bcc6', hairHighlight: '#e6e8ee', hairGradient: true, hairLength: 1.12, hairVolume: 1.02, hairFringe: 0.9, bangs: true, faceWidth: 1, faceLength: 1.02, jawSharpness: 0.55, jawWidth: 0.94, chinLength: 1.05, cheekFullness: 0.92, foreheadHeight: 1.02, eyeScale: 1.12, eyeSpacing: 1, eyeWidth: 1.14, eyeAngle: 0.07, eyeShape: 'almond', irisSize: 1.08, pupilShape: 'round', eyelashStyle: 'natural', browThickness: 0.75, browAngle: 0.05, noseSize: 0.55, nosePosition: 0, noseShape: 'small', mouthWidth: 0.92, mouthPosition: 0, lipFullness: 0.82, earSize: 0.9, earPosition: 0, outfitTop: 'shirt', outfitBottom: 'cargo', outfitColor: '#f2f1ec', sleeveColor: '#16171b', collarColor: '#16171b', bottomColor: '#202127', shoeStyle: 'sneakers', shoeColor: '#16171b', accentColor: '#c9a45c', pose: 'relaxed', expression: 'serious', expressionIntensity: 0.7, accessories: [], lighting: 'studio', backdrop: '#31343f' } },
   { id: 'gothic-streetwear', name: 'Gothic Streetwear', blurb: 'The reference look: short layered black hair, headphones, sleeveless top, cargo pants, platform shoes.', params: { height: 1.68, build: 2, headScale: 1.08, eyeScale: 1.18, skinTone: '#f3d5b8', eyeColor: '#4a3560', hairStyle: 'layered', hairColor: '#14100e', outfitTop: 'sleeveless', outfitBottom: 'cargo', outfitColor: '#17181d', bottomColor: '#26282f', shoeStyle: 'platform', shoeColor: '#101114', accentColor: '#8e2f26', pose: 'relaxed', expression: 'serious', expressionIntensity: 0.7, accessories: ['headphones', 'gloves', 'belt'], lighting: 'studio', backdrop: '#4b3f63' } },
   { id: 'fantasy-warrior', name: 'Fantasy Warrior', blurb: 'Armoured hero with cloak and sword.', params: { height: 1.86, build: 4, muscle: 0.5, hairStyle: 'short', hairColor: '#4a3220', outfitTop: 'armor', outfitBottom: 'trousers', outfitColor: '#5a4632', accentColor: '#c9a45c', shoeStyle: 'boots', pose: 'heroic', expression: 'serious', accessories: ['cloak', 'sword', 'belt'], lighting: 'warm' } },
   { id: 'cyberpunk', name: 'Cyberpunk Character', blurb: 'Neon-streaked hair, jacket, metallic accents.', params: { height: 1.74, build: 2, hairStyle: 'short', hairColor: '#23202e', hairHighlight: '#35e0d0', outfitTop: 'jacket', outfitBottom: 'jeans', outfitColor: '#1d2440', bottomColor: '#1a2033', accentColor: '#35e0d0', shoeStyle: 'sneakers', shoeColor: '#2a2f45', materialFinish: 'glossy', expression: 'serious', accessories: ['glasses'], lighting: 'noir' } },
@@ -178,7 +179,16 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
     if (/blonde|blond/.test(text)) { patch.hairColor = '#d9b96a'; notes.push('blonde hair'); }
     if (/red hair|ginger/.test(text)) { patch.hairColor = '#a34a24'; notes.push('red hair'); }
     if (/dark hair|black hair/.test(text)) { patch.hairColor = '#1c1712'; notes.push('dark hair'); }
-    if (/silver|white hair|grey hair|gray hair/.test(text)) { patch.hairColor = '#b9bdc9'; notes.push('silver hair'); }
+    if (/silver|white hair|grey hair|gray hair/.test(text)) {
+      patch.hairColor = '#b9bdc9'; patch.hairHighlight = '#e6e8ee'; patch.hairGradient = true;
+      if (!patch.hairStyle) patch.hairStyle = 'layered';
+      notes.push('silver layered hair');
+    }
+    if (/amber eyes|golden eyes|gold eyes/.test(text)) { patch.eyeColor = '#d99a2b'; patch.irisSize = 1.08; notes.push('golden-amber eyes'); }
+    if (/sharp eyes|narrow eyes/.test(text)) { patch.eyeShape = 'almond'; patch.eyeAngle = 0.07; notes.push('sharp almond eyes'); }
+    if (/raglan/.test(text)) { patch.outfitTop = 'shirt'; patch.outfitColor = '#f2f1ec'; patch.sleeveColor = '#16171b'; patch.collarColor = '#16171b'; notes.push('white raglan with black sleeves and collar'); }
+    if (/black (cargo )?(pants|trousers)|loose black pants/.test(text)) { patch.outfitBottom = 'cargo'; patch.bottomColor = '#202127'; notes.push('loose black trousers'); }
+    if (/light soles|pale soles|white soles/.test(text)) { patch.shoeStyle = 'sneakers'; patch.shoeColor = '#16171b'; notes.push('black sneakers with pale soles'); }
     if (/pink hair/.test(text)) { patch.hairColor = '#d977ab'; notes.push('pink hair'); }
     if (/highlight|streak/.test(text)) { patch.hairHighlight = '#35e0d0'; notes.push('teal hair highlight'); }
     // Eyes & face
@@ -194,7 +204,11 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
     if (/dark skin/.test(text)) { patch.skinTone = '#7d4f2a'; notes.push('dark skin'); }
     if (/deep skin|ebony/.test(text)) { patch.skinTone = '#53331b'; notes.push('deep skin'); }
     if (/elf|pointed ears/.test(text)) { patch.earSize = 1.3; notes.push('larger ears'); }
-    if (/anime/.test(text)) { patch.mouthTopology = 'd'; patch.noseTopology = 'd'; notes.push('anime-simple face topology'); }
+    if (/anime|cel[\s-]?shad/.test(text)) {
+      patch.mouthTopology = 'd'; patch.noseTopology = 'd'; patch.figureStyle = 'anime';
+      patch.styleShader = 'toon'; patch.styleOutline = true; patch.eyeShape = 'almond';
+      notes.push('anime cel-shaded figure');
+    }
     // Outfit pieces
     if (/sleeveless|tank top/.test(text)) { patch.outfitTop = 'sleeveless'; notes.push('sleeveless top'); }
     if (/hoodie/.test(text)) { patch.outfitTop = 'hoodie'; notes.push('hoodie'); }
@@ -333,6 +347,8 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
   const jsonImportRef = useRef<HTMLInputElement | null>(null);
   const [presets, setPresets] = useState<CharacterPreset[]>([]);
   const [presetName, setPresetName] = useState('');
+  const [showBefore, setShowBefore] = useState(false);
+  const compareBackupRef = useRef<DesignParams | null>(null);
   const [sceneReady, setSceneReady] = useState(false);
   const savedLoadKeyRef = useRef('');
 
@@ -672,7 +688,7 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
 
   const resetCamera = () => {
     const H = Number(paramsRef.current.height) || 1.75;
-    tweenCamera([H * 1.117, H * 0.666, H * 1.645], [0, H * 0.54, 0]); // 1.2555x distance for the 34deg lens
+    tweenCamera([H * 0.89, H * 0.60, H * 1.31], [0, H * 0.54, 0]); // framed for the 34deg lens
   };
 
   const setCameraView = (name: string) => {
@@ -682,12 +698,12 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
       front: { pos: [0, ty + 0.2, 4.3], tgt: [0, ty, 0] },
       profile: { pos: [4.3, ty + 0.2, 0], tgt: [0, ty, 0] },
       back: { pos: [0, ty + 0.2, -4.3], tgt: [0, ty, 0] },
-      face: { pos: [H * 0.16, H * 0.92, H * 0.72], tgt: [0, H * 0.86, 0] },
+      face: { pos: [0, H * 0.92, H * 0.56], tgt: [0, H * 0.85, 0] },
       threequarter: { pos: [2.4, 1.5, 3.4], tgt: [0, ty, 0] },
       top: { pos: [0.01, 5.2, 0.01], tgt: [0, ty, 0] },
     };
     const v = views[name] || views.threequarter;
-    const sComp = 1.2555; // tan(21deg)/tan(17deg): keep preset framing on the 34deg lens
+    const sComp = 0.796; // inverse of tan(21deg)/tan(17deg): keep preset framing on the 34deg lens
     tweenCamera(
       [v.tgt[0] + (v.pos[0] - v.tgt[0]) * sComp, v.tgt[1] + (v.pos[1] - v.tgt[1]) * sComp, v.tgt[2] + (v.pos[2] - v.tgt[2]) * sComp],
       v.tgt,
@@ -990,6 +1006,52 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
   };
   const canUndo = undoStackRef.current.length > 0 && historyTick >= 0;
   const canRedo = redoStackRef.current.length > 0 && historyTick >= 0;
+  const randomizeDesign = () => {
+    const pick = <T,>(values: T[]): T => values[Math.floor(Math.random() * values.length)];
+    const hairColors = ['#1c1712', '#3a2a1c', '#b9bdc9', '#d9b96a', '#a34a24', '#6b4a9e', '#33506b', '#d977ab'];
+    const outfitColors = ['#f2f1ec', '#23272e', '#3f6d8e', '#7a4a8c', '#b03a3a', '#2f5d3a', '#c9a45c'];
+    const bottoms = ['cargo', 'jeans', 'trousers', 'shorts', 'skirt', 'leggings'];
+    set({
+      figureStyle: 'anime', styleShader: 'toon', styleOutline: true,
+      height: 1.55 + Math.random() * 0.35,
+      build: 1 + Math.floor(Math.random() * 4),
+      buildType: pick(BUILD_TYPE_OPTIONS),
+      skinTone: pick(SKIN_TONES), eyeColor: pick(EYE_COLORS),
+      eyeScale: 0.95 + Math.random() * 0.32, eyeShape: pick(EYE_SHAPES), eyeWidth: 0.9 + Math.random() * 0.25,
+      irisSize: 0.85 + Math.random() * 0.3, eyelashStyle: pick(['natural', 'dramatic']),
+      faceWidth: 0.92 + Math.random() * 0.14, faceLength: 0.95 + Math.random() * 0.12,
+      jawSharpness: 0.3 + Math.random() * 0.55, jawWidth: 0.85 + Math.random() * 0.22,
+      cheekFullness: 0.85 + Math.random() * 0.2, lipFullness: 0.7 + Math.random() * 0.4,
+      mouthWidth: 0.85 + Math.random() * 0.25, browThickness: 0.65 + Math.random() * 0.35,
+      noseSize: 0.5 + Math.random() * 0.35,
+      hairStyle: pick(HAIR_STYLES.filter(h => h !== 'bald')), hairColor: pick(hairColors),
+      hairHighlight: pick(hairColors), hairGradient: true, hairLength: 0.7 + Math.random() * 0.8,
+      hairVolume: 0.85 + Math.random() * 0.35, hairFringe: 0.5 + Math.random() * 0.45, bangs: true,
+      outfitTop: pick(TOPS), outfitBottom: pick(bottoms), outfitColor: pick(outfitColors),
+      sleeveColor: pick(hairColors), collarColor: pick(hairColors),
+      bottomColor: pick(['#202127', '#26303e', '#344b66', '#3a2a1c', '#4a2260']),
+      shoeStyle: pick(SHOE_STYLES), shoeColor: pick(['#16171b', '#2a2f45', '#e8e4da', '#7a3b54']),
+      accentColor: pick(['#c9a45c', '#35e0d0', '#b03a3a', '#8e2f26', '#7a4a8c']),
+      expression: pick(EXPRESSIONS), pose: pick(POSES),
+      accessories: Math.random() > 0.5 ? [pick(ACCESSORIES)] : [],
+      lighting: pick(LIGHTINGS),
+    });
+    setShowBefore(false);
+    toast('Randomized a coherent anime design — undo restores the previous look.');
+  };
+  const toggleBeforeAfter = () => {
+    if (!design) { toast('Save a design first to compare before and after.', 'error'); return; }
+    if (!showBefore) {
+      compareBackupRef.current = paramsRef.current;
+      setParams({ ...FALLBACK_DESIGN, ...design.current });
+      setShowBefore(true);
+      toast('Showing the saved “before” design. Press Before / after again to return to your edits.');
+    } else {
+      if (compareBackupRef.current) setParams(compareBackupRef.current);
+      setShowBefore(false);
+      toast('Back to your current edits.');
+    }
+  };
   const undoDesign = () => {
     const prev = undoStackRef.current.pop();
     if (!prev) return;
@@ -1299,7 +1361,7 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
     const prevAspect = refs.camera.aspect;
     refs.camera.aspect = w / h;
     refs.camera.updateProjectionMatrix();
-    const csComp = 1.2555; // keep capture framing identical on the 34deg lens
+    const csComp = 0.796; // match the viewport framing on the 34deg lens
     refs.camera.position.set(tgt[0] + (pos[0] - tgt[0]) * csComp, tgt[1] + (pos[1] - tgt[1]) * csComp, tgt[2] + (pos[2] - tgt[2]) * csComp);
     refs.controls.target.set(tgt[0], tgt[1], tgt[2]);
     const prev = applyCaptureBackdrop(bg, shadow);
@@ -1319,6 +1381,27 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
     c.getContext('2d')?.drawImage(src, src.width * fx, src.height * fy, src.width * fw, src.height * fh, 0, 0, c.width, c.height);
     return c;
   };
+  const contentBounds = (src: HTMLCanvasElement, bg = [233, 231, 226]) => {
+    const ctx = src.getContext('2d');
+    if (!ctx) return { x: 0, y: 0, w: 1, h: 1 };
+    const { width, height } = src;
+    const data = ctx.getImageData(0, 0, width, height).data;
+    let minX = width, minY = height, maxX = 0, maxY = 0;
+    for (let y = 0; y < height; y += 2) {
+      for (let x = 0; x < width; x += 2) {
+        const i = (y * width + x) * 4;
+        if (data[i + 3] < 20) continue;
+        const dist = Math.abs(data[i] - bg[0]) + Math.abs(data[i + 1] - bg[1]) + Math.abs(data[i + 2] - bg[2]);
+        if (dist < 44) continue;
+        if (x < minX) minX = x; if (x > maxX) maxX = x;
+        if (y < minY) minY = y; if (y > maxY) maxY = y;
+      }
+    }
+    if (maxX <= minX || maxY <= minY) return { x: 0, y: 0, w: 1, h: 1 };
+    return { x: minX / width, y: minY / height, w: (maxX - minX) / width, h: (maxY - minY) / height };
+  };
+  const cropBounds = (src: HTMLCanvasElement, box: { x: number; y: number; w: number; h: number }, fx: number, fy: number, fw: number, fh: number) =>
+    cropCanvas(src, box.x + box.w * fx, box.y + box.h * fy, box.w * fw, box.h * fh);
   const waitForFigureRebuild = async (prev: any) => {
     for (let i = 0; i < 80; i++) {
       if (figureRef.current && figureRef.current !== prev) return true;
@@ -1426,13 +1509,15 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
         await waitForFigureRebuild(figureRef.current);
       }
       if (figureRef.current) figureRef.current.rotation.y = prevRotY;
-      if (images.faceFront) images.eyeCrop = cropCanvas(images.faceFront, 0.3, 0.36, 0.4, 0.26);
+      if (images.faceFront) images.eyeCrop = cropCanvas(images.faceFront, 0.30, 0.35, 0.42, 0.20);
       if (images.turnFront) {
-        // Figure occupies ~11%–92% of the capture height (frustum 1.24 × H, centred at 0.52H).
-        images.calloutCollar = cropCanvas(images.turnFront, 0.38, 0.2, 0.24, 0.14);
-        images.calloutSleeve = cropCanvas(images.turnFront, 0.3, 0.26, 0.22, 0.24);
-        images.calloutPants = cropCanvas(images.turnFront, 0.38, 0.5, 0.24, 0.28);
-        images.calloutFootwear = cropCanvas(images.turnFront, 0.38, 0.84, 0.24, 0.1);
+        // Derive callout crops from the actual silhouette rather than assuming
+        // fixed head/limb positions, so every figure style crops correctly.
+        const box = contentBounds(images.turnFront);
+        images.calloutCollar = cropBounds(images.turnFront, box, 0.20, 0.10, 0.60, 0.20);
+        images.calloutSleeve = cropBounds(images.turnFront, box, 0.00, 0.22, 0.38, 0.34);
+        images.calloutPants = cropBounds(images.turnFront, box, 0.22, 0.48, 0.56, 0.36);
+        images.calloutFootwear = cropBounds(images.turnFront, box, 0.18, 0.86, 0.64, 0.14);
       }
       const spec = toCharacterSpec(paramsRef.current, character.name);
       const { cm, feetInches } = formatHeight(Number(paramsRef.current.height) || 1.75);
@@ -1522,7 +1607,7 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
 
   return (
     <>
-      <PageHeading eyebrow="PHASE 2 · 3D CHARACTER CREATOR" title="3D character creator" description="A persistent visual identity for every character: face, body, hair, wardrobe, accessories, expressions and animation — versioned, saved to the story, and reused across every 3D scene. Procedural figures are stylised mannequins; imported GLB models show the real asset." />
+      <PageHeading eyebrow="PHASE 2 · 3D CHARACTER CREATOR" title="3D character creator" description="A persistent visual identity for every character: face, body, hair, wardrobe, accessories, expressions and animation — versioned, saved to the story, and reused across every 3D scene. The anime cel engine builds a smooth, cel-shaded figure from procedural geometry; imported GLB models remain available alongside it." />
       <div className="studio3d-layout">
         <section className="card studio3d-main">
           <div className="studio3d-toolbar">
@@ -1537,6 +1622,8 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
             <input ref={jsonImportRef} type="file" accept=".json,application/json" className="hidden-file-input" aria-label="Import design JSON" onChange={e => { const f = e.target.files?.[0]; if (f) void importJSON(f); e.target.value = ''; }} />
             <Button icon={Upload} onClick={() => jsonImportRef.current?.click()}>Import JSON</Button>
             <Button icon={Copy} onClick={duplicateCharacter} disabled={Boolean(busy)}>Duplicate character</Button>
+            <Button icon={Shuffle} onClick={randomizeDesign}>Randomize</Button>
+            <Button icon={Eye} onClick={toggleBeforeAfter} aria-pressed={showBefore} disabled={!design}>{showBefore ? 'Return to edits' : 'Before / after'}</Button>
             <Button icon={Maximize} onClick={toggleFullscreen} aria-pressed={isFullscreen}>{isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}</Button>
             <input ref={modelFileRef} type="file" accept=".glb,.gltf,.obj,model/gltf-binary,model/gltf+json,model/obj" className="hidden-file-input" aria-label="Import GLB model file" onChange={e => { const f = e.target.files?.[0]; if (f) void importModel(f); e.target.value = ''; }} />
             {importedModel ? (
@@ -1590,7 +1677,7 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
 
           <section className="card char-sec-scroll" id="char-sec-presets">
             <h3>Character presets</h3>
-            <p className="muted small">Editable starter characters — apply one, tweak it, then Save design. The Gothic Streetwear preset matches the studio reference look.</p>
+            <p className="muted small">Editable starter characters — apply one, tweak it, then Save design. “Silver-Gray · Amber Eyes” is the studio reference look (layered silver hair, golden-amber eyes, white raglan with black sleeves and collar, loose black trousers, black sneakers with pale soles).</p>
             <div className="stack-list">
               {STUDIO_PRESETS.map(preset => (
                 <div key={preset.id} className="list-row">
@@ -1621,22 +1708,42 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
 
           <section className="card char-sec-scroll" id="char-sec-face">
             <h3>Face</h3>
+            <Field label={`Face width · ${Number(params.faceWidth ?? 1).toFixed(2)}×`}><input type="range" min={0.82} max={1.18} step={0.01} value={params.faceWidth ?? 1} aria-label="Face width" onChange={e => set({ faceWidth: Number(e.target.value) })} /></Field>
+            <Field label={`Face length · ${Number(params.faceLength ?? 1).toFixed(2)}×`}><input type="range" min={0.86} max={1.16} step={0.01} value={params.faceLength ?? 1} aria-label="Face length" onChange={e => set({ faceLength: Number(e.target.value) })} /></Field>
             <Field label={`Jaw width · ${Number(params.jawWidth || 1).toFixed(2)}×`}><input type="range" min={0.7} max={1.4} step={0.01} value={params.jawWidth || 1} aria-label="Jaw width" onChange={e => set({ jawWidth: Number(e.target.value) })} /></Field>
+            <Field label={`Jaw sharpness · ${Math.round(Number(params.jawSharpness ?? 0.65) * 100)}%`}><input type="range" min={0} max={1} step={0.01} value={params.jawSharpness ?? 0.65} aria-label="Jaw sharpness" onChange={e => set({ jawSharpness: Number(e.target.value) })} /></Field>
+            <Field label={`Forehead height · ${Number(params.foreheadHeight ?? 1).toFixed(2)}×`}><input type="range" min={0.85} max={1.16} step={0.01} value={params.foreheadHeight ?? 1} aria-label="Forehead height" onChange={e => set({ foreheadHeight: Number(e.target.value) })} /></Field>
+            <Field label="Chin shape"><select value={params.chinShape || 'soft'} onChange={e => set({ chinShape: e.target.value })} aria-label="Chin shape"><option value="soft">Soft anime</option><option value="pointed">Pointed</option><option value="round">Round</option><option value="square">Square (stylised)</option></select></Field>
             <Field label={`Chin length · ${Number(params.chinLength || 1).toFixed(2)}×`}><input type="range" min={0.7} max={1.4} step={0.01} value={params.chinLength || 1} aria-label="Chin length" onChange={e => set({ chinLength: Number(e.target.value) })} /></Field>
             <Field label={`Cheek fullness · ${Number(params.cheekFullness || 1).toFixed(2)}×`}><input type="range" min={0.8} max={1.3} step={0.01} value={params.cheekFullness || 1} aria-label="Cheek fullness" onChange={e => set({ cheekFullness: Number(e.target.value) })} /></Field>
-            <Field label={`Nose size · ${Number(params.noseSize || 1).toFixed(2)}×`}><input type="range" min={0.7} max={1.4} step={0.01} value={params.noseSize || 1} aria-label="Nose size" onChange={e => set({ noseSize: Number(e.target.value) })} /></Field>
+            <Field label={`Nose size · ${Number(params.noseSize || 1).toFixed(2)}×`}><input type="range" min={0.45} max={1.4} step={0.01} value={params.noseSize || 1} aria-label="Nose size" onChange={e => set({ noseSize: Number(e.target.value) })} /></Field>
             <Field label={`Ear size · ${Number(params.earSize || 1).toFixed(2)}×`}><input type="range" min={0.7} max={1.4} step={0.01} value={params.earSize || 1} aria-label="Ear size" onChange={e => set({ earSize: Number(e.target.value) })} /></Field>
             <Field label={`Eye size · ${Number(params.eyeScale || 1).toFixed(2)}×`}><input type="range" min={0.7} max={1.4} step={0.01} value={params.eyeScale || 1} aria-label="Eye size" onChange={e => set({ eyeScale: Number(e.target.value) })} /></Field>
             <Field label={`Eye spacing · ${Number(params.eyeSpacing || 1).toFixed(2)}×`}><input type="range" min={0.8} max={1.25} step={0.01} value={params.eyeSpacing || 1} aria-label="Eye spacing" onChange={e => set({ eyeSpacing: Number(e.target.value) })} /></Field>
             <Field label="Eye shape"><select value={params.eyeShape || 'round'} onChange={e => set({ eyeShape: e.target.value })} aria-label="Eye shape">{EYE_SHAPES.map(x => <option key={x} value={x}>{titleCase(x)}</option>)}</select></Field>
+            <Field label={`Eye width · ${Number(params.eyeWidth ?? 1.08).toFixed(2)}×`}><input type="range" min={0.75} max={1.35} step={0.01} value={params.eyeWidth ?? 1.08} aria-label="Eye width" onChange={e => set({ eyeWidth: Number(e.target.value) })} /></Field>
+            <Field label={`Eye angle · ${Number(params.eyeAngle ?? 0.05).toFixed(2)}`}><input type="range" min={-0.28} max={0.28} step={0.01} value={params.eyeAngle ?? 0.05} aria-label="Eye angle" onChange={e => set({ eyeAngle: Number(e.target.value) })} /></Field>
+            <Field label={`Iris size · ${Number(params.irisSize ?? 1).toFixed(2)}×`}><input type="range" min={0.7} max={1.3} step={0.01} value={params.irisSize ?? 1} aria-label="Iris size" onChange={e => set({ irisSize: Number(e.target.value) })} /></Field>
+            <Field label="Pupil shape"><select value={params.pupilShape || 'round'} onChange={e => set({ pupilShape: e.target.value })} aria-label="Pupil shape"><option value="round">Round</option><option value="slit">Slit</option></select></Field>
+            <Field label="Eyelash style"><select value={params.eyelashStyle || 'natural'} onChange={e => set({ eyelashStyle: e.target.value })} aria-label="Eyelash style"><option value="natural">Natural</option><option value="dramatic">Dramatic</option><option value="none">None</option></select></Field>
             <Field label={`Brow thickness · ${Number(params.browThickness || 1).toFixed(2)}×`}><input type="range" min={0.6} max={1.6} step={0.01} value={params.browThickness || 1} aria-label="Brow thickness" onChange={e => set({ browThickness: Number(e.target.value) })} /></Field>
+            <Field label={`Brow angle · ${Number(params.browAngle ?? 0).toFixed(2)}`}><input type="range" min={-0.35} max={0.35} step={0.01} value={params.browAngle ?? 0} aria-label="Brow angle" onChange={e => set({ browAngle: Number(e.target.value) })} /></Field>
             <Field label={`Lip fullness · ${Number(params.lipFullness || 1).toFixed(2)}×`}><input type="range" min={0.7} max={1.5} step={0.01} value={params.lipFullness || 1} aria-label="Lip fullness" onChange={e => set({ lipFullness: Number(e.target.value) })} /></Field>
+            <Field label={`Mouth width · ${Number(params.mouthWidth ?? 1).toFixed(2)}×`}><input type="range" min={0.7} max={1.4} step={0.01} value={params.mouthWidth ?? 1} aria-label="Mouth width" onChange={e => set({ mouthWidth: Number(e.target.value) })} /></Field>
+            <Field label={`Mouth position · ${Number(params.mouthPosition ?? 0).toFixed(2)}`}><input type="range" min={-0.12} max={0.12} step={0.01} value={params.mouthPosition ?? 0} aria-label="Mouth position" onChange={e => set({ mouthPosition: Number(e.target.value) })} /></Field>
+            <Field label={`Nose position · ${Number(params.nosePosition ?? 0).toFixed(2)}`}><input type="range" min={-0.12} max={0.12} step={0.01} value={params.nosePosition ?? 0} aria-label="Nose position" onChange={e => set({ nosePosition: Number(e.target.value) })} /></Field>
+            <Field label="Nose shape"><select value={params.noseShape || 'small'} onChange={e => set({ noseShape: e.target.value })} aria-label="Nose shape"><option value="small">Small anime</option><option value="button">Button</option><option value="straight">Straight bridge</option></select></Field>
+            <Field label={`Ear position · ${Number(params.earPosition ?? 0).toFixed(2)}`}><input type="range" min={-0.12} max={0.12} step={0.01} value={params.earPosition ?? 0} aria-label="Ear position" onChange={e => set({ earPosition: Number(e.target.value) })} /></Field>
+            <Field label="Ear shape"><select value={params.earShape || 'round'} onChange={e => set({ earShape: e.target.value })} aria-label="Ear shape"><option value="round">Round</option><option value="pointed">Pointed (fantasy)</option></select></Field>
             <Field label={`Blush · ${Math.round(Number(params.blush || 0) * 100)}%`}><input type="range" min={0} max={1} step={0.01} value={params.blush || 0} aria-label="Blush" onChange={e => set({ blush: Number(e.target.value) })} /></Field>
-            <Field label="Figure style"><span className="chip-row" role="group" aria-label="Figure style">{['realistic', 'blocky'].map(x => <button key={x} type="button" className={`chip ${(params.figureStyle || 'realistic') === x ? 'chip-active' : ''}`} aria-pressed={(params.figureStyle || 'realistic') === x} onClick={() => set({ figureStyle: x })}>{x === 'realistic' ? 'Realistic' : 'Blocky (legacy)'}</button>)}</span></Field>
-            <Field label="Head construction"><select value={params.construction || 'sphere'} onChange={e => set({ construction: e.target.value })} aria-label="Head construction"><option value="sphere">Sphere base</option><option value="box">Box-subdivision base</option></select></Field>
-            <Field label="Mouth topology"><select value={params.mouthTopology || 'a'} onChange={e => set({ mouthTopology: e.target.value })} aria-label="Mouth topology">{TOPOLOGY_OPTIONS.map(x => <option key={x.id} value={x.id}>{x.label}</option>)}</select></Field>
-            <Field label="Nose topology"><select value={params.noseTopology || 'a'} onChange={e => set({ noseTopology: e.target.value })} aria-label="Nose topology">{TOPOLOGY_OPTIONS.map(x => <option key={x.id} value={x.id}>{x.label}</option>)}</select></Field>
-            <p className="muted small">Construction swaps the cranium's underlying quad flow (sphere lat/long vs spherified box grid) — face layout stays identical. Mouth/nose presets reshape the lip line and nose geometry; expressions still drive the final shape. Compare them in Face close-up with the Topology inspector's wireframe.</p>
+            <Field label="Figure style"><span className="chip-row" role="group" aria-label="Figure style">{['realistic', 'anime', 'blocky'].map(x => <button key={x} type="button" className={`chip ${(params.figureStyle || 'realistic') === x ? 'chip-active' : ''}`} aria-pressed={(params.figureStyle || 'realistic') === x} onClick={() => set({ figureStyle: x, ...(x === 'anime' ? { styleShader: 'toon', styleOutline: true, hairStyle: params.hairStyle === 'buzz' ? 'layered' : params.hairStyle } : {}) })}>{x === 'realistic' ? 'Realistic' : x === 'anime' ? 'Anime cel' : 'Blocky (legacy)'}</button>)}</span></Field>
+            {params.figureStyle !== 'anime' && (<>
+              <Field label="Head construction"><select value={params.construction || 'sphere'} onChange={e => set({ construction: e.target.value })} aria-label="Head construction"><option value="sphere">Sphere base</option><option value="box">Box-subdivision base</option></select></Field>
+              <Field label="Mouth topology"><select value={params.mouthTopology || 'a'} onChange={e => set({ mouthTopology: e.target.value })} aria-label="Mouth topology">{TOPOLOGY_OPTIONS.map(x => <option key={x.id} value={x.id}>{x.label}</option>)}</select></Field>
+              <Field label="Nose topology"><select value={params.noseTopology || 'a'} onChange={e => set({ noseTopology: e.target.value })} aria-label="Nose topology">{TOPOLOGY_OPTIONS.map(x => <option key={x.id} value={x.id}>{x.label}</option>)}</select></Field>
+              <p className="muted small">Construction swaps the cranium's underlying quad flow (sphere lat/long vs spherified box grid) — face layout stays identical. Mouth/nose presets reshape the lip line and nose geometry; expressions still drive the final shape. Compare them in Face close-up with the Topology inspector's wireframe.</p>
+            </>)}
+            {params.figureStyle === 'anime' && <p className="muted small">Anime cel engine active: the head, eyes, lashes, brows, nose, mouth and ears are built from the sliders above. Legacy sphere/box topology presets are hidden because they do not apply to this mesh.</p>}
             <Field label="Skin tone"><span className="swatch-row">{SKIN_TONES.map(tone => <button key={tone} type="button" className={`swatch ${params.skinTone === tone ? 'swatch-active' : ''}`} style={{ background: tone }} aria-label={`Skin tone ${tone}`} aria-pressed={params.skinTone === tone} onClick={() => set({ skinTone: tone })} />)}<input type="color" value={params.skinTone} onChange={e => set({ skinTone: e.target.value })} aria-label="Custom skin tone" /></span></Field>
             <Field label="Eye colour"><span className="swatch-row">{EYE_COLORS.map(c => <button key={c} type="button" className={`swatch ${params.eyeColor === c ? 'swatch-active' : ''}`} style={{ background: c }} aria-label={`Eye colour ${c}`} aria-pressed={params.eyeColor === c} onClick={() => set({ eyeColor: c })} />)}<input type="color" value={params.eyeColor} onChange={e => set({ eyeColor: e.target.value })} aria-label="Custom eye colour" /></span></Field>
           </section>
@@ -1653,17 +1760,24 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
             <Field label={`Arm length · ${Number(params.armLength || 1).toFixed(2)}×`}><input type="range" min={0.85} max={1.15} step={0.01} value={params.armLength || 1} aria-label="Arm length" onChange={e => set({ armLength: Number(e.target.value) })} /></Field>
             <Field label={`Leg length · ${Number(params.legLength || 1).toFixed(2)}×`}><input type="range" min={0.85} max={1.15} step={0.01} value={params.legLength || 1} aria-label="Leg length" onChange={e => set({ legLength: Number(e.target.value) })} /></Field>
             <Field label={`Hand size · ${Number(params.handScale || 1).toFixed(2)}×`}><input type="range" min={0.8} max={1.3} step={0.01} value={params.handScale || 1} aria-label="Hand size" onChange={e => set({ handScale: Number(e.target.value) })} /></Field>
+            <Field label={`Torso length · ${Number(params.torsoLength ?? 1).toFixed(2)}×`}><input type="range" min={0.85} max={1.16} step={0.01} value={params.torsoLength ?? 1} aria-label="Torso length" onChange={e => set({ torsoLength: Number(e.target.value) })} /></Field>
+            <Field label={`Foot size · ${Number(params.footScale ?? 1).toFixed(2)}×`}><input type="range" min={0.8} max={1.25} step={0.01} value={params.footScale ?? 1} aria-label="Foot size" onChange={e => set({ footScale: Number(e.target.value) })} /></Field>
             <Field label="Age (reference sheet)"><input type="number" min={0} max={120} step={1} value={params.age || 0} aria-label="Age" onChange={e => set({ age: Math.max(0, Math.min(120, Math.round(Number(e.target.value) || 0))) })} /></Field>
-            <Field label="Material finish"><select value={params.materialFinish || 'matte'} onChange={e => set({ materialFinish: e.target.value })}><option value="matte">Matte</option><option value="satin">Satin</option><option value="glossy">Glossy</option><option value="metallic">Metallic</option></select></Field>
-            <Field label={`Surface roughness · ${Number(params.roughness ?? 0.75).toFixed(2)}`}><input type="range" min={0} max={1} step={0.01} value={params.roughness ?? 0.75} aria-label="Surface roughness" onChange={e => set({ roughness: Number(e.target.value) })} /></Field>
-            <Field label={`Surface metalness · ${Number(params.metalness ?? 0).toFixed(2)}`}><input type="range" min={0} max={1} step={0.01} value={params.metalness ?? 0} aria-label="Surface metalness" onChange={e => set({ metalness: Number(e.target.value) })} /></Field>
+            {params.figureStyle !== 'anime' && (<>
+              <Field label="Material finish"><select value={params.materialFinish || 'matte'} onChange={e => set({ materialFinish: e.target.value })}><option value="matte">Matte</option><option value="satin">Satin</option><option value="glossy">Glossy</option><option value="metallic">Metallic</option></select></Field>
+              <Field label={`Surface roughness · ${Number(params.roughness ?? 0.75).toFixed(2)}`}><input type="range" min={0} max={1} step={0.01} value={params.roughness ?? 0.75} aria-label="Surface roughness" onChange={e => set({ roughness: Number(e.target.value) })} /></Field>
+              <Field label={`Surface metalness · ${Number(params.metalness ?? 0).toFixed(2)}`}><input type="range" min={0} max={1} step={0.01} value={params.metalness ?? 0} aria-label="Surface metalness" onChange={e => set({ metalness: Number(e.target.value) })} /></Field>
+            </>)}
           </section>
 
           <section className="card char-sec-scroll" id="char-sec-hair">
             <h3>Hair</h3>
             <Field label="Hair style"><select value={params.hairStyle} onChange={e => set({ hairStyle: e.target.value })}>{HAIR_STYLES.map(x => <option key={x} value={x}>{titleCase(x)}</option>)}</select></Field>
             <Field label={`Hair length · ${Number(params.hairLength || 1).toFixed(2)}×`}><input type="range" min={0.5} max={1.8} step={0.01} value={params.hairLength || 1} aria-label="Hair length" onChange={e => set({ hairLength: Number(e.target.value) })} /></Field>
+            <Field label={`Hair volume · ${Number(params.hairVolume ?? 1).toFixed(2)}×`}><input type="range" min={0.65} max={1.5} step={0.01} value={params.hairVolume ?? 1} aria-label="Hair volume" onChange={e => set({ hairVolume: Number(e.target.value) })} /></Field>
+            <Field label={`Fringe density · ${Math.round(Number(params.hairFringe ?? 0.85) * 100)}%`}><input type="range" min={0} max={1} step={0.01} value={params.hairFringe ?? 0.85} aria-label="Fringe density" onChange={e => set({ hairFringe: Number(e.target.value) })} /></Field>
             <label className="check-row"><input type="checkbox" checked={Boolean(params.bangs)} onChange={e => set({ bangs: e.target.checked })} /> Bangs (fringe)</label>
+            <label className="check-row"><input type="checkbox" checked={params.hairGradient !== false} onChange={e => set({ hairGradient: e.target.checked })} /> Gradient / highlight tips</label>
             <Field label="Hair colour"><input type="color" value={params.hairColor} onChange={e => set({ hairColor: e.target.value })} /></Field>
             <Field label="Hair highlight"><span className="swatch-row"><input type="color" value={params.hairHighlight || '#35e0d0'} onChange={e => set({ hairHighlight: e.target.value })} aria-label="Hair highlight colour" /><button type="button" className="button subtle" onClick={() => set({ hairHighlight: '' })}>None</button></span></Field>
             <p className="muted small">Every hairstyle is real 3D geometry on the figure. Length scales falls, tails and braids; the highlight adds a second tone layer.</p>
@@ -1679,6 +1793,8 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
               <Field label="Bottom colour"><input type="color" value={params.bottomColor || '#26303e'} onChange={e => set({ bottomColor: e.target.value })} aria-label="Bottom colour" /></Field>
               <Field label="Accent colour"><input type="color" value={params.accentColor} onChange={e => set({ accentColor: e.target.value })} /></Field>
               <Field label="Shoe colour"><input type="color" value={params.shoeColor || '#23252c'} onChange={e => set({ shoeColor: e.target.value })} aria-label="Shoe colour" /></Field>
+              <Field label="Sleeve colour"><input type="color" value={params.sleeveColor || '#17181d'} onChange={e => set({ sleeveColor: e.target.value })} aria-label="Sleeve colour" /></Field>
+              <Field label="Collar colour"><input type="color" value={params.collarColor || '#17181d'} onChange={e => set({ collarColor: e.target.value })} aria-label="Collar colour" /></Field>
             </div>
             <p className="muted small">Garments are modelled to the figure's proportions and follow its pose and procedural animation. Sleeveless and shirt styles leave forearms bare; cargo adds thigh pockets; dresses and robes add a modelled gown.</p>
             <h3 className="form-section-title"><Shirt size={15} /> Outfits</h3>
@@ -1729,11 +1845,16 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
             <Field label="View mode"><span className="chip-row" role="group" aria-label="Topology view mode">{VIEW_MODES.map(m => <button key={m.id} type="button" className={`chip ${viewMode === m.id ? 'chip-active' : ''}`} aria-pressed={viewMode === m.id} onClick={() => setViewMode(m.id)}>{m.label}</button>)}</span></Field>
             <label className="check-row"><input type="checkbox" checked={loopHighlight} onChange={e => setLoopHighlight(e.target.checked)} /> Highlight feature loops (eye patch, mouth, brow, jaw, nose, ears + joint pivots)</label>
             <Field label={`Subdivision preview · level ${subdivUI} of 3`}><input type="range" min={0} max={3} step={1} value={subdivUI} aria-label="Subdivision preview level" onChange={e => setSubdivUI(Number(e.target.value))} onPointerUp={() => set({ subdivisionLevel: subdivUI })} onBlur={() => set({ subdivisionLevel: subdivUI })} /></Field>
-            <Field label="Shader style"><span className="chip-row" role="group" aria-label="Shader style">
-              <button type="button" className={`chip ${(params.styleShader || 'flat') === 'flat' ? 'chip-active' : ''}`} aria-pressed={(params.styleShader || 'flat') === 'flat'} onClick={() => set({ styleShader: 'flat', styleOutline: false })}>Flat low-poly</button>
-              <button type="button" className={`chip ${(params.styleShader || 'flat') === 'toon' ? 'chip-active' : ''}`} aria-pressed={(params.styleShader || 'flat') === 'toon'} onClick={() => set({ styleShader: 'toon', styleOutline: true })}>Toon + outline</button>
-              <button type="button" className={`chip ${(params.styleShader || 'flat') === 'soft' ? 'chip-active' : ''}`} aria-pressed={(params.styleShader || 'flat') === 'soft'} onClick={() => set({ styleShader: 'soft', styleOutline: false })}>Soft realistic</button>
-            </span></Field>
+            {params.figureStyle === 'anime' ? (
+              <label className="check-row"><input type="checkbox" checked={params.styleOutline !== false} onChange={e => set({ styleOutline: e.target.checked })} /> Cel outline</label>
+            ) : (
+              <Field label="Shader style"><span className="chip-row" role="group" aria-label="Shader style">
+                <button type="button" className={`chip ${(params.styleShader || 'flat') === 'flat' ? 'chip-active' : ''}`} aria-pressed={(params.styleShader || 'flat') === 'flat'} onClick={() => set({ styleShader: 'flat', styleOutline: false })}>Flat low-poly</button>
+                <button type="button" className={`chip ${(params.styleShader || 'flat') === 'toon' ? 'chip-active' : ''}`} aria-pressed={(params.styleShader || 'flat') === 'toon'} onClick={() => set({ styleShader: 'toon', styleOutline: true })}>Toon + outline</button>
+                <button type="button" className={`chip ${(params.styleShader || 'flat') === 'soft' ? 'chip-active' : ''}`} aria-pressed={(params.styleShader || 'flat') === 'soft'} onClick={() => set({ styleShader: 'soft', styleOutline: false })}>Soft realistic</button>
+              </span></Field>
+            )}
+            <Field label={`Outline thickness · ${Number(params.outlineWidth ?? 1).toFixed(2)}×`}><input type="range" min={0.4} max={2} step={0.05} value={params.outlineWidth ?? 1} aria-label="Outline thickness" onChange={e => set({ outlineWidth: Number(e.target.value), styleOutline: true })} /></Field>
             <p className="muted small">Head: {params.construction === 'box' ? 'box-subdivision cranium' : 'sphere cranium'} · Mouth topology {titleCase(params.mouthTopology || 'a')} · Nose topology {titleCase(params.noseTopology || 'a')}{importedModel ? ' — view modes target the procedural figure; stats below cover the imported model too.' : ''}</p>
             {meshStats && <div className="stack-list" aria-label="Mesh statistics">
               <div className="list-row"><span>Meshes</span><strong>{meshStats.meshes}</strong></div>

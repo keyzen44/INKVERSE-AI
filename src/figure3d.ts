@@ -14,6 +14,7 @@
 
 import { skinMaterial, fabricMaterial, leatherMaterial, hairMaterial, plasticMaterial, metalMaterial, rubberMaterial } from './materialTextures';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { buildAnimeFigure } from './animeFigure';
 
 export interface DesignParams {
   height: number; build: number; skinTone: string; eyeColor: string;
@@ -39,6 +40,14 @@ export interface DesignParams {
   construction?: string; figureStyle?: string; mouthTopology?: string; noseTopology?: string;
   buildType?: string; hipScale?: number; age?: number;
   styleShader?: string; styleOutline?: boolean; subdivisionLevel?: number;
+  /** Anime figure style (additive): face sculpting, iris/lash controls, hair
+   * volume/fringe, garment layer colours, outline weight and body length. */
+  faceWidth?: number; faceLength?: number; jawSharpness?: number; chinShape?: string; foreheadHeight?: number;
+  eyeWidth?: number; eyeAngle?: number; irisSize?: number; pupilShape?: string; eyelashStyle?: string;
+  browAngle?: number; eyebrowColor?: string; nosePosition?: number; noseShape?: string;
+  mouthWidth?: number; mouthPosition?: number; earPosition?: number; earShape?: string;
+  hairVolume?: number; hairFringe?: number; hairGradient?: boolean; torsoLength?: number; footScale?: number;
+  sleeveColor?: string; collarColor?: string; outlineWidth?: number;
 }
 
 export const FALLBACK_DESIGN: DesignParams = {
@@ -49,6 +58,13 @@ export const FALLBACK_DESIGN: DesignParams = {
   headScale: 1, breadth: 1, materialFinish: 'matte', poseJoints: {}, ikTarget: null,
   construction: 'sphere', figureStyle: 'realistic', mouthTopology: 'a', noseTopology: 'a', buildType: 'neutral',
   hipScale: 1, age: 0, styleShader: 'flat', styleOutline: false, subdivisionLevel: 0,
+  // Anime style defaults (additive; older designs resolve to the same values).
+  faceWidth: 1, faceLength: 1, jawSharpness: 0.65, chinShape: 'soft', foreheadHeight: 1,
+  eyeWidth: 1.08, eyeAngle: 0.05, irisSize: 1, pupilShape: 'round', eyelashStyle: 'natural',
+  browAngle: 0, eyebrowColor: '', nosePosition: 0, noseShape: 'small',
+  mouthWidth: 1, mouthPosition: 0, earPosition: 0, earShape: 'round',
+  hairVolume: 1, hairFringe: 0.85, hairGradient: true, torsoLength: 1, footScale: 1,
+  sleeveColor: '#17181d', collarColor: '#17181d', outlineWidth: 1,
 };
 
 /** Material finishes (mirrors sceneKit.MATERIAL_FINISHES values). */
@@ -117,6 +133,7 @@ function limb(THREE: any, length: number, radius: number, color: string, finish?
 /** Build a stylised figure from design params. Total height ≈ design.height. */
 export function buildFigure(THREE: any, design: DesignParams): any {
   const d = { ...FALLBACK_DESIGN, ...design };
+  if (d.figureStyle === 'anime') return buildAnimeFigure(THREE, d);
   const H = Math.max(1.1, Math.min(2.4, Number(d.height) || 1.75));
   const BUILD_MODS: Record<string, { breadth: number; hip: number; muscle: number; jaw: number }> = {
     neutral: { breadth: 1, hip: 1, muscle: 1, jaw: 1 },
