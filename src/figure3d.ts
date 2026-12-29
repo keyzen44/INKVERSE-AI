@@ -918,9 +918,12 @@ export function buildFigure(THREE: any, design: DesignParams): any {
   if ((d.styleShader || 'flat') === 'toon' && d.styleOutline) {
     const outlines: any[] = [];
     figure.traverse((node: any) => { if (node.isMesh && node.geometry) outlines.push(node); });
+    // Outline strength drives the hull inflation (it used to be ignored here, so
+    // the slider behaved as an on/off switch on the realistic figure).
+    const hullScale = 1.005 + Math.max(0, Math.min(1, Number(d.outlineStrength ?? 0.35))) * 0.05;
     for (const mesh of outlines) {
       const hull = new THREE.Mesh(mesh.geometry, new THREE.MeshBasicMaterial({ color: 0x14151a, side: THREE.BackSide }));
-      hull.scale.setScalar(1.035);
+      hull.scale.setScalar(hullScale);
       hull.userData.noExport = true;
       hull.userData.outline = true;
       hull.raycast = () => {};

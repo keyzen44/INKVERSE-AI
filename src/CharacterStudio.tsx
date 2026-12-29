@@ -1944,6 +1944,7 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
               </span>
             </Field>
             <p className="muted small">{REALISM_PRESETS.find(p => p.id === (params.realismPreset || 'semi-realistic'))?.note || REALISM_PRESETS[1].note}</p>
+            {params.figureStyle !== 'anime' && <p className="muted small">These five presets rebuild the anime-cel engine — cel bands, hair cards, densest face and eye detail. The Realistic figure keeps its own PBR head, eyes and hair, so selecting a preset here mainly changes the outline; switch Figure style to Anime cel to see the full preset.</p>}
             <Field label={`Skin detail · ${Math.round(Number(params.skinDetail ?? 0.7) * 100)}%`}><input type="range" min={0} max={1} step={0.01} value={params.skinDetail ?? 0.7} aria-label="Skin detail" onChange={e => set({ skinDetail: Number(e.target.value) })} /></Field>
             <Field label={`Eye realism · ${Math.round(Number(params.eyeRealism ?? 0.8) * 100)}%`}><input type="range" min={0} max={1} step={0.01} value={params.eyeRealism ?? 0.8} aria-label="Eye realism" onChange={e => set({ eyeRealism: Number(e.target.value) })} /></Field>
             <Field label={`Hair realism · ${Math.round(Number(params.hairRealism ?? 0.72) * 100)}%`}><input type="range" min={0} max={1} step={0.01} value={params.hairRealism ?? 0.72} aria-label="Hair realism" onChange={e => set({ hairRealism: Number(e.target.value) })} /></Field>
