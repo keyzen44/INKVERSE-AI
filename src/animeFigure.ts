@@ -9,7 +9,7 @@
  * keep their previous renderer.
  */
 import type { DesignParams } from './figure3d';
-import { createFabricMaps, createHairCardGeometry, createHairCardTexture, createIrisTexture, createScleraTexture, createSkinMaps, sculptHeadGeometry } from './realism';
+import { applySubsurfaceScattering, buildHairFlowCards, createFabricMaps, createHairCardGeometry, createHairCardTexture, createIrisTexture, createScleraTexture, createSkinMaps, sculptHeadGeometry } from './realism';
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 const n = (v: any, fallback = 1) => (Number.isFinite(Number(v)) ? Number(v) : fallback);
@@ -187,7 +187,10 @@ function hairShellGeometry(THREE: any, headR: number, faceWidth: number, faceLen
       const frontness = (Math.sin(phi) + 1) / 2;
       const thetaMax = Math.PI * (0.27 + (backTheta - 0.27) * (1 - frontness));
       const theta = Math.PI * 0.015 + v * thetaMax;
-      const radius = headR * (1.095 + Math.sin(theta) * 0.028);
+      // A little low-frequency ripple keeps the scalp layer from reading as a
+      // moulded helmet once the cards sit on top of it.
+      const ripple = 1 + 0.016 * Math.sin(phi * 5.1 + theta * 3.3) + 0.009 * Math.sin(phi * 11.3 - theta * 7.1);
+      const radius = headR * (1.05 + Math.sin(theta) * 0.02) * ripple;
       const x = Math.sin(theta) * Math.cos(phi) * radius * faceWidth;
       const y = Math.cos(theta) * radius * 1.01 + headR * 0.03;
       const z = Math.sin(theta) * Math.sin(phi) * radius * 0.99;
@@ -322,6 +325,11 @@ export function buildAnimeFigure(THREE: any, design: DesignParams) {
         envMapIntensity: 0.46 * envScale,
       })
     : new THREE.MeshToonMaterial({ color: skinColor, gradientMap: skinRamp });
+  if (realistic) {
+    // Wrap-lit subsurface approximation: skin and lips bleed warmth into shadow
+    // instead of ending at a hard terminator (see applySubsurfaceScattering).
+    applySubsurfaceScattering(skin, THREE, { wrap: 0.34 + skinDetail * 0.22, tint: '#e2654b', tintStrength: 0.42 + skinDetail * 0.18 });
+  }
   const cloth = (color: string) => realistic
     ? new THREE.MeshPhysicalMaterial({
         color, normalMap: fabricMaps!.normal, normalScale: new THREE.Vector2(0.065, 0.065),
@@ -335,7 +343,7 @@ export function buildAnimeFigure(THREE: any, design: DesignParams) {
     : new THREE.MeshToonMaterial({ color, gradientMap: ramp });
   const hairMaterial = realistic
     ? new THREE.MeshPhysicalMaterial({
-        color: new THREE.Color(0.70, 0.70, 0.75), vertexColors: true, map: createHairCardTexture(THREE, 0), alphaTest: 0.26,
+        color: new THREE.Color(0.58, 0.58, 0.64), vertexColors: true, map: createHairCardTexture(THREE, 0), alphaTest: 0.26,
         side: THREE.DoubleSide, roughness: 0.5 + (1 - hairRealism) * 0.16,
         metalness: 0, clearcoat: 0.06, clearcoatRoughness: 0.55,
         sheen: 0.26, sheenColor: new THREE.Color(shade(hairColor, 14)), sheenRoughness: 0.66,
@@ -344,7 +352,7 @@ export function buildAnimeFigure(THREE: any, design: DesignParams) {
     : new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: ramp });
   const hairShellMaterial = realistic
     ? new THREE.MeshPhysicalMaterial({
-        color: new THREE.Color(0.72, 0.73, 0.78), vertexColors: true, side: THREE.DoubleSide, roughness: 0.54, metalness: 0, clearcoat: 0.1,
+        color: new THREE.Color(0.56, 0.57, 0.62), vertexColors: true, side: THREE.DoubleSide, roughness: 0.6, metalness: 0, clearcoat: 0.1,
         clearcoatRoughness: 0.6, envMapIntensity: 0.48 * envScale,
         sheen: 0.3, sheenColor: new THREE.Color(shade(hairColor, 10)), sheenRoughness: 0.7,
       })
@@ -776,7 +784,7 @@ export function buildAnimeFigure(THREE: any, design: DesignParams) {
   const eyeH = headR * 0.252 * eyeScale * shapeY;
   const eyeX = headR * 0.39 * eyeSpacing * faceWidth;
   const eyeY = headR * 0.035;
-  const eyeZ = headR * 0.80;
+  const eyeZ = headR * 0.765;
   const eyeDepth = headR * (0.16 + eyeRealism * 0.03);
   const scleraMat = realistic
     ? new THREE.MeshPhysicalMaterial({
@@ -805,7 +813,10 @@ export function buildAnimeFigure(THREE: any, design: DesignParams) {
     ? new THREE.MeshStandardMaterial({ color: browColor, roughness: 0.72, metalness: 0 })
     : new THREE.MeshBasicMaterial({ color: browColor });
   const lipMat = realistic
-    ? new THREE.MeshPhysicalMaterial({ color: shade(skinColor, -23), roughness: 0.36, clearcoat: 0.18, clearcoatRoughness: 0.42, sheen: 0.3 })
+    ? applySubsurfaceScattering(
+        new THREE.MeshPhysicalMaterial({ color: shade(skinColor, -19), roughness: 0.34, clearcoat: 0.22, clearcoatRoughness: 0.38, sheen: 0.35, sheenColor: new THREE.Color('#ff9a8a') }),
+        THREE, { wrap: 0.7, tint: '#d94a3a', tintStrength: 0.7 },
+      )
     : new THREE.MeshBasicMaterial({ color: shade(skinColor, -46) });
   const frontDisc = (radius: number, depth: number, squash = 1) => {
     const geometry = new THREE.CircleGeometry(radius, 64);
@@ -849,7 +860,7 @@ export function buildAnimeFigure(THREE: any, design: DesignParams) {
     // Almond eye aperture: a skin ring masks the sclera at the corners and
     // gives the eye a real lid opening instead of a protruding white sphere.
     const innerW = eyeW * 0.82, innerH = eyeH * 0.54;
-    const outerW = eyeW * 1.10, outerH = eyeH * 1.06;
+    const outerW = eyeW * 1.02, outerH = eyeH * 1.005;
     const rimSegments = 64;
     const rimPos: number[] = [], rimUvs: number[] = [], rimIdx: number[] = [];
     for (let i = 0; i <= rimSegments; i++) {
@@ -887,14 +898,14 @@ export function buildAnimeFigure(THREE: any, design: DesignParams) {
     // Upper lid fold: a raised skin ridge above the aperture. It catches the
     // key light and casts a soft shadow into the eye, which is what separates a
     // modelled lid from a texture stuck on the eyeball.
-    const lidFold = tube(THREE, [
-      new THREE.Vector3(-innerW * 0.94, innerH * 1.02, eyeDepth * 1.01),
-      new THREE.Vector3(-innerW * 0.40, innerH * 1.42, eyeDepth * 0.99),
-      new THREE.Vector3(0, innerH * 1.58, eyeDepth * 0.975),
-      new THREE.Vector3(innerW * 0.40, innerH * 1.40, eyeDepth * 0.99),
-      new THREE.Vector3(innerW * 0.94, innerH * 1.0, eyeDepth * 1.01),
-    ], eyeH * 0.11, skin, 10, 5);
-    add(group, lidFold, false);
+    const lidShadow = tube(THREE, [
+      new THREE.Vector3(-innerW * 0.94, innerH * 0.92, eyeDepth * 1.012),
+      new THREE.Vector3(-innerW * 0.42, innerH * 1.24, eyeDepth * 1.0),
+      new THREE.Vector3(0, innerH * 1.36, eyeDepth * 0.99),
+      new THREE.Vector3(innerW * 0.42, innerH * 1.24, eyeDepth * 1.0),
+      new THREE.Vector3(innerW * 0.94, innerH * 0.92, eyeDepth * 1.012),
+    ], eyeH * 0.075, new THREE.MeshStandardMaterial({ color: shade(skinColor, -30), roughness: 0.78, transparent: true, opacity: 0.55 }), 12, 4);
+    add(group, lidShadow, false);
     // Individual upper lashes following the aperture arc, plus a small wing.
     if (d.eyelashStyle !== 'none') {
       const lashCount = Math.round((realistic ? 8 : 7) * (0.7 + eyeRealism * 0.7) * (d.eyelashStyle === 'dramatic' ? 1.2 : 1));
@@ -940,7 +951,7 @@ export function buildAnimeFigure(THREE: any, design: DesignParams) {
       lidPoint(Math.PI * 0.50, 1.0),
       lidPoint(Math.PI * 0.22, 0.99),
       lidPoint(Math.PI * 0.03, 0.97),
-    ], eyeH * 0.032, lashMat, 10, 4);
+    ], eyeH * 0.042, lashMat, 10, 4);
     add(group, upperLidLine, false);
     const lidWing = mesh(taperedStrand(THREE, [
       lidPoint(Math.PI * 0.03, 0.97),
@@ -1061,7 +1072,11 @@ export function buildAnimeFigure(THREE: any, design: DesignParams) {
     const cr = rootColor.clone().multiplyScalar(tone);
     const ct = tipColor.clone().multiplyScalar(0.94 + rand() * 0.12);
     if (useHairCards) {
-      const geometry = createHairCardGeometry(THREE, points, rootR * 1.02, Math.max(tipR * 1.35, rootR * 0.09), cr, ct, Math.max(12, pathSegments), 0.22 + hairRealism * 0.18);
+      const geometry = createHairCardGeometry(
+        THREE, points, rootR * 1.02, Math.max(tipR * 1.35, rootR * 0.09), cr, ct,
+        Math.max(12, pathSegments), 0.22 + hairRealism * 0.2,
+        { twist: (rand() - 0.5) * 2.1, curl: (rand() - 0.35) * 0.8, rootDark: 0.72 + rand() * 0.2 },
+      );
       const card = mesh(geometry, hairMaterial);
       card.userData.noOutline = true;
       card.userData.hairCard = true;
@@ -1081,7 +1096,7 @@ export function buildAnimeFigure(THREE: any, design: DesignParams) {
   } else if (hairStyle !== 'bald') {
     // Medium/long cuts get a deep back and side shell; short cuts end higher.
     const backTheta = hairStyle === 'short' ? 0.55 : hairStyle === 'bob' ? 0.64 : 0.70;
-    const shellColor = hairRoot.clone().multiplyScalar(0.36);
+    const shellColor = hairRoot.clone().multiplyScalar(0.26);
     const shell = mesh(hairShellGeometry(THREE, headR, faceWidth, faceLength, shellColor, hairTip, backTheta), hairShellMaterial);
     add(hairGroup, shell, true);
   }
@@ -1097,6 +1112,32 @@ export function buildAnimeFigure(THREE: any, design: DesignParams) {
     add(hairGroup, partLine, false);
   }
   if (hairStyle !== 'bald' && hairStyle !== 'buzz') {
+    if (useHairCards && hairStyle !== 'mohawk') {
+      // Combed card system: roots on the scalp, cards follow the skull, then
+      // fall. Drop length is what makes the cut read as bob / layered / long.
+      const drop = hairStyle === 'long' ? 2.1 : hairStyle === 'hime' ? 1.9 : hairStyle === 'bob' ? 0.75 : hairStyle === 'short' ? 0.8 : 1.5;
+      const flowCount = Math.round(190 * clamp(hairVolume, 0.7, 1.4) * (0.75 + hairRealism * 0.55));
+      const flowCards = buildHairFlowCards(THREE, {
+        headR, faceWidth, faceLength,
+        count: flowCount,
+        drop: drop * hairLength,
+        volume: hairVolume,
+        partX: -headR * 0.24,
+        widthScale: 1.4 + hairRealism * 0.5,
+        rootColor: hairRoot,
+        tipColor: hairTip,
+        seed: `flow|${hairStyle}|${d.hairColor}|${d.hairLength}|${d.hairVolume}|${d.bangs}|${hairRealism}`,
+        frontShare: 0.08,
+        minTipY: headR * 0.42,
+      });
+      for (const geometry of flowCards) {
+        const card = mesh(geometry, hairMaterial);
+        card.userData.noOutline = true;
+        card.userData.hairCard = true;
+        hairGroup.add(card);
+      }
+    } else {
+
     const cardBoost = useHairCards ? 0.7 + hairRealism * 1.15 : 1;
     const backCount = hairStyle === 'mohawk' ? 0 : Math.round((hairStyle === 'curly' ? 18 : 22) * clamp(hairVolume, 0.7, 1.4) * cardBoost);
     const lengthMul = hairStyle === 'long' || hairStyle === 'hime' ? 1.7 : hairStyle === 'bob' ? 0.55 : hairStyle === 'short' ? 0.72 : 1.0;
@@ -1168,10 +1209,12 @@ export function buildAnimeFigure(THREE: any, design: DesignParams) {
         ], headR * 0.13, headR * 0.026, hairRoot, hairTip, 9, 14, 0.55);
       }
     }
+    }
   }
   // Layered hairline shelf: overlapping downward clumps around the shell edge,
   // which give the cut visible tiers instead of one smooth cap.
-  if (hairStyle !== 'bald' && hairStyle !== 'buzz' && hairStyle !== 'mohawk') {
+  if (!useHairCards && hairStyle !== 'bald' && hairStyle !== 'buzz' && hairStyle !== 'mohawk') {
+
     const shelfCount = useHairCards ? 20 : 14;
     for (let i = 0; i < shelfCount; i++) {
       const phi = Math.PI * 0.06 + (i / shelfCount) * Math.PI * 1.88;
@@ -1202,14 +1245,14 @@ export function buildAnimeFigure(THREE: any, design: DesignParams) {
       // Tips fan sideways and stop just above the brow ridge; the longest lock
       // sweeps past the temple rather than across the eye.
       const tipX = rootX + (0.55 - t) * headR * 0.26 + headR * 0.05;
-      const tipY = headR * (0.44 + rand() * 0.11 - Math.abs(t - 0.35) * 0.05);
+      const tipY = headR * (0.60 + rand() * 0.08 - Math.abs(t - 0.35) * 0.04);
       const tipZ = headR * (1.0 + rand() * 0.05);
       bristle([
         new THREE.Vector3(rootX, rootY, headR * 0.62),
         new THREE.Vector3(rootX + (tipX - rootX) * 0.4, headR * 0.70, headR * 0.97),
         new THREE.Vector3(tipX, tipY + headR * 0.05, tipZ),
         new THREE.Vector3(tipX + headR * 0.04, tipY, tipZ + headR * 0.02),
-      ], headR * (0.155 + rand() * 0.035), headR * 0.03, hairRoot, hairTip, 9, 16, 0.48);
+      ], headR * (0.115 + rand() * 0.03), headR * 0.028, hairRoot, hairTip, 9, 16, 0.48);
     }
     // Temple locks frame the face from the parting side without crossing it.
     for (let i = 0; i < 4; i++) {

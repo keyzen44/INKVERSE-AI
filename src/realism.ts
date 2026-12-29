@@ -254,35 +254,86 @@ const hairCache = new Map<string, any>();
 export function createHairCardTexture(THREE: any, variant = 0) {
   const key = `hair-${variant % 4}`;
   if (hairCache.has(key)) return hairCache.get(key);
-  const w = 192, h = 512;
+  const w = 256, h = 512;
   const canvas = document.createElement('canvas');
   canvas.width = w; canvas.height = h;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('2D canvas is unavailable.');
   ctx.clearRect(0, 0, w, h);
-  const count = 64 + (variant % 4) * 5;
-  for (let i = 0; i < count; i++) {
-    const root = w * (0.04 + hash(i, 1, 71 + variant) * 0.92);
-    const drift = (hash(i, 2, 73 + variant) - 0.5) * w * 0.16;
-    const width = 1.1 + hash(i, 3, 79 + variant) * 3.2;
-    const alpha = 0.52 + hash(i, 4, 83 + variant) * 0.44;
-    const tone = 195 + Math.round(hash(i, 5, 89 + variant) * 54);
-    ctx.strokeStyle = `rgba(${tone},${tone},${tone},${alpha})`;
+  // Hair cards need a mostly opaque *clump* with strand structure on top of it.
+  // A texture made only of thin strokes renders as wire at card scale; the body
+  // below is what makes each card read as a lock of hair.
+  const body = ctx.createLinearGradient(0, 0, w, 0);
+  body.addColorStop(0, 'rgba(196,196,200,0.0)');
+  body.addColorStop(0.08, 'rgba(201,201,206,0.92)');
+  body.addColorStop(0.32, 'rgba(214,214,220,0.99)');
+  body.addColorStop(0.50, 'rgba(226,226,232,1)');
+  body.addColorStop(0.68, 'rgba(214,214,220,0.99)');
+  body.addColorStop(0.92, 'rgba(201,201,206,0.92)');
+  body.addColorStop(1, 'rgba(196,196,200,0.0)');
+  ctx.fillStyle = body;
+  ctx.fillRect(0, 0, w, h);
+  // Tips thin out instead of ending in a blunt cut: fade the body alpha over
+  // the last fifth of the card and break the edge with a few short strands.
+  const tipFade = ctx.createLinearGradient(0, h * 0.78, 0, h);
+  tipFade.addColorStop(0, 'rgba(0,0,0,0)');
+  tipFade.addColorStop(1, 'rgba(0,0,0,0.55)');
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.fillStyle = tipFade;
+  ctx.fillRect(0, h * 0.78, w, h * 0.22);
+  ctx.globalCompositeOperation = 'source-over';
+  // Ragged silhouette: strands that start and stop at different heights along
+  // the card edges, so the alpha-tested outline is not a rectangle.
+  const edgeCount = 26 + (variant % 4) * 3;
+  for (let i = 0; i < edgeCount; i++) {
+    const fromLeft = i % 2 === 0;
+    const x = fromLeft ? 2 + hash(i, 21, 61 + variant) * 46 : w - 2 - hash(i, 22, 63 + variant) * 46;
+    const top = hash(i, 23, 67 + variant) * h * 0.35;
+    const bottom = h * (0.55 + hash(i, 24, 69 + variant) * 0.45);
+    const width = 2 + hash(i, 25, 71 + variant) * 5;
+    const tone = 186 + Math.round(hash(i, 26, 73 + variant) * 46);
+    ctx.strokeStyle = `rgba(${tone},${tone},${tone + 4},0.95)`;
+    ctx.lineWidth = width;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x, top);
+    ctx.bezierCurveTo(x + (fromLeft ? 6 : -6), (top + bottom) * 0.4, x + (fromLeft ? 4 : -4), (top + bottom) * 0.75, x, bottom);
+    ctx.stroke();
+  }
+  // Internal strands: fine tone variations that catch the light along each lock.
+  const strandCount = 78 + (variant % 4) * 6;
+  for (let i = 0; i < strandCount; i++) {
+    const root = w * (0.03 + hash(i, 1, 71 + variant) * 0.94);
+    const drift = (hash(i, 2, 73 + variant) - 0.5) * w * 0.22;
+    const width = 1 + hash(i, 3, 79 + variant) * 3.4;
+    const alpha = 0.18 + hash(i, 4, 83 + variant) * 0.32;
+    const tone = 168 + Math.round(hash(i, 5, 89 + variant) * 84);
+    ctx.strokeStyle = `rgba(${tone},${tone},${tone + 6},${alpha})`;
     ctx.lineWidth = width;
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(root, 0);
-    ctx.bezierCurveTo(root + drift * 0.3, h * 0.28, root + drift, h * 0.7, root + drift * 0.7, h);
+    ctx.bezierCurveTo(root + drift * 0.3, h * 0.3, root + drift, h * 0.72, root + drift * 0.8, h);
     ctx.stroke();
   }
-  // A few darker separations make clumps read as layers rather than a flat sheet.
-  for (let i = 0; i < 16; i++) {
+  // A couple of specularly bright bands give the clump a highlight to read.
+  for (let i = 0; i < 5; i++) {
+    const x = w * (0.2 + hash(i, 31, 91 + variant) * 0.6);
+    ctx.strokeStyle = `rgba(255,255,255,${0.10 + hash(i, 32, 93 + variant) * 0.12})`;
+    ctx.lineWidth = 6 + hash(i, 33, 95 + variant) * 10;
+    ctx.beginPath();
+    ctx.moveTo(x, h * 0.12);
+    ctx.quadraticCurveTo(x + 8, h * 0.5, x + 4, h * 0.9);
+    ctx.stroke();
+  }
+  // Dark separations keep neighbouring clumps from merging into one sheet.
+  for (let i = 0; i < 14; i++) {
     const root = w * hash(i, 7, 97 + variant);
-    ctx.strokeStyle = `rgba(34,34,40,${0.16 + hash(i, 8, 101 + variant) * 0.22})`;
-    ctx.lineWidth = 0.8 + hash(i, 9, 103 + variant) * 1.2;
+    ctx.strokeStyle = `rgba(26,26,32,${0.14 + hash(i, 8, 101 + variant) * 0.2})`;
+    ctx.lineWidth = 0.8 + hash(i, 9, 103 + variant) * 1.6;
     ctx.beginPath();
     ctx.moveTo(root, 0);
-    ctx.quadraticCurveTo(root + 8, h * 0.5, root + (hash(i, 10, 107 + variant) - 0.5) * 20, h);
+    ctx.quadraticCurveTo(root + 8, h * 0.5, root + (hash(i, 10, 107 + variant) - 0.5) * 24, h);
     ctx.stroke();
   }
   const texture = canvasTexture(THREE, canvas, true);
@@ -306,7 +357,11 @@ export function createHairCardGeometry(
   tipColor: any,
   pathSegments = 14,
   thickness = 0.35,
+  options: { twist?: number; curl?: number; rootDark?: number } = {},
 ) {
+  const twist = num(options.twist, 0);
+  const curl = num(options.curl, 0);
+  const rootDark = clamp(num(options.rootDark, 0.84), 0, 1);
   const curve = new THREE.CatmullRomCurve3(points, false, 'catmullrom', 0.5);
   const frames = curve.computeFrenetFrames(pathSegments, false);
   const positions: number[] = [], colors: number[] = [], uvs: number[] = [], indices: number[] = [];
@@ -321,18 +376,28 @@ export function createHairCardGeometry(
     let widthDir = new THREE.Vector3().crossVectors(tangent, axis);
     if (widthDir.lengthSq() < 1e-6) widthDir = frames.binormals[i].clone();
     widthDir.normalize();
+    // Per-card twist: each clump rolls slightly around its own tangent so
+    // neighbouring locks catch the light differently instead of lying flush.
+    if (twist) {
+      const cos = Math.cos(twist), sin = Math.sin(twist);
+      const side = new THREE.Vector3().crossVectors(tangent, widthDir).normalize();
+      widthDir.multiplyScalar(cos).addScaledVector(side, sin).normalize();
+    }
     const bowDir = new THREE.Vector3().crossVectors(widthDir, tangent).normalize();
     const color = rootColor.clone().lerp(tipColor, Math.pow(t, 0.7));
+    // Lengthwise curl: the card bows away from the scalp mid-length, which
+    // reads as volume and lets the ends lift off the layer below.
+    const curlOffset = curl ? Math.sin(t * Math.PI) * curl * width : 0;
     for (let j = 0; j < 3; j++) {
       const across = (j - 1) * width;
-      const bow = (1 - Math.abs(j - 1)) * width * thickness;
+      const bow = (1 - Math.abs(j - 1)) * width * thickness + curlOffset;
       positions.push(
         p.x + widthDir.x * across + bowDir.x * bow,
         p.y + widthDir.y * across + bowDir.y * bow,
         p.z + widthDir.z * across + bowDir.z * bow,
       );
       // Edge strands are slightly darker; this is the card's own ambient occlusion.
-      const edge = j === 1 ? 1.0 : 0.84;
+      const edge = j === 1 ? 1.0 : rootDark;
       colors.push(color.r * edge, color.g * edge, color.b * edge);
       uvs.push(j / 2, t);
     }
@@ -423,4 +488,167 @@ function shade(hexColor: string, amount: number) {
   const value = parseInt(match[1], 16);
   const c = (shift: number) => clamp(((value >> shift) & 0xff) + Math.round(2.55 * amount), 0, 255);
   return `#${((c(16) << 16) | (c(8) << 8) | c(0)).toString(16).padStart(6, '0')}`;
+}
+
+/**
+ * Wrap-lit diffuse approximation of subsurface scattering (the "pre-integrated"
+ * trick used by Filament/UE for skin): the diffuse terminator is pushed past the
+ * geometric terminator and tinted toward the haemoglobin red, so skin and lips
+ * fade into shadow instead of ending in a hard plastic edge.
+ *
+ * Implemented by patching the physical lighting chunk, so it keeps every other
+ * MeshPhysicalMaterial feature (normal map, sheen, clearcoat, shadows, IBL).
+ */
+export function applySubsurfaceScattering(
+  material: any,
+  THREE: any,
+  options: { wrap?: number; tint?: string; tintStrength?: number } = {},
+) {
+  const wrap = clamp(num(options.wrap, 0.45), 0, 1.5);
+  const tintStrength = clamp(num(options.tintStrength, 0.55), 0, 1);
+  const tint = new THREE.Color(options.tint || '#e05a44');
+  material.userData = { ...(material.userData || {}), subsurface: { wrap, tintStrength } };
+  const previous = material.onBeforeCompile;
+  material.onBeforeCompile = (shader: any, renderer: any) => {
+    if (typeof previous === 'function') previous(shader, renderer);
+    shader.uniforms.uSssWrap = { value: wrap };
+    shader.uniforms.uSssTint = { value: tint };
+    shader.uniforms.uSssTintStrength = { value: tintStrength };
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uSssWrap;\nuniform vec3 uSssTint;\nuniform float uSssTintStrength;')
+      .replace('#include <lights_physical_pars_fragment>', injectSubsurfaceChunk(THREE));
+  };
+  material.customProgramCacheKey = () => `sss-${wrap.toFixed(2)}-${tintStrength.toFixed(2)}`;
+  material.needsUpdate = true;
+  return material;
+}
+
+function injectSubsurfaceChunk(THREE: any) {
+  let chunk: string = THREE.ShaderChunk?.lights_physical_pars_fragment || '';
+  const dotNL = /float dotNL = saturate\( dot\( geometryNormal, directLight\.direction \) \);/;
+  const irradiance = /vec3 irradiance = dotNL \* directLight\.color;/;
+  // Guard: if a future three.js release reshapes this chunk we leave it intact
+  // rather than shipping a broken shader.
+  if (!dotNL.test(chunk) || !irradiance.test(chunk)) return chunk;
+  chunk = chunk.replace(dotNL, `float sssRawNL = dot( geometryNormal, directLight.direction );
+	float dotNL = saturate( ( sssRawNL + uSssWrap ) / ( 1.0 + uSssWrap ) );`);
+  chunk = chunk.replace(irradiance, `vec3 sssWrapTint = mix( vec3( 1.0 ), uSssTint, saturate( 0.35 - sssRawNL * 0.6 ) * uSssTintStrength );
+	vec3 irradiance = dotNL * directLight.color * sssWrapTint;`);
+  return chunk;
+}
+
+/**
+ * Combed hair cards.
+ *
+ * Instead of firing clumps radially out of the scalp, each card starts at a
+ * point on the scalp, follows the skull surface along the flow direction
+ * (down and away from the part) and only then falls free. That is how card-based
+ * hair is authored by hand, and it is what stops a card system from reading as
+ * spikes: neighbouring cards stay parallel, overlap like shingles, and keep
+ * their faces turned outward from the head.
+ */
+export type HairFlowOptions = {
+  headR: number;
+  faceWidth: number;
+  faceLength: number;
+  count: number;
+  /** Free-fall length in head radii once the card leaves the skull. */
+  drop: number;
+  volume: number;
+  partX: number;
+  widthScale: number;
+  rootColor: any;
+  tipColor: any;
+  seed: string;
+  /** Fraction of cards kept in the front hemisphere (0 = back only). */
+  frontShare?: number;
+  /** Tips stop this far above the head centre (fringe safety). */
+  minTipY?: number;
+};
+
+export function buildHairFlowCards(THREE: any, o: HairFlowOptions) {
+  const R = o.headR;
+  const rand = seededNum(o.seed);
+  const cards: any[] = [];
+  const frontShare = clamp(num(o.frontShare, 0.42), 0, 1);
+  const minTipY = num(o.minTipY, -999);
+  for (let i = 0; i < o.count; i++) {
+    const front = rand() < frontShare;
+    // Quasi-random root distribution (golden-ratio sequence) so the scalp is
+    // covered evenly instead of clumping where the PRNG happened to land.
+    const golden = (i * 0.6180339887498949) % 1;
+    const band = rand();
+    const crownPass = i % 6 === 0;
+    const theta0 = front
+      ? 0.42 + band * 0.34
+      : crownPass
+        ? 0.06 + band * 0.24
+        : 0.14 + band * 0.58;
+    let phi: number;
+    if (front) {
+      // Front cap: from just left of the part, sweeping right.
+      phi = Math.PI * (0.30 + golden * 0.44);
+    } else {
+      // Back and sides, spread over the full 300 degrees.
+      phi = Math.PI * (0.58 + golden * 1.84);
+    }
+    const side = Math.cos(phi) >= 0 ? 1 : -1;
+    const radial = (theta: number, phiAngle: number, scale: number) => new THREE.Vector3(
+      Math.sin(theta) * Math.cos(phiAngle) * scale * R * o.faceWidth,
+      Math.cos(theta) * scale * R * 1.01,
+      Math.sin(theta) * Math.sin(phiAngle) * scale * R * 0.99,
+    );
+    // Flow: away from the part line, then down the skull.
+    const awayFromPart = Math.sign(Math.cos(phi) * R - o.partX) || 1;
+    const dPhi = awayFromPart * (0.05 + rand() * 0.10) * (front ? 0.6 : 1);
+    const p0 = radial(theta0, phi, 1.035);
+    const p1 = radial(theta0 + 0.34, phi + dPhi * 0.5, 1.075 + 0.02 * o.volume);
+    const p2 = radial(theta0 + 0.72, phi + dPhi, 1.105 + 0.05 * o.volume);
+    // Free fall from the last scalp point. Front cards are a fringe: they stop
+    // at the brow. Everything else falls to its cut length.
+    const dropBase = front ? Math.min(o.drop, 0.62) : crownPass ? Math.min(o.drop, 0.5) : o.drop;
+    const drop = R * dropBase * (0.72 + rand() * 0.5);
+    const lean = new THREE.Vector3(
+      side * R * (0.02 + rand() * 0.05) * o.volume,
+      -drop,
+      -R * (0.01 + rand() * 0.04) * o.volume,
+    );
+    const p3 = p2.clone().add(lean.multiplyScalar(0.55));
+    const p4 = p2.clone().add(lean.multiplyScalar(1.0));
+    // Never let a card hang through the face window (in front of the eyes and
+    // nose). The fringe block owns that area, with tips deliberately kept above
+    // the brow; everything else is pushed out to the sides or back.
+    const inFaceWindow = (v: any) => v.z > R * 0.52 && Math.abs(v.x) < R * 0.86 && v.y < R * 0.56 && v.y > -R * 0.62;
+    if (inFaceWindow(p2) || inFaceWindow(p3) || inFaceWindow(p4)) continue;
+    if (front && p4.y < minTipY) p4.y = minTipY;
+    if (front && p3.y < minTipY + drop * 0.35) p3.y = minTipY + drop * 0.35;
+    const tone = 0.62 + rand() * 0.42;
+    const geometry = createHairCardGeometry(
+      THREE,
+      [p0, p1, p2, p3, p4],
+      R * 0.115 * o.widthScale * (0.8 + rand() * 0.5),
+      R * 0.05 * o.widthScale * (0.8 + rand() * 0.5),
+      o.rootColor.clone().multiplyScalar(tone),
+      o.tipColor.clone().multiplyScalar(0.92 + rand() * 0.16),
+      18,
+      0.26,
+      { twist: (rand() - 0.5) * 0.9, curl: (rand() - 0.4) * 0.6, rootDark: 0.7 + rand() * 0.22 },
+    );
+    cards.push(geometry);
+  }
+  return cards;
+}
+
+/** Deterministic PRNG shared with the figure builder (mulberry32). */
+export function seededNum(seed: string) {
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++) { h ^= seed.charCodeAt(i); h = Math.imul(h, 16777619); }
+  let a = h >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }

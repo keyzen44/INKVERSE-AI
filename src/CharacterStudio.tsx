@@ -97,48 +97,87 @@ type LightSetup = {
   keyColor: string; fillColor: string; rimColor: string;
   keyPos: [number, number, number]; fillPos: [number, number, number]; rimPos: [number, number, number];
   hemiSky: string; hemiGround: string; hemi: number; exposure: number; env: number;
+  /** CC0 Poly Haven HDRI used for image-based lighting (`public/assets/hdri`). */
+  hdri: string;
+  /** Y rotation (radians) applied to the environment so the key side reads right. */
+  envRotation: number;
 };
 const LIGHT_SETUPS: Record<string, LightSetup> = {
   studio: {
     bg: '#232733', key: 1.55, fill: 0.42, rim: 0.95,
     keyColor: '#fff2e2', fillColor: '#bcd4ff', rimColor: '#c9a6ff',
     keyPos: [4.3, 4.5, 2.9], fillPos: [-4.2, 2.4, 3.2], rimPos: [-2.4, 3.4, -4.6],
-    hemiSky: '#dfe8ff', hemiGround: '#2c2620', hemi: 0.34, exposure: 0.98, env: 0.5,
+    hemiSky: '#dfe8ff', hemiGround: '#2c2620', hemi: 0.16, exposure: 0.98, env: 0.62,
+    hdri: 'monochrome_studio_02_1k.hdr', envRotation: 0.6,
   },
   cinematic: {
     bg: '#12141b', key: 1.85, fill: 0.24, rim: 1.3,
     keyColor: '#ffe1bf', fillColor: '#7f9dff', rimColor: '#ff9b6b',
     keyPos: [3.8, 4.6, 3.4], fillPos: [-4.5, 2.0, 2.4], rimPos: [-2.8, 3.6, -4.8],
-    hemiSky: '#8fa3c8', hemiGround: '#1b1714', hemi: 0.26, exposure: 1.0, env: 0.42,
+    hemiSky: '#8fa3c8', hemiGround: '#1b1714', hemi: 0.1, exposure: 1.0, env: 0.42,
+    hdri: 'ferndale_studio_04_1k.hdr', envRotation: 2.4,
   },
   daylight: {
     bg: '#9bb8cf', key: 1.6, fill: 0.6, rim: 0.45,
     keyColor: '#fffaf0', fillColor: '#d8e9ff', rimColor: '#ffe8cf',
     keyPos: [3.5, 5.8, 3.6], fillPos: [-3.8, 3.0, 2.8], rimPos: [-1.8, 3.8, -4.2],
-    hemiSky: '#e8f3ff', hemiGround: '#66705c', hemi: 0.5, exposure: 0.92, env: 0.68,
+    hemiSky: '#e8f3ff', hemiGround: '#66705c', hemi: 0.22, exposure: 0.92, env: 0.72,
+    hdri: 'blouberg_sunrise_2_1k.hdr', envRotation: 0.4,
   },
   sunset: {
     bg: '#4b2d2b', key: 1.7, fill: 0.32, rim: 1.15,
     keyColor: '#ffb46d', fillColor: '#627cff', rimColor: '#ff6f47',
     keyPos: [4.2, 3.2, 2.6], fillPos: [-4.0, 2.2, 3.0], rimPos: [-2.2, 3.2, -4.4],
-    hemiSky: '#ffb77c', hemiGround: '#24182a', hemi: 0.36, exposure: 1.0, env: 0.48,
+    hemiSky: '#ffb77c', hemiGround: '#24182a', hemi: 0.18, exposure: 1.0, env: 0.6,
+    hdri: 'venice_sunset_1k.hdr', envRotation: -0.6,
   },
   night: {
     bg: '#0b1020', key: 1.15, fill: 0.28, rim: 1.4,
     keyColor: '#9db6ff', fillColor: '#435a9e', rimColor: '#65c4ff',
     keyPos: [3.2, 4.4, 3.8], fillPos: [-4.0, 2.0, 2.6], rimPos: [-2.4, 3.0, -4.8],
-    hemiSky: '#6d86c8', hemiGround: '#080b16', hemi: 0.22, exposure: 1.16, env: 0.38,
+    hemiSky: '#6d86c8', hemiGround: '#080b16', hemi: 0.12, exposure: 1.16, env: 0.55,
+    hdri: 'moonless_golf_1k.hdr', envRotation: 0.9,
   },
   anime: {
     bg: '#3b2c4f', key: 1.45, fill: 0.55, rim: 0.85,
     keyColor: '#fff1dc', fillColor: '#b9d8ff', rimColor: '#ff9ad5',
     keyPos: [3.0, 5.0, 4.0], fillPos: [-3.8, 2.6, 3.2], rimPos: [-2.2, 3.6, -4.2],
-    hemiSky: '#f0e6ff', hemiGround: '#35283f', hemi: 0.36, exposure: 0.95, env: 0.45,
+    hemiSky: '#f0e6ff', hemiGround: '#35283f', hemi: 0.16, exposure: 0.95, env: 0.55,
+    hdri: 'monochrome_studio_02_1k.hdr', envRotation: 3.1,
   },
 };
 LIGHT_SETUPS.warm = LIGHT_SETUPS.sunset;
 LIGHT_SETUPS.noir = LIGHT_SETUPS.night;
 LIGHT_SETUPS.moonlit = LIGHT_SETUPS.night;
+
+/**
+ * CC0 Poly Haven HDRIs from `public/assets/hdri`, baked to PMREM once per file and
+ * cached for the life of the page. Real image-based lighting gives the PBR
+ * materials actual reflections instead of the procedural room probe; the
+ * procedural probe stays as the offline fallback.
+ */
+const HDRI_ENV_CACHE = new Map<string, any>();
+const HDRI_ENV_PENDING = new Map<string, Promise<any>>();
+async function loadHdriEnvironment(THREE: any, renderer: any, file: string) {
+  const url = `/assets/hdri/${file}`;
+  const cached = HDRI_ENV_CACHE.get(url);
+  if (cached) return cached;
+  const pending = HDRI_ENV_PENDING.get(url);
+  if (pending) return pending;
+  const promise = (async () => {
+    const { RGBELoader } = await import('three/addons/loaders/RGBELoader.js');
+    const texture = await new RGBELoader().loadAsync(url);
+    texture.mapping = THREE.EquirectangularReflectionMapping;
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const env = pmrem.fromEquirectangular(texture).texture;
+    pmrem.dispose();
+    texture.dispose();
+    HDRI_ENV_CACHE.set(url, env);
+    return env;
+  })().catch(error => { HDRI_ENV_PENDING.delete(url); throw error; });
+  HDRI_ENV_PENDING.set(url, promise);
+  return promise;
+}
 
 export default function CharacterStudioPage() {
   const { story, toast, mutate } = useApp();
@@ -432,6 +471,7 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
     }
     if (refs.renderer) refs.renderer.toneMappingExposure = setup.exposure * (0.92 + lightBoost * 0.08);
     if (refs.scene) refs.scene.environmentIntensity = setup.env * (0.8 + lightBoost * 0.2);
+    if (refs.setEnvironment) refs.setEnvironment(setup);
     if (modelImportedRef.current) return; // an imported GLB stays until explicitly cleared
     disposeObjectTree(refs.figureGroup);
     const figure = buildFigure(refs.THREE, paramsRef.current);
@@ -482,8 +522,19 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
       const bgTex = new THREE.CanvasTexture(bgCanvas);
       bgTex.colorSpace = THREE.SRGBColorSpace;
       scene.background = bgTex;
-      // Image-based lighting from a procedural room environment (no HDRI assets):
-      // believable PBR reflections/ambient separation for skin, fabric, metal.
+      // Image-based lighting. A procedural room probe is set immediately so the
+      // first frame is never unlit, then replaced by the CC0 HDRI of the active
+      // preset (public/assets/hdri, Poly Haven CC0).
+      const setEnvironment = (setup: LightSetup) => {
+        const apply = (env: any) => {
+          if (disposed) return;
+          scene.environment = env;
+          scene.environmentIntensity = setup.env * (0.8 + Math.max(0.4, Math.min(1.8, Number(paramsRef.current.lightingIntensity) || 1)) * 0.2);
+          scene.environmentRotation.set(0, setup.envRotation, 0);
+          renderer.render(scene, camera);
+        };
+        loadHdriEnvironment(THREE, renderer, setup.hdri).then(apply).catch(() => undefined);
+      };
       try {
         const { RoomEnvironment } = await import('three/addons/environments/RoomEnvironment.js');
         const pmrem = new THREE.PMREMGenerator(renderer);
@@ -530,7 +581,7 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
       let composer: any = null;
       let postEnabled = false;
       const renderFrame = () => { if (postEnabled && composer) composer.render(); else renderer.render(scene, camera); };
-      sceneRef.current = { THREE, scene, camera, renderer, controls, key, fill, rim, hemi, figureGroup, ground, renderFrame,
+      sceneRef.current = { THREE, scene, camera, renderer, controls, key, fill, rim, hemi, figureGroup, ground, renderFrame, setEnvironment,
         renderOnce: () => { controls.update(); renderer.render(scene, camera); },
         setRenderQuality: (profile: string) => {
           const b = profileBudget(profile as any);

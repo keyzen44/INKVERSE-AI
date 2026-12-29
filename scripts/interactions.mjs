@@ -269,6 +269,17 @@ try {
   await lightingSel.selectOption('sunset').catch(() => undefined);
   await page.waitForTimeout(800);
   check('lighting preset selection applies', (await lightingSel.inputValue()) === 'sunset');
+  // CC0 Poly Haven HDRIs are served from the public folder and used for IBL.
+  const hdriStatus = await page.evaluate(async () => {
+    const files = ['ferndale_studio_04_1k.hdr', 'monochrome_studio_02_1k.hdr', 'blouberg_sunrise_2_1k.hdr', 'venice_sunset_1k.hdr', 'moonless_golf_1k.hdr'];
+    const out = [];
+    for (const file of files) {
+      const res = await fetch(`/assets/hdri/${file}`, { method: 'HEAD' }).catch(() => null);
+      out.push(res ? res.status : 0);
+    }
+    return out;
+  });
+  check('cc0 hdri environments are served', hdriStatus.every(status => status === 200), hdriStatus.join(','));
   await page.evaluate(() => { window.location.hash = 'network'; });
   await page.getByRole('heading', { name: 'Relationship network', exact: true }).waitFor({ timeout: 20000 });
   const relSearch = page.getByLabel('Search characters in network', { exact: true });
