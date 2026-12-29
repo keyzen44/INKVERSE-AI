@@ -60,8 +60,8 @@ Scope: character model quality, face/eye/hair construction, UI controls, persist
 8. **Reference-sheet crops** — collar/sleeve/pants/footwear crops now use the measured silhouette bounding box instead of hardcoded fractions.
 9. **`noseSize` save rejected** — the anime preset uses 0.55 while validation still started at 0.7. Client slider, server cleaner and request schema now agree on 0.45–1.4.
 10. **Fake legacy controls in anime mode** — topology/material/shader controls that cannot affect the anime mesh are hidden; `eyelashStyle: 'none'`, `hairGradient: false` and an empty hair highlight now actually remove the effect.
-12. **Character-lab ARIA target during load** — the active tab's `aria-controls` pointed at a panel that only mounted after `loadLab()`, so axe reported `aria-valid-attr-value` at 1280 px. A hidden target now covers the loading state for the active tab as well.
-11. **Spec/palette omissions** — v2 export now carries the anime morphs, hair gradient/volume, outline width, figure style and sleeve/collar colours; the palette derives sleeves from the real sleeve colour instead of the shirt colour.
+11. **Character-lab ARIA target during load** — the active tab's `aria-controls` pointed at a panel that only mounted after `loadLab()`, so axe reported `aria-valid-attr-value` at 1280 px. A hidden target now covers the loading state for the active tab as well.
+12. **Spec/palette omissions** — v2 export now carries the anime morphs, hair gradient/volume, outline width, figure style and sleeve/collar colours; the palette derives sleeves from the real sleeve colour instead of the shirt colour.
 
 ## 6. Tests and QA
 
@@ -81,7 +81,7 @@ Verified locally on this checkout:
 | Reference sheet | PNG 495 KB preview + PDF 770,650 bytes, both generated with no console errors |
 | Visual captures | 1440/390 studio screenshots; front/side/back/face captures regenerated |
 
-The full suite was re-run after the final test additions.
+The full suite was re-run after the final test additions. CI on commit `99a7a63` also passed linux, windows and docker, including the full 15-suite browser run on both platforms.
 
 ## 7. Performance
 
