@@ -29,6 +29,7 @@ Scope: character model quality, face/eye/hair construction, UI controls, persist
 | `src/figure3d.ts` | Added the additive anime `DesignParams` fields, defaults, and dispatch to `buildAnimeFigure` when `figureStyle === 'anime'`. |
 | `src/CharacterStudio.tsx` | Anime controls, 13 expressions, randomize, before/after, hidden legacy controls, AI keywords, camera framing, reference-sheet crops, copy. |
 | `src/characterSpec.ts` | v2 spec round-trip for anime morphs, hair gradient/volume/fringe, sleeve/collar colours, outline width and figure style. |
+| `src/CharacterLab.tsx` | Accessibility follow-up caught by the browser suite: keep an `aria-controls` panel target while the active lab tab is still loading. |
 | `server/studio3d.js` | Server allow-list, clamps, defaults, `DESIGN_KEYS`, v2 flattening for all new fields. |
 | `server/validation.js` | Request schema for every new design field and the new expression values; nose-size lower bound 0.45. |
 | `tests/topology.test.js` | Three new tests for anime allow-listing/clamping, defaults and nested v2 flattening. |
@@ -59,6 +60,7 @@ Scope: character model quality, face/eye/hair construction, UI controls, persist
 8. **Reference-sheet crops** — collar/sleeve/pants/footwear crops now use the measured silhouette bounding box instead of hardcoded fractions.
 9. **`noseSize` save rejected** — the anime preset uses 0.55 while validation still started at 0.7. Client slider, server cleaner and request schema now agree on 0.45–1.4.
 10. **Fake legacy controls in anime mode** — topology/material/shader controls that cannot affect the anime mesh are hidden; `eyelashStyle: 'none'`, `hairGradient: false` and an empty hair highlight now actually remove the effect.
+12. **Character-lab ARIA target during load** — the active tab's `aria-controls` pointed at a panel that only mounted after `loadLab()`, so axe reported `aria-valid-attr-value` at 1280 px. A hidden target now covers the loading state for the active tab as well.
 11. **Spec/palette omissions** — v2 export now carries the anime morphs, hair gradient/volume, outline width, figure style and sleeve/collar colours; the palette derives sleeves from the real sleeve colour instead of the shirt colour.
 
 ## 6. Tests and QA

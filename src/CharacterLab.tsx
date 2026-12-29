@@ -87,6 +87,10 @@ export default function CharacterLabPage() {
     </>;
   }
 
+  // The active tab can be waiting on `loadLab()`; keep a hidden aria-controls
+  // target for it too, not only for the inactive tabs.
+  const activePanelReady = Boolean(character && (lab || tab === 'vault' || tab === 'relationships'));
+
   return <>
     <PageHeading
       eyebrow="CHARACTER LAB"
@@ -134,7 +138,7 @@ export default function CharacterLabPage() {
         </div>
 
         {/* Keep every tab's aria-controls target in the DOM while its panel is inactive. */}
-        {TABS.filter(item => item.id !== tab).map(item => <div key={item.id} id={`cl-panel-${item.id}`} hidden />)}
+        {TABS.filter(item => item.id !== tab || !activePanelReady).map(item => <div key={item.id} id={`cl-panel-${item.id}`} hidden />)}
 
         {loading && !lab && <div className="card cl-loading"><LoaderCircle size={18} className="spin" aria-hidden="true" />Loading {character?.name}…</div>}
 
