@@ -22,6 +22,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Validate JavaScript syntax
+        run: npm run check:syntax
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
@@ -36,7 +38,15 @@ jobs:
         if: failure() && steps.browser_tests.outcome == 'failure'
         shell: bash
         run: |
-          echo "::error::Browser suite failed. See Browser suites step and ui-output.log artifact for the actual failure."
+          failure=""
+          if [ -f ui-output.log ]; then
+            failure=$(grep -m1 '^FAIL ' ui-output.log | sed 's/::/:/g' || true)
+          fi
+          if [ -n "$failure" ]; then
+            echo "::error::$failure"
+          else
+            echo "::error::Browser suites failed before a suite reported FAIL; see the Browser suites step and artifact."
+          fi
           if [ -f ui-output.log ]; then
             echo "Last 60 log lines (informational, not error annotations):"
             tail -n 60 ui-output.log | sed 's/::/:/g'
@@ -78,7 +88,7 @@ jobs:
             "inkverse-qa:${GITHUB_SHA}" >/dev/null
           for attempt in $(seq 1 35); do
             health=$(docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' inkverse-qa)
-            if [ "$health" = healthy ] && body=$(curl --fail --silent --show-error "http://<scrubbed-url-domain>/api/health"); then
+            if [ "$health" = healthy ] && body=$(curl --fail --silent --show-error "http://127.0.0.1:5173/api/health"); then
               echo "container health: $health"
               echo "health: $body"
               echo "$body" | grep -q '"ok":true'
@@ -102,6 +112,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Validate JavaScript syntax
+        run: npm run check:syntax
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
@@ -116,7 +128,15 @@ jobs:
         if: failure() && steps.browser_tests.outcome == 'failure'
         shell: bash
         run: |
-          echo "::error::Browser suite failed. See Browser suites step and ui-output.log artifact for the actual failure."
+          failure=""
+          if [ -f ui-output.log ]; then
+            failure=$(grep -m1 '^FAIL ' ui-output.log | sed 's/::/:/g' || true)
+          fi
+          if [ -n "$failure" ]; then
+            echo "::error::$failure"
+          else
+            echo "::error::Browser suites failed before a suite reported FAIL; see the Browser suites step and artifact."
+          fi
           if [ -f ui-output.log ]; then
             echo "Last 60 log lines (informational, not error annotations):"
             tail -n 60 ui-output.log | sed 's/::/:/g'

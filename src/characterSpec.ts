@@ -29,7 +29,7 @@ export interface CharacterSpecV2 {
 export function derivePalette(p: DesignParams): PaletteEntry[] {
   const d = { ...FALLBACK_DESIGN, ...p };
   const bottom = d.bottomColor || shade(d.outfitColor, -28);
-  const sleeves = (d.outfitTop === 'sleeveless' || d.outfitTop === 'dress') ? d.skinTone : d.outfitColor;
+  const sleeves = (d.outfitTop === 'sleeveless' || d.outfitTop === 'dress' || d.outfitTop === 'robe') ? d.skinTone : (d.sleeveColor || d.outfitColor);
   const entries: PaletteEntry[] = [
     { label: 'Hair', hex: d.hairColor },
     { label: 'Eyes', hex: d.eyeColor },
@@ -47,7 +47,7 @@ export function derivePalette(p: DesignParams): PaletteEntry[] {
 export function toCharacterSpec(p: DesignParams, characterName: string): CharacterSpecV2 {
   const d = { ...FALLBACK_DESIGN, ...p };
   const outfit: CharacterSpecV2['outfit'] = [
-    { slot: 'top', assetId: d.outfitTop, colorHex: d.outfitColor },
+    { slot: 'top', assetId: d.outfitTop, colorHex: d.outfitColor, sleeveColorHex: d.sleeveColor || d.outfitColor, collarColorHex: d.collarColor || d.sleeveColor || d.outfitColor } as any,
     { slot: 'bottom', assetId: d.outfitBottom, colorHex: d.bottomColor || shade(d.outfitColor, -28) },
     { slot: 'footwear', assetId: d.shoeStyle || 'flats', colorHex: d.shoeColor || '#23252c' },
   ];
@@ -69,19 +69,25 @@ export function toCharacterSpec(p: DesignParams, characterName: string): Charact
       morphs: {
         jawWidth: d.jawWidth ?? 1, chinLength: d.chinLength ?? 1, cheekFullness: d.cheekFullness ?? 1,
         noseSize: d.noseSize ?? 1, earSize: d.earSize ?? 1, lipFullness: d.lipFullness ?? 1, browThickness: d.browThickness ?? 1,
+        faceWidth: d.faceWidth ?? 1, faceLength: d.faceLength ?? 1, jawSharpness: d.jawSharpness ?? 0.65,
+        foreheadHeight: d.foreheadHeight ?? 1, chinShape: d.chinShape || 'soft',
+        nosePosition: d.nosePosition ?? 0, noseShape: d.noseShape || 'small',
+        mouthWidth: d.mouthWidth ?? 1, mouthPosition: d.mouthPosition ?? 0,
+        earPosition: d.earPosition ?? 0, earShape: d.earShape || 'round',
       },
     },
     body: {
       morphs: {
         build: d.build, muscle: d.muscle ?? 0, shoulderWidth: d.breadth ?? 1, hipScale: d.hipScale ?? 1,
         armLength: d.armLength ?? 1, legLength: d.legLength ?? 1, headScale: d.headScale ?? 1, handScale: d.handScale ?? 1,
+        torsoLength: d.torsoLength ?? 1, footScale: d.footScale ?? 1,
       },
       subdivisionLevel: d.subdivisionLevel ?? 0,
     },
     outfit,
-    hair: { assetId: d.hairStyle, colorHex: d.hairColor },
-    eyes: { colorHex: d.eyeColor, morphs: { eyeScale: d.eyeScale ?? 1, eyeSpacing: d.eyeSpacing ?? 1, eyeShape: d.eyeShape || 'round' } },
-    style: { shader: d.styleShader || 'flat', outline: Boolean(d.styleOutline) },
+    hair: { assetId: d.hairStyle, colorHex: d.hairColor, gradientHex: d.hairGradient === false ? d.hairColor : (d.hairHighlight || d.hairColor), volume: d.hairVolume ?? 1, fringe: d.hairFringe ?? 0.85 } as any,
+    eyes: { colorHex: d.eyeColor, morphs: { eyeScale: d.eyeScale ?? 1, eyeSpacing: d.eyeSpacing ?? 1, eyeShape: d.eyeShape || 'round', eyeWidth: d.eyeWidth ?? 1.08, eyeAngle: d.eyeAngle ?? 0.05, irisSize: d.irisSize ?? 1, pupilShape: d.pupilShape || 'round', eyelashStyle: d.eyelashStyle || 'natural', browAngle: d.browAngle ?? 0, eyebrowColor: d.eyebrowColor || '' } },
+    style: { shader: d.styleShader || 'flat', outline: Boolean(d.styleOutline), outlineWidth: d.outlineWidth ?? 1, figureStyle: d.figureStyle || 'realistic' } as any,
     palette: derivePalette(p),
   };
 }
@@ -104,6 +110,21 @@ export function fromCharacterSpec(input: any): Partial<DesignParams> {
   if (morphs.shoulderWidth !== undefined && out.breadth === undefined) out.breadth = morphs.shoulderWidth;
   if (morphs.hipWidth !== undefined && out.hipScale === undefined) out.hipScale = morphs.hipWidth;
   if (typeof morphs.eyeShape === 'string') out.eyeShape = morphs.eyeShape;
+  for (const key of ['faceWidth', 'faceLength', 'jawSharpness', 'foreheadHeight', 'nosePosition', 'mouthWidth', 'mouthPosition', 'earPosition', 'eyeWidth', 'eyeAngle', 'irisSize', 'browAngle', 'torsoLength', 'footScale']) {
+    if (morphs[key] !== undefined) out[key] = morphs[key];
+  }
+  for (const key of ['chinShape', 'noseShape', 'earShape', 'pupilShape', 'eyelashStyle']) {
+    if (typeof morphs[key] === 'string') out[key] = morphs[key];
+  }
+  if (typeof (hair as any).volume === 'number') out.hairVolume = (hair as any).volume;
+  if (typeof (hair as any).fringe === 'number') out.hairFringe = (hair as any).fringe;
+  if (typeof (hair as any).gradientHex === 'string') {
+    out.hairHighlight = (hair as any).gradientHex;
+    out.hairGradient = (hair as any).gradientHex.toLowerCase() !== String(hair.colorHex || '').toLowerCase();
+  }
+  if (typeof (style as any).outlineWidth === 'number') out.outlineWidth = (style as any).outlineWidth;
+  if (typeof morphs.eyebrowColor === 'string') out.eyebrowColor = morphs.eyebrowColor;
+  if ((style as any).figureStyle === 'anime' || (style as any).figureStyle === 'realistic' || (style as any).figureStyle === 'blocky') out.figureStyle = (style as any).figureStyle;
   if (Number.isFinite(Number(meta.heightCm))) out.height = Number(meta.heightCm) / 100;
   if (meta.age !== undefined) out.age = meta.age;
   if (BUILD_TYPES.includes(meta.build)) out.buildType = meta.build;
@@ -119,7 +140,7 @@ export function fromCharacterSpec(input: any): Partial<DesignParams> {
   if (typeof style.outline === 'boolean') out.styleOutline = style.outline;
   if (Array.isArray(input.outfit)) for (const item of input.outfit) {
     if (!item || typeof item !== 'object') continue;
-    if (item.slot === 'top') { if (item.assetId) out.outfitTop = item.assetId; if (item.colorHex) out.outfitColor = item.colorHex; }
+    if (item.slot === 'top') { if (item.assetId) out.outfitTop = item.assetId; if (item.colorHex) out.outfitColor = item.colorHex; if (item.sleeveColorHex) out.sleeveColor = item.sleeveColorHex; if (item.collarColorHex) out.collarColor = item.collarColorHex; }
     else if (item.slot === 'bottom') { if (item.assetId) out.outfitBottom = item.assetId; if (item.colorHex) out.bottomColor = item.colorHex; }
     else if (item.slot === 'footwear' || item.slot === 'shoes') { if (item.assetId) out.shoeStyle = item.assetId; if (item.colorHex) out.shoeColor = item.colorHex; }
   }

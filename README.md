@@ -50,6 +50,8 @@ npm run perf:db
 
 The browser tests use a temporary store and do not modify your workspace. They start production when `dist/index.html` exists, otherwise development; set `INKVERSE_UI_MODE=development` to override. Set `INKVERSE_URL` to test an existing server (destructive graph tests are skipped). Linux can use the bundled Chromium; on Windows/macOS run `npx playwright install chromium` once, or set `INKVERSE_BROWSER_EXECUTABLE`.
 
+`npm run test:ui` runs every browser suite as its own Node process through `scripts/browser-suite.mjs`. Each suite prints its name, streams its own output, keeps a full log under `artifacts/browser-logs/`, and returns its own exit code; the runner stops at the first genuine failure and prints the failing suite plus the tail of its log. Use `npm run test:ui:list` to see the order, or `node scripts/browser-suite.mjs --only publishing-ui` to isolate one suite. Run `npm run check:syntax` before the browser suites when editing test scripts.
+
 Design QA captures 15 routes at 1440, 1280, 1024, 768, 390, and 360 pixels in dark mode and at 1440 and 390 pixels in light mode. It checks horizontal overflow, clipped controls, broken images, browser warnings/errors, and axe WCAG A/AA rules. It also scans the character identity/state dialogs and mobile navigation/branch switcher in both themes. Screenshots and JSON results are ignored Git artifacts under `artifacts/redesign/after/`; light screenshots use the `light-` prefix. Run `npm run test:design -- --light-only` or `npm run test:design -- --dark-only` to select a theme.
 
 ### Windows (PowerShell)

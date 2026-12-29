@@ -124,3 +124,73 @@ test('female creator redesign: feminine build, anime eyes, blush survive cleansi
   assert.equal(spec.eyeShape, 'anime');
   assert.equal(spec.hairStyle, 'bob');
 });
+
+test('anime cel style: new face/hair/cloth fields are allow-listed and clamped', () => {
+  const cleaned = cleanDesignParams({
+    figureStyle: 'anime', styleShader: 'toon', styleOutline: true, outlineWidth: 1.4,
+    faceWidth: 1.05, faceLength: 0.98, jawSharpness: 0.7, chinShape: 'pointed', foreheadHeight: 1.02,
+    eyeWidth: 1.1, eyeAngle: 0.12, irisSize: 1.2, pupilShape: 'slit', eyelashStyle: 'dramatic',
+    browAngle: 0.1, eyebrowColor: '#6b7280', nosePosition: 0.02, noseShape: 'button',
+    mouthWidth: 1.1, mouthPosition: -0.02, earPosition: 0.01, earShape: 'pointed',
+    hairVolume: 1.25, hairFringe: 0.8, hairGradient: false, torsoLength: 1.04, footScale: 1.05,
+    sleeveColor: '#16171b', collarColor: '#16171b', hairHighlight: '#e6e8ee',
+  });
+  assert.equal(cleaned.figureStyle, 'anime');
+  assert.equal(cleaned.chinShape, 'pointed');
+  assert.equal(cleaned.pupilShape, 'slit');
+  assert.equal(cleaned.eyelashStyle, 'dramatic');
+  assert.equal(cleaned.noseShape, 'button');
+  assert.equal(cleaned.earShape, 'pointed');
+  assert.equal(cleaned.hairGradient, false);
+  assert.equal(cleaned.sleeveColor, '#16171b');
+  assert.equal(cleaned.outlineWidth, 1.4);
+  // out-of-range values clamp instead of being dropped
+  assert.equal(cleanDesignParams({ faceWidth: 9 }).faceWidth, 1.18);
+  assert.equal(cleanDesignParams({ eyeAngle: -9 }).eyeAngle, -0.28);
+  assert.equal(cleanDesignParams({ hairVolume: 9 }).hairVolume, 1.5);
+  assert.equal(cleanDesignParams({ outlineWidth: 0 }).outlineWidth, 0.4);
+  // unknown enum values drop
+  assert.equal(cleanDesignParams({ pupilShape: 'star' }).pupilShape, undefined);
+  assert.equal(cleanDesignParams({ eyelashStyle: 'sparkly' }).eyelashStyle, undefined);
+  assert.equal(cleanDesignParams({ hairGradient: 'yes' }).hairGradient, undefined);
+});
+
+test('anime cel style: DESIGN_DEFAULTS provide backward-compatible anime values', () => {
+  const d = defaultDesignFor({ profile: { height: '178 cm' } });
+  assert.equal(d.figureStyle, 'realistic'); // old designs keep the old builder until switched
+  assert.equal(d.faceWidth, 1);
+  assert.equal(d.jawSharpness, 0.65);
+  assert.equal(d.eyeAngle, 0.05);
+  assert.equal(d.hairGradient, true);
+  assert.equal(d.hairVolume, 1);
+  assert.equal(d.outlineWidth, 1);
+  assert.equal(d.height, 1.78);
+});
+
+test('anime cel style: nested v2 spec flattens new head/eye/hair/style fields', () => {
+  const cleaned = cleanDesignParams({
+    version: 2,
+    head: { morphs: { faceWidth: 1.04, jawSharpness: 0.6, chinShape: 'pointed', noseShape: 'button', earShape: 'pointed' } },
+    eyes: { colorHex: '#d99a2b', morphs: { eyeAngle: 0.1, irisSize: 1.15, pupilShape: 'slit', eyelashStyle: 'dramatic', eyebrowColor: '#6b7280' } },
+    hair: { assetId: 'layered', colorHex: '#b7bcc6', gradientHex: '#e6e8ee', volume: 1.2, fringe: 0.9 },
+    style: { shader: 'toon', outline: true, figureStyle: 'anime', outlineWidth: 1.3 },
+    outfit: [{ slot: 'top', assetId: 'shirt', colorHex: '#f2f1ec', sleeveColorHex: '#16171b', collarColorHex: '#16171b' }],
+  });
+  assert.equal(cleaned.figureStyle, 'anime');
+  assert.equal(cleaned.faceWidth, 1.04);
+  assert.equal(cleaned.jawSharpness, 0.6);
+  assert.equal(cleaned.chinShape, 'pointed');
+  assert.equal(cleaned.noseShape, 'button');
+  assert.equal(cleaned.earShape, 'pointed');
+  assert.equal(cleaned.eyeColor, '#d99a2b');
+  assert.equal(cleaned.eyeAngle, 0.1);
+  assert.equal(cleaned.irisSize, 1.15);
+  assert.equal(cleaned.pupilShape, 'slit');
+  assert.equal(cleaned.hairStyle, 'layered');
+  assert.equal(cleaned.hairHighlight, '#e6e8ee');
+  assert.equal(cleaned.hairVolume, 1.2);
+  assert.equal(cleaned.hairFringe, 0.9);
+  assert.equal(cleaned.outlineWidth, 1.3);
+  assert.equal(cleaned.sleeveColor, '#16171b');
+  assert.equal(cleaned.collarColor, '#16171b');
+});
