@@ -78,6 +78,7 @@ Each preset changes face density, eye/hair construction, outline shells, materia
 | `node scripts/interactions.mjs` | 117 / 117 (includes the new realism checks) |
 | `npm run check:syntax` | pass |
 | `npm run test:ui` | 12/15 suites passed before `publishing-ui` hit a `waitForResponse` timeout; re-running `node scripts/publishing-ui.mjs` alone passes (0 errors, 2 a11y scans). Unrelated to this change; the run aborts remaining suites, so `interactions` was run standalone. |
+| CI on PR #38 | `linux` 5m17s pass · `windows` 6m01s pass · `docker` 54s pass · Vercel preview pass. |
 
 New interaction checks (all PASS): realism section renders · five style presets offered · seven realism sliders render · realistic-3d activates and drops the outline (0) · classic-anime restores a strong outline (0.9) · six lighting presets available · lighting selection applies.
 
