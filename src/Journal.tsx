@@ -3,7 +3,7 @@ import {
   CalendarDays, ChevronLeft, ChevronRight, Download, ImagePlus, LockKeyhole,
   Mic, MicOff, Plus, Save, Search, ShieldCheck, Sparkles, SquarePen, Trash2, Unlock,
 } from 'lucide-react';
-import { api, downloadUrl } from './api';
+import { api, downloadUrl, localDate } from './api';
 import { Button, Field, PageHeading } from './ui';
 import { decryptJournalPayload, encryptJournalPayload, type ClientCipher, type ClientJournalPayload } from './journalCrypto';
 import './journal.css';
@@ -26,7 +26,7 @@ interface Entry {
   updatedAt?: string;
 }
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => localDate();
 const blank = (date = today()): Entry => ({
   id: '', title: '', content: '', notes: '', date, tags: [], mood: '', attachments: [],
   aiConsent: false, clientEncrypted: false, locked: false,

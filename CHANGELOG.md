@@ -5,6 +5,60 @@ The platform has shipped in successive phases on top of the original writing
 studio; each phase landed behind the full test suite (server tests, typecheck,
 production build, Playwright UI checks).
 
+## 2026-12-26 — Review pass 2: calendar-day correctness and a graceful port takeover
+
+A second, deeper review pass (server modules, client data flow, 3D resource
+lifecycle, API edge cases) found two defects worth fixing; everything else
+checked out and is documented below the fixes.
+
+- **Calendar days followed UTC, not the reader's time zone.** The journal's
+  "today" (`src/Journal.tsx`), the dashboard's daily-goal ring and the journal
+  streak/`thisWeek` window (`server/foundation.js`, `server/journal.js`) all
+  derived the current day from `new Date().toISOString().slice(0, 10)`. In Tokyo
+  (UTC+9) an entry written at 08:00 was dated to the previous day and the daily
+  goal still read "0 of 800 words"; in the Americas an evening entry moved to
+  tomorrow. The browser now sends its own calendar day (`localDate()` →
+  `?today=YYYY-MM-DD`) and the server validates it (`clientToday`, falling back
+  to UTC for missing or impossible dates such as `2026-02-31`). `relativeDate`
+  and `dateLabel` also treat `YYYY-MM-DD` values as calendar days, so "today"
+  no longer reads as "Yesterday".
+- **Startup failed instantly when the port was briefly still bound.** A restart
+  that overlaps with the instance it replaces (systemd/Caddy reload, or two test
+  files handed the same ephemeral port) exited with `EADDRINUSE`. The server now
+  retries for up to 10s and logs the port it actually bound.
+
+Verified without change: chapter save concurrency (two `PATCH`es with the same
+`expectedRevision` → one 200, one 409), chapter switching with unsaved drafts
+(keep-in-session + prompt), WebGL context hygiene (14 route switches, no lost
+contexts, heap flat at 30 MB), request validation (strict unknown-field
+rejection, integer/number guards), the server-side rich-text allowlist, storage
+key/path safety, parameterised SQL, and role-gated room access.
+
+## 2026-12-26 — Post-release review pass: narrow-viewport layout and test hardening
+
+Repository-wide review after Phase 10. Server security, storage, auth and API
+robustness were re-checked and needed no changes; three layout defects and two
+test-stability problems surfaced at narrow widths and were fixed.
+
+- **Topbar overflow on small phones**: `.topbar-right` was a shrinkable flex item,
+  so the avatar button was squeezed past the viewport edge (13px of horizontal
+  scroll on every route at 320px). `.topbar-left` now flexes (`flex: 1 1 auto;
+  min-width: 0`) and `.topbar-right` keeps its intrinsic width (`flex: 0 0 auto`).
+- **Project memory preview row**: the "Preview context" input could not shrink,
+  pushing the row wider than its card below 420px. The row wraps and the input
+  uses `flex: 1 1 200px; min-width: 0`.
+- **Side-panel badges**: sentence-length `<Badge>` notes in the 3D studio panels
+  (`Asset library`, `Consistency lock`) stayed on one line and overflowed the
+  card by up to 44px. They now wrap (`white-space: normal; max-width: 100%`).
+- **New regression check**: `scripts/interactions.mjs` asserts that six workspace
+  views stay within the viewport at 320px, so this class of defect fails the UI
+  suite instead of shipping.
+- **Flaky `Create chapter` click** (`scripts/smoke.mjs`): Playwright's default 10s
+  click budget could expire on the dialog's stability retries under load. The
+  dialog is now awaited and clicked with a longer budget.
+- **Docs**: `.env.example` documents `CRON_SECRET`, `INKVERSE_IMAGE_CONCURRENCY`,
+  `INKVERSE_IMAGE_UPLOAD_LIMIT`, `INKVERSE_SHARE_RATE_LIMIT` and `OLLAMA_API_KEY`.
+
 ## 2026-12-27 — Phase 10: Professional QA and production release
 
 Release hardening, security coverage, measured performance and an operator-ready

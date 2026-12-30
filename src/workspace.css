@@ -92,7 +92,11 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px
 .mobile-nav-close { display: none !important; }
 .main-shell { margin-left: var(--sidebar-width); width: calc(100% - var(--sidebar-width)); }
 .topbar { position: sticky; top: 0; z-index: 20; height: 70px; padding: 0 30px; background: var(--sidebar); border-color: var(--border); }
-.topbar-left { gap: 13px; font-size: 12px; }
+.topbar-left { gap: 13px; font-size: 12px; flex: 1 1 auto; min-width: 0; }
+/* The right cluster (theme, notifications, avatar) must keep its intrinsic
+   width: letting it shrink squeezed the avatar and pushed it past the
+   viewport on 320px-wide phones. */
+.topbar-right { flex: 0 0 auto; }
 .breadcrumb-home { font-size: 12px; color: #99abc3; }
 .branch-switcher > button { color: #a8b8cf; font-size: 11px; min-height: 34px; }
 .global-search { position: relative; }
@@ -735,7 +739,10 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px
 
 @media (max-width: 400px) {
   .topbar-right { gap: 5px; }
-  .topbar-left { gap: 6px; }
+  .topbar-left { gap: 6px; min-width: 0; }
+  /* 320px-class phones: the right cluster (theme, bell, avatar) plus the story
+     title used to push the avatar 13px past the viewport edge. */
+  .topbar { padding: 0 10px; }
   .topbar-left > span:not(.topbar-divider) { max-width: 100px; }
   .breadcrumb-home { font-size: 11px; }
   .page-actions .button { padding: 8px 9px; }
@@ -822,8 +829,8 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px
 .memory-editor { padding: 18px; position: sticky; top: 16px; display: flex; flex-direction: column; gap: 10px; }
 .memory-pin { display: flex; gap: 8px; align-items: center; font-size: 13px; }
 .memory-preview { padding: 18px; margin-bottom: 6px; }
-.memory-preview-row { display: flex; gap: 10px; }
-.memory-preview-row input { flex: 1; }
+.memory-preview-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.memory-preview-row input { flex: 1 1 200px; min-width: 0; }
 .memory-used { list-style: none; padding: 0; margin: 12px 0 0; display: flex; flex-direction: column; gap: 8px; }
 .plot-toolbar { padding: 18px; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; align-items: end; margin-bottom: 14px; }
 .plot-toolbar-actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -857,6 +864,9 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px
 .studio3d-layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 18px; align-items: start; }
 .studio3d-main { min-width: 0; }
 .studio3d-side { display: grid; gap: 18px; }
+/* Side panels use badges for full-sentence notes; the global nowrap badge
+   rule pushed them past the card edge on narrow screens. */
+.studio3d-side .badge { white-space: normal; max-width: 100%; text-align: left; line-height: 1.55; }
 .scene-viewport { width: 100%; height: 480px; border-radius: 12px; overflow: hidden; background: #141926; touch-action: none; }
 .scene-viewport canvas { display: block; }
 .scene-viewport::after { content: ''; position: absolute; inset: 0; z-index: 2; pointer-events: none; background: radial-gradient(ellipse at 50% 42%, transparent 52%, rgba(9, 7, 18, 0.38) 82%, rgba(6, 4, 14, 0.62) 100%); }

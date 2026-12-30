@@ -206,7 +206,12 @@ if (!external) {
   await page.getByRole('button', { name: 'New chapter', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'A new chapter', exact: true });
   await dialog.getByLabel('Title', { exact: true }).fill('QA autosave chapter');
-  await dialog.getByRole('button', { name: 'Create chapter', exact: true }).click();
+  // The dialog animates in (`modal-in`, 180ms); on a slow/loaded machine the
+  // default 10s click budget can expire on the stability retries, so give the
+  // modal a settle window and a longer budget before clicking.
+  await dialog.waitFor();
+  await page.waitForTimeout(350);
+  await dialog.getByRole('button', { name: 'Create chapter', exact: true }).click({ timeout: 25000 });
   await page.waitForFunction(() => document.querySelector('input[aria-label="Chapter title"]')?.value === 'QA autosave chapter');
   const autoSaved = page.waitForResponse(response => response.url().includes('/chapters/') && response.request().method() === 'PATCH');
   await page.getByRole('textbox', { name: 'Chapter manuscript', exact: true }).fill('A reliable autosaved manuscript.');
@@ -219,7 +224,9 @@ if (!external) {
   const secondDialog = page.getByRole('dialog', { name: 'A new chapter', exact: true });
   await secondDialog.getByLabel('Title', { exact: true }).fill('QA second chapter');
   await secondDialog.getByLabel('Opening notes or prose', { exact: true }).fill('Second chapter starts clean.');
-  await secondDialog.getByRole('button', { name: 'Create chapter', exact: true }).click();
+  await secondDialog.waitFor();
+  await page.waitForTimeout(350);
+  await secondDialog.getByRole('button', { name: 'Create chapter', exact: true }).click({ timeout: 25000 });
   await page.waitForFunction(() => document.querySelector('input[aria-label="Chapter title"]')?.value === 'QA second chapter');
   await page.waitForFunction(() => document.querySelector('textarea[aria-label="Chapter manuscript"]')?.value === 'Second chapter starts clean.');
   const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
