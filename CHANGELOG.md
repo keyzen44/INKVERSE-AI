@@ -5,6 +5,31 @@ The platform has shipped in successive phases on top of the original writing
 studio; each phase landed behind the full test suite (server tests, typecheck,
 production build, Playwright UI checks).
 
+## 2026-12-26 — Post-release review pass: narrow-viewport layout and test hardening
+
+Repository-wide review after Phase 10. Server security, storage, auth and API
+robustness were re-checked and needed no changes; three layout defects and two
+test-stability problems surfaced at narrow widths and were fixed.
+
+- **Topbar overflow on small phones**: `.topbar-right` was a shrinkable flex item,
+  so the avatar button was squeezed past the viewport edge (13px of horizontal
+  scroll on every route at 320px). `.topbar-left` now flexes (`flex: 1 1 auto;
+  min-width: 0`) and `.topbar-right` keeps its intrinsic width (`flex: 0 0 auto`).
+- **Project memory preview row**: the "Preview context" input could not shrink,
+  pushing the row wider than its card below 420px. The row wraps and the input
+  uses `flex: 1 1 200px; min-width: 0`.
+- **Side-panel badges**: sentence-length `<Badge>` notes in the 3D studio panels
+  (`Asset library`, `Consistency lock`) stayed on one line and overflowed the
+  card by up to 44px. They now wrap (`white-space: normal; max-width: 100%`).
+- **New regression check**: `scripts/interactions.mjs` asserts that six workspace
+  views stay within the viewport at 320px, so this class of defect fails the UI
+  suite instead of shipping.
+- **Flaky `Create chapter` click** (`scripts/smoke.mjs`): Playwright's default 10s
+  click budget could expire on the dialog's stability retries under load. The
+  dialog is now awaited and clicked with a longer budget.
+- **Docs**: `.env.example` documents `CRON_SECRET`, `INKVERSE_IMAGE_CONCURRENCY`,
+  `INKVERSE_IMAGE_UPLOAD_LIMIT`, `INKVERSE_SHARE_RATE_LIMIT` and `OLLAMA_API_KEY`.
+
 ## 2026-12-27 — Phase 10: Professional QA and production release
 
 Release hardening, security coverage, measured performance and an operator-ready
