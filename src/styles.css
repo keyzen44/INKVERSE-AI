@@ -17,7 +17,7 @@
 :root { --radius-sm: 6px; --radius-md: 10px; --radius-lg: 12px; --shadow-card: 0 3px 10px #00000014; }
 
 /* Hobby demo notice: permanent and deliberately visible. */
-.demo-banner{position:fixed;left:16px;bottom:16px;z-index:140;pointer-events:none;display:flex;flex-direction:column;gap:5px;max-width:390px;padding:12px 14px;border:1px solid #8a6538;border-radius:9px;background:#2b2117f2;color:#f3d9b4;box-shadow:0 10px 34px #0007;font-size:11px;line-height:1.55;backdrop-filter:blur(8px)}
-.demo-banner strong{font-size:9px;letter-spacing:.9px;color:#f0b875}
+.demo-banner{position:fixed;left:16px;bottom:16px;z-index:140;pointer-events:auto;display:flex;flex-direction:column;gap:5px;max-width:390px;padding:12px 48px 12px 14px;border:1px solid #8a6538;border-radius:9px;background:#2b2117f2;color:#f3d9b4;box-shadow:0 10px 34px #0007;font-size:11px;line-height:1.55;backdrop-filter:blur(8px)}
+.demo-banner-close{position:absolute;top:7px;right:8px;z-index:2;display:grid;place-items:center;width:28px;height:28px;padding:0;border:1px solid #a77c4b;border-radius:6px;background:#3a2b1d;color:#ffe3bd;font-size:22px;line-height:1;cursor:pointer;pointer-events:auto}.demo-banner-close:hover{background:#59402a;border-color:#d2a36a;color:#fff}.demo-banner-close:focus-visible{outline:2px solid #f0b875;outline-offset:2px}.demo-banner-close span{color:inherit;font-size:22px;line-height:1}.demo-banner strong{font-size:9px;letter-spacing:.9px;color:#f0b875}
 .demo-banner span{color:#e0c5a1}
-@media(max-width:700px){.demo-banner{left:10px;right:10px;bottom:10px;max-width:none;padding:10px 12px;font-size:10px}}
+@media(max-width:700px){.demo-banner{left:10px;right:10px;bottom:10px;max-width:none;padding:10px 42px 10px 12px;font-size:10px}}

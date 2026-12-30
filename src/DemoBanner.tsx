@@ -12,7 +12,7 @@ function wasDismissed() {
 }
 
 /**
- * A clear, dismissible notice whenever /api/health reports demo mode.
+ * A dismissible notice whenever /api/health reports demo mode.
  * Dismissing it only hides the notice for this browser tab's session.
  */
 export default function DemoBanner() {
@@ -29,7 +29,7 @@ export default function DemoBanner() {
     try {
       window.sessionStorage.setItem(DISMISS_KEY, '1');
     } catch {
-      // The close action still works for this render if storage is unavailable.
+      // Dismissal still works for the current render if storage is unavailable.
     }
     setDismissed(true);
     setDemo(false);
@@ -38,38 +38,15 @@ export default function DemoBanner() {
   if (!demo || dismissed) return null;
 
   return (
-    <aside
-      className="demo-banner"
-      role="status"
-      aria-live="polite"
-      style={{ position: 'relative', paddingRight: 44 }}
-    >
+    <aside className="demo-banner" role="status" aria-live="polite">
       <button
         type="button"
         className="demo-banner-close"
         onClick={dismiss}
-        aria-label="Dismiss demo notice"
-        title="Dismiss"
-        style={{
-          position: 'absolute',
-          top: 10,
-          right: 12,
-          display: 'inline-flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          width: 30,
-          height: 30,
-          padding: 0,
-          border: 0,
-          borderRadius: 6,
-          background: 'transparent',
-          color: 'inherit',
-          fontSize: 26,
-          lineHeight: 1,
-          cursor: 'pointer',
-        }}
+        aria-label="Close demo notice"
+        title="Close"
       >
-        ×
+        <span aria-hidden="true">×</span>
       </button>
       <strong>HOBBY DEMO · BROWSER COPY, NOT CLOUD STORAGE</strong>
       <span>
