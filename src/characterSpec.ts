@@ -21,7 +21,7 @@ export interface CharacterSpecV2 {
   outfit: Array<{ slot: string; assetId: string; colorHex: string }>;
   hair: { assetId: string; colorHex: string };
   eyes: { colorHex: string; morphs: Record<string, number | string> };
-  style: { shader: string; outline: boolean };
+  style: { shader: string; outline: boolean; figureStyle?: string; outlineWidth?: number; realismPreset?: string; skinDetail?: number; eyeRealism?: number; hairRealism?: number; facialDetail?: number; materialRoughness?: number; lightingIntensity?: number; outlineStrength?: number };
   palette: PaletteEntry[];
 }
 
@@ -87,7 +87,12 @@ export function toCharacterSpec(p: DesignParams, characterName: string): Charact
     outfit,
     hair: { assetId: d.hairStyle, colorHex: d.hairColor, gradientHex: d.hairGradient === false ? d.hairColor : (d.hairHighlight || d.hairColor), volume: d.hairVolume ?? 1, fringe: d.hairFringe ?? 0.85 } as any,
     eyes: { colorHex: d.eyeColor, morphs: { eyeScale: d.eyeScale ?? 1, eyeSpacing: d.eyeSpacing ?? 1, eyeShape: d.eyeShape || 'round', eyeWidth: d.eyeWidth ?? 1.08, eyeAngle: d.eyeAngle ?? 0.05, irisSize: d.irisSize ?? 1, pupilShape: d.pupilShape || 'round', eyelashStyle: d.eyelashStyle || 'natural', browAngle: d.browAngle ?? 0, eyebrowColor: d.eyebrowColor || '' } },
-    style: { shader: d.styleShader || 'flat', outline: Boolean(d.styleOutline), outlineWidth: d.outlineWidth ?? 1, figureStyle: d.figureStyle || 'realistic' } as any,
+    style: {
+      shader: d.styleShader || 'flat', outline: Boolean(d.styleOutline), outlineWidth: d.outlineWidth ?? 1, figureStyle: d.figureStyle || 'realistic',
+      realismPreset: d.realismPreset || 'semi-realistic', skinDetail: d.skinDetail ?? 0.7, eyeRealism: d.eyeRealism ?? 0.8,
+      hairRealism: d.hairRealism ?? 0.72, facialDetail: d.facialDetail ?? 0.8, materialRoughness: d.materialRoughness ?? 0.58,
+      lightingIntensity: d.lightingIntensity ?? 1, outlineStrength: d.outlineStrength ?? 0.35,
+    } as any,
     palette: derivePalette(p),
   };
 }
@@ -123,6 +128,10 @@ export function fromCharacterSpec(input: any): Partial<DesignParams> {
     out.hairGradient = (hair as any).gradientHex.toLowerCase() !== String(hair.colorHex || '').toLowerCase();
   }
   if (typeof (style as any).outlineWidth === 'number') out.outlineWidth = (style as any).outlineWidth;
+  if (['classic-anime', 'semi-realistic', 'cinematic-anime', 'realistic-3d', 'stylized-game'].includes((style as any).realismPreset)) out.realismPreset = (style as any).realismPreset;
+  for (const key of ['skinDetail', 'eyeRealism', 'hairRealism', 'facialDetail', 'materialRoughness', 'lightingIntensity', 'outlineStrength']) {
+    if (Number.isFinite(Number((style as any)[key]))) out[key] = Number((style as any)[key]);
+  }
   if (typeof morphs.eyebrowColor === 'string') out.eyebrowColor = morphs.eyebrowColor;
   if ((style as any).figureStyle === 'anime' || (style as any).figureStyle === 'realistic' || (style as any).figureStyle === 'blocky') out.figureStyle = (style as any).figureStyle;
   if (Number.isFinite(Number(meta.heightCm))) out.height = Number(meta.heightCm) / 100;

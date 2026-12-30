@@ -35,13 +35,53 @@ if (await tt.count() && await tt.first().isChecked()) await tt.first().click();
 await page.evaluate(() => window.scrollTo(0, 0));
 await page.waitForTimeout(600);
 const view = page.locator('.scene-viewport');
-const shots = [['Front', 'front'], ['Profile', 'side'], ['Back', 'back'], ['Face close-up', 'face']];
-for (const [label, name] of shots) {
-  const btn = page.locator('.studio3d-bottombar button', { hasText: label });
-  if (await btn.count()) await btn.first().click();
-  await page.waitForTimeout(1900);
+// Camera chip order in the viewport bottom bar: front, profile, back, face,
+// three-quarter, top.
+const shots = [['front', 0], ['side', 1], ['threequarter', 4], ['face', 3]];
+for (const [name, index] of shots) {
+  const btn = page.locator('.studio3d-bottombar [aria-label="Camera views"] button').nth(index);
+  if (await btn.count()) await btn.click().catch(() => undefined);
+  await page.waitForTimeout(3400);
   await view.screenshot({ path: `docs/realism/${mode}-${name}.png` }).catch(e => console.log('shot fail', name, e.message));
   console.log('shot', mode, name);
 }
+// Full-body framing: same camera, taller viewport so the whole figure fits.
+await page.setViewportSize({ width: 1100, height: 1500 });
+await page.locator('.studio3d-bottombar [aria-label="Camera views"] button').nth(0).click().catch(() => undefined);
+await page.waitForTimeout(1900);
+await view.screenshot({ path: `docs/realism/${mode}-full.png` }).catch(e => console.log('shot fail full', e.message));
+console.log('shot', mode, 'full');
+
+// Preset audit: each realism preset must change the generated figure, not just
+// its labels. Counts come from the live figure graph in the page.
+await page.setViewportSize({ width: 1440, height: 1050 });
+const audit = await page.evaluate(async () => {
+  const read = () => {
+    const figure = window.__INKVERSE_STUDIO_FIGURE__;
+    if (!figure) return null;
+    const materials = new Map();
+    let meshes = 0, vertices = 0, hairCards = 0, outlines = 0;
+    figure.traverse(node => {
+      if (!node.isMesh) return;
+      meshes++;
+      vertices += node.geometry?.attributes?.position?.count || 0;
+      if (node.userData?.hairCard) hairCards++;
+      const type = node.material?.type || 'none';
+      if (type === 'MeshBasicMaterial') outlines++;
+      const key = `${type}:${node.material?.color?.getHexString?.() || ''}`;
+      materials.set(key, (materials.get(key) || 0) + 1);
+    });
+    return { meshes, vertices, hairCards, outlines, materialKinds: [...materials.keys()].sort() };
+  };
+  const out = {};
+  const chips = [...document.querySelectorAll('#char-sec-realism [aria-label="Realism preset"] button')];
+  for (const chip of chips) {
+    chip.click();
+    await new Promise(r => setTimeout(r, 1400));
+    out[chip.textContent.trim()] = read();
+  }
+  return out;
+});
+console.log(JSON.stringify(audit, null, 2));
 await browser.close();
 server.kill('SIGKILL');

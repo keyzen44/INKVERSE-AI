@@ -14,7 +14,8 @@ export function disposeObjectTree(root: any) {
     const materials = Array.isArray(node.material) ? node.material : node.material ? [node.material] : [];
     for (const material of materials) {
       for (const value of Object.values(material)) {
-        if ((value as any)?.isTexture) (value as any).dispose?.();
+        // Shared/cached procedural textures outlive a single figure rebuild.
+        if ((value as any)?.isTexture && !(value as any)?.userData?.shared) (value as any).dispose?.();
       }
       material.dispose?.();
     }

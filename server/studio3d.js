@@ -103,6 +103,10 @@ function flattenSpecV2(raw) {
   if (typeof style.outline === 'boolean') out.styleOutline = style.outline;
   if (['blocky', 'realistic', 'anime'].includes(style.figureStyle)) out.figureStyle = style.figureStyle;
   if (Number.isFinite(Number(style.outlineWidth))) out.outlineWidth = Number(style.outlineWidth);
+  if (['classic-anime', 'semi-realistic', 'cinematic-anime', 'realistic-3d', 'stylized-game'].includes(style.realismPreset)) out.realismPreset = style.realismPreset;
+  for (const key of ['skinDetail', 'eyeRealism', 'hairRealism', 'facialDetail', 'materialRoughness', 'lightingIntensity', 'outlineStrength']) {
+    if (Number.isFinite(Number(style[key]))) out[key] = Number(style[key]);
+  }
   if (Array.isArray(raw.outfit)) for (const item of raw.outfit) {
     if (!item || typeof item !== 'object') continue;
     const slot = String(item.slot || '');
@@ -155,6 +159,10 @@ export function cleanDesignParams(input) {
   if (SHADER_STYLES.includes(src.styleShader)) out.styleShader = src.styleShader;
   if (typeof src.styleOutline === 'boolean') out.styleOutline = src.styleOutline;
   if (Number.isFinite(Number(src.subdivisionLevel))) out.subdivisionLevel = Math.round(clampNum(src.subdivisionLevel, 0, 0, 3));
+  if (['classic-anime', 'semi-realistic', 'cinematic-anime', 'realistic-3d', 'stylized-game'].includes(src.realismPreset)) out.realismPreset = src.realismPreset;
+  for (const [key, lo, hi] of [['skinDetail', 0, 1], ['eyeRealism', 0, 1], ['hairRealism', 0, 1], ['facialDetail', 0, 1], ['materialRoughness', 0.2, 0.95], ['lightingIntensity', 0.4, 1.8], ['outlineStrength', 0, 1]]) {
+    if (Number.isFinite(Number(src[key]))) out[key] = clampNum(src[key], key === 'materialRoughness' ? 0.58 : 1, lo, hi);
+  }
   return out;
 }
 export const CAMERA_PRESETS = ['wide', 'medium', 'close-up', 'extreme-close-up', 'over-the-shoulder', 'high-angle', 'low-angle', 'custom'];
@@ -174,6 +182,8 @@ export const DESIGN_DEFAULTS = {
   mouthWidth: 1, mouthPosition: 0, earPosition: 0, earShape: 'round',
   hairVolume: 1, hairFringe: 0.85, hairGradient: true, torsoLength: 1, footScale: 1,
   sleeveColor: '#17181d', collarColor: '#17181d', outlineWidth: 1,
+  realismPreset: 'semi-realistic', skinDetail: 0.7, eyeRealism: 0.8, hairRealism: 0.72,
+  facialDetail: 0.8, materialRoughness: 0.58, lightingIntensity: 1, outlineStrength: 0.35,
 };
 
 export function defaultDesignFor(entity) {
@@ -549,7 +559,7 @@ export function attachStudio3d(app, store, storage = createStorage()) {
     });
   }));
 
-  const DESIGN_KEYS = ['height', 'build', 'skinTone', 'eyeColor', 'hairStyle', 'hairColor', 'outfitTop', 'outfitBottom', 'outfitColor', 'accentColor', 'pose', 'expression', 'accessories', 'lighting', 'headScale', 'breadth', 'materialFinish', 'poseJoints', 'ikTarget', 'noseSize', 'earSize', 'jawWidth', 'chinLength', 'eyeScale', 'armLength', 'legLength', 'muscle', 'roughness', 'metalness', 'skeletonPose', 'eyeSpacing', 'eyeShape', 'browThickness', 'lipFullness', 'cheekFullness', 'expressionIntensity', 'handScale', 'hairLength', 'hairHighlight', 'bangs', 'bottomColor', 'shoeColor', 'shoeStyle', 'backdrop', 'gloveColor', 'construction', 'figureStyle', 'mouthTopology', 'noseTopology', 'buildType', 'hipScale', 'age', 'styleShader', 'styleOutline', 'subdivisionLevel', 'blush', 'faceWidth', 'faceLength', 'jawSharpness', 'chinShape', 'foreheadHeight', 'eyeWidth', 'eyeAngle', 'irisSize', 'pupilShape', 'eyelashStyle', 'browAngle', 'eyebrowColor', 'nosePosition', 'noseShape', 'mouthWidth', 'mouthPosition', 'earPosition', 'earShape', 'hairVolume', 'hairFringe', 'hairGradient', 'torsoLength', 'footScale', 'sleeveColor', 'collarColor', 'outlineWidth'];
+  const DESIGN_KEYS = ['height', 'build', 'skinTone', 'eyeColor', 'hairStyle', 'hairColor', 'outfitTop', 'outfitBottom', 'outfitColor', 'accentColor', 'pose', 'expression', 'accessories', 'lighting', 'headScale', 'breadth', 'materialFinish', 'poseJoints', 'ikTarget', 'noseSize', 'earSize', 'jawWidth', 'chinLength', 'eyeScale', 'armLength', 'legLength', 'muscle', 'roughness', 'metalness', 'skeletonPose', 'eyeSpacing', 'eyeShape', 'browThickness', 'lipFullness', 'cheekFullness', 'expressionIntensity', 'handScale', 'hairLength', 'hairHighlight', 'bangs', 'bottomColor', 'shoeColor', 'shoeStyle', 'backdrop', 'gloveColor', 'construction', 'figureStyle', 'mouthTopology', 'noseTopology', 'buildType', 'hipScale', 'age', 'styleShader', 'styleOutline', 'subdivisionLevel', 'blush', 'faceWidth', 'faceLength', 'jawSharpness', 'chinShape', 'foreheadHeight', 'eyeWidth', 'eyeAngle', 'irisSize', 'pupilShape', 'eyelashStyle', 'browAngle', 'eyebrowColor', 'nosePosition', 'noseShape', 'mouthWidth', 'mouthPosition', 'earPosition', 'earShape', 'hairVolume', 'hairFringe', 'hairGradient', 'torsoLength', 'footScale', 'sleeveColor', 'collarColor', 'outlineWidth', 'realismPreset', 'skinDetail', 'eyeRealism', 'hairRealism', 'facialDetail', 'materialRoughness', 'lightingIntensity', 'outlineStrength'];
   app.put('/api/novels/:id/characters/:characterId/design', route((req, res) => {
     const { novel, branch } = branchOf(store, req);
     const character = findCharacter(branch.data, req.params.characterId);

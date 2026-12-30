@@ -16,6 +16,9 @@ import { skinMaterial, fabricMaterial, leatherMaterial, hairMaterial, plasticMat
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildAnimeFigure } from './animeFigure';
 
+/** Resting tilt of the realistic upper-lid pivot (a blink rotates it forward). */
+const LID_REST_X = -0.09;
+
 export interface DesignParams {
   height: number; build: number; skinTone: string; eyeColor: string;
   hairStyle: string; hairColor: string; outfitTop: string; outfitBottom: string;
@@ -48,6 +51,12 @@ export interface DesignParams {
   mouthWidth?: number; mouthPosition?: number; earPosition?: number; earShape?: string;
   hairVolume?: number; hairFringe?: number; hairGradient?: boolean; torsoLength?: number; footScale?: number;
   sleeveColor?: string; collarColor?: string; outlineWidth?: number;
+  /** Cinematic realism layer (additive): one preset plus independently
+   * adjustable material/geometry detail. These select PBR materials, facial
+   * density, hair cards, eye construction and outline weight in the anime
+   * renderer; they are not cosmetic labels. */
+  realismPreset?: string; skinDetail?: number; eyeRealism?: number; hairRealism?: number;
+  facialDetail?: number; materialRoughness?: number; lightingIntensity?: number; outlineStrength?: number;
 }
 
 export const FALLBACK_DESIGN: DesignParams = {
@@ -65,6 +74,8 @@ export const FALLBACK_DESIGN: DesignParams = {
   mouthWidth: 1, mouthPosition: 0, earPosition: 0, earShape: 'round',
   hairVolume: 1, hairFringe: 0.85, hairGradient: true, torsoLength: 1, footScale: 1,
   sleeveColor: '#17181d', collarColor: '#17181d', outlineWidth: 1,
+  realismPreset: 'semi-realistic', skinDetail: 0.7, eyeRealism: 0.8, hairRealism: 0.72,
+  facialDetail: 0.8, materialRoughness: 0.58, lightingIntensity: 1, outlineStrength: 0.35,
 };
 
 /** Material finishes (mirrors sceneKit.MATERIAL_FINISHES values). */
@@ -588,7 +599,10 @@ export function buildFigure(THREE: any, design: DesignParams): any {
       g.rotateX(Math.PI / 2);
       return g;
     };
-    const eyeMeshesR: any[] = [];
+    // Blink is applied to the whole eye group (sclera + iris + pupil + lids),
+    // not just the eyeball: squashing the sclera alone left the iris/pupil
+    // domes floating at full size over a collapsed white.
+    const eyeGroupsR: any[] = [];
     const browMeshesR: any[] = [];
     const lidPivots: any[] = [];
     const erBase = headR * 0.115 * eyeScale * (femF ? 1.28 : 1);
@@ -604,7 +618,7 @@ export function buildFigure(THREE: any, design: DesignParams): any {
       eyeball.scale.copy(eyeScaleV);
       eyeball.userData.feature = 'eye';
       eyeGroup.add(eyeball);
-      eyeMeshesR.push(eyeball);
+      eyeGroupsR.push(eyeGroup);
       const limbal = new THREE.Mesh(eyeCapGeo(er * 1.012, isAnimeEye ? 0.78 : 0.66), limbalMat);
       limbal.scale.copy(eyeScaleV);
       eyeGroup.add(limbal);
@@ -626,7 +640,12 @@ export function buildFigure(THREE: any, design: DesignParams): any {
       }
       // Upper eyelid on a pivot (blink rotates it down); lower lid shelf.
       const lidPivot = new THREE.Group();
-      lidPivot.rotation.x = -0.09;
+      lidPivot.rotation.x = LID_REST_X;
+      // The studio render loop blinks lids either by sliding a shutter
+      // (userData.openY, anime figure) or by rotating the lid shell down
+      // over the eye (blinkMode 'rotate', realistic figure).
+      lidPivot.userData.blinkMode = 'rotate';
+      lidPivot.userData.restX = LID_REST_X;
       const lid = new THREE.Mesh(new THREE.SphereGeometry(er * 1.07, 16, 12), skin);
       lid.scale.set(esxR * 1.12, Math.max(0.28, esyR * (isAnimeEye ? 0.34 : 0.66)), 0.95);
       lid.position.set(0, er * (isAnimeEye ? 0.72 : 0.43), er * 0.1);
@@ -752,7 +771,7 @@ export function buildFigure(THREE: any, design: DesignParams): any {
       helix.scale.set(1, 1.25, 0.7);
       head.add(helix);
     }
-    figure.userData.faceParts = { eyes: eyeMeshesR, brows: browMeshesR, mouth: mouthGroup, eyelids: lidPivots, eyeBaseY: eyeMeshesR.map(e => e.scale.y) };
+    figure.userData.faceParts = { eyes: eyeGroupsR, brows: browMeshesR, mouth: mouthGroup, eyelids: lidPivots, eyeBaseY: eyeGroupsR.map(e => e.scale.y) };
   } else {
   const eyeMat = mat(THREE, d.eyeColor, false, finish, tune);
   const eyeSpacingF = Math.max(0.8, Math.min(1.25, Number(d.eyeSpacing) || 1));
@@ -899,9 +918,12 @@ export function buildFigure(THREE: any, design: DesignParams): any {
   if ((d.styleShader || 'flat') === 'toon' && d.styleOutline) {
     const outlines: any[] = [];
     figure.traverse((node: any) => { if (node.isMesh && node.geometry) outlines.push(node); });
+    // Outline strength drives the hull inflation (it used to be ignored here, so
+    // the slider behaved as an on/off switch on the realistic figure).
+    const hullScale = 1.005 + Math.max(0, Math.min(1, Number(d.outlineStrength ?? 0.35))) * 0.05;
     for (const mesh of outlines) {
       const hull = new THREE.Mesh(mesh.geometry, new THREE.MeshBasicMaterial({ color: 0x14151a, side: THREE.BackSide }));
-      hull.scale.setScalar(1.035);
+      hull.scale.setScalar(hullScale);
       hull.userData.noExport = true;
       hull.userData.outline = true;
       hull.raycast = () => {};

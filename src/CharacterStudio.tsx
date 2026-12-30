@@ -47,7 +47,23 @@ const TOPOLOGY_OPTIONS = [
 const BUILD_TYPE_OPTIONS = ['neutral', 'lean', 'athletic', 'feminine', 'curvy', 'heavy'];
 const EXPRESSIONS = ['neutral', 'smile', 'happy', 'serious', 'fierce', 'angry', 'sad', 'surprised', 'confused', 'nervous', 'determined', 'tired', 'embarrassed'];
 const EXPRESSION_LABELS: Record<string, string> = { neutral: 'Neutral', smile: 'Smiling', happy: 'Happy', serious: 'Serious', fierce: 'Fierce', angry: 'Angry', sad: 'Sad', surprised: 'Surprised', confused: 'Confused', nervous: 'Nervous', determined: 'Determined', tired: 'Tired', embarrassed: 'Embarrassed' };
-const LIGHTINGS = ['studio', 'warm', 'noir', 'daylight', 'moonlit'];
+const LIGHTING_OPTIONS = [
+  { id: 'studio', label: 'Studio' },
+  { id: 'cinematic', label: 'Cinematic' },
+  { id: 'daylight', label: 'Daylight' },
+  { id: 'sunset', label: 'Sunset' },
+  { id: 'night', label: 'Night' },
+  { id: 'anime', label: 'Anime Illustration' },
+] as const;
+const LIGHTINGS = LIGHTING_OPTIONS.map(x => x.id);
+const LIGHTING_ALIASES: Record<string, string> = { warm: 'sunset', noir: 'night', moonlit: 'night' };
+const REALISM_PRESETS = [
+  { id: 'classic-anime', label: 'Classic Anime', note: 'Cel bands, graphic eyes and a crisp outline.' },
+  { id: 'semi-realistic', label: 'Semi-Realistic Anime', note: 'PBR skin and cloth, hair cards, soft outline.' },
+  { id: 'cinematic-anime', label: 'Cinematic Anime', note: 'Full material detail, strong three-point light, fine outline.' },
+  { id: 'realistic-3d', label: 'Realistic 3D', note: 'No cel outline; densest face, eyes and hair cards.' },
+  { id: 'stylized-game', label: 'Stylized Game Character', note: 'Game-friendly PBR with a readable silhouette.' },
+] as const;
 const ACCESSORIES = ['glasses', 'hat', 'earring', 'earrings', 'necklace', 'cloak', 'sword', 'headphones', 'gloves', 'belt', 'bracelet'];
 const TOPS = ['sleeveless', 'shirt', 'hoodie', 'jacket', 'dress', 'tunic', 'armor', 'robe'];
 const BOTTOMS = ['cargo', 'jeans', 'trousers', 'shorts', 'skirt', 'leggings', 'formal', 'fantasy'];
@@ -58,7 +74,7 @@ const BACKDROPS = [
   { id: '#0f2a26', label: 'Deep teal' }, { id: '#0c0e14', label: 'Noir' }, { id: '#8b93a5', label: 'Light grey' },
 ];
 const STUDIO_PRESETS: { id: string; name: string; blurb: string; params: Partial<DesignParams> }[] = [
-  { id: 'silver-amber-studio', name: 'Silver-Gray · Amber Eyes', blurb: 'The studio reference: layered silver-gray hair with a side-parted fringe, golden-amber anime eyes, white raglan tee with black sleeves and collar, loose black cargo trousers, black sneakers with pale soles.', params: { figureStyle: 'anime', styleShader: 'toon', styleOutline: true, outlineWidth: 1.1, height: 1.78, build: 3, buildType: 'athletic', skinTone: '#f0d2b8', eyeColor: '#d99a2b', hairStyle: 'layered', hairColor: '#b7bcc6', hairHighlight: '#e6e8ee', hairGradient: true, hairLength: 1.12, hairVolume: 1.02, hairFringe: 0.9, bangs: true, faceWidth: 1, faceLength: 1.02, jawSharpness: 0.55, jawWidth: 0.94, chinLength: 1.05, cheekFullness: 0.92, foreheadHeight: 1.02, eyeScale: 1.12, eyeSpacing: 1, eyeWidth: 1.14, eyeAngle: 0.07, eyeShape: 'almond', irisSize: 1.08, pupilShape: 'round', eyelashStyle: 'natural', browThickness: 0.75, browAngle: 0.05, noseSize: 0.55, nosePosition: 0, noseShape: 'small', mouthWidth: 0.92, mouthPosition: 0, lipFullness: 0.82, earSize: 0.9, earPosition: 0, outfitTop: 'shirt', outfitBottom: 'cargo', outfitColor: '#f2f1ec', sleeveColor: '#16171b', collarColor: '#16171b', bottomColor: '#202127', shoeStyle: 'sneakers', shoeColor: '#16171b', accentColor: '#c9a45c', pose: 'relaxed', expression: 'serious', expressionIntensity: 0.7, accessories: [], lighting: 'studio', backdrop: '#31343f' } },
+  { id: 'silver-amber-studio', name: 'Silver-Gray · Amber Eyes', blurb: 'The studio reference: layered silver-gray hair with a side-parted fringe, golden-amber anime eyes, white raglan tee with black sleeves and collar, loose black cargo trousers, black sneakers with pale soles.', params: { figureStyle: 'anime', styleShader: 'toon', styleOutline: true, realismPreset: 'semi-realistic', skinDetail: 0.78, eyeRealism: 0.9, hairRealism: 0.84, facialDetail: 0.9, materialRoughness: 0.56, lightingIntensity: 1.08, outlineStrength: 0.3, outlineWidth: 1.1, height: 1.78, build: 3, buildType: 'athletic', skinTone: '#f0d2b8', eyeColor: '#d99a2b', hairStyle: 'layered', hairColor: '#b7bcc6', hairHighlight: '#e6e8ee', hairGradient: true, hairLength: 1.12, hairVolume: 1.02, hairFringe: 0.9, bangs: true, faceWidth: 1, faceLength: 1.02, jawSharpness: 0.55, jawWidth: 0.94, chinLength: 1.05, cheekFullness: 0.92, foreheadHeight: 1.02, eyeScale: 1.12, eyeSpacing: 1, eyeWidth: 1.14, eyeAngle: 0.07, eyeShape: 'almond', irisSize: 1.08, pupilShape: 'round', eyelashStyle: 'natural', browThickness: 0.75, browAngle: 0.05, noseSize: 0.55, nosePosition: 0, noseShape: 'small', mouthWidth: 0.92, mouthPosition: 0, lipFullness: 0.82, earSize: 0.9, earPosition: 0, outfitTop: 'shirt', outfitBottom: 'cargo', outfitColor: '#f2f1ec', sleeveColor: '#16171b', collarColor: '#16171b', bottomColor: '#202127', shoeStyle: 'sneakers', shoeColor: '#16171b', accentColor: '#c9a45c', pose: 'relaxed', expression: 'serious', expressionIntensity: 0.7, accessories: [], lighting: 'studio', backdrop: '#31343f' } },
   { id: 'gothic-streetwear', name: 'Gothic Streetwear', blurb: 'The reference look: short layered black hair, headphones, sleeveless top, cargo pants, platform shoes.', params: { height: 1.68, build: 2, headScale: 1.08, eyeScale: 1.18, skinTone: '#f3d5b8', eyeColor: '#4a3560', hairStyle: 'layered', hairColor: '#14100e', outfitTop: 'sleeveless', outfitBottom: 'cargo', outfitColor: '#17181d', bottomColor: '#26282f', shoeStyle: 'platform', shoeColor: '#101114', accentColor: '#8e2f26', pose: 'relaxed', expression: 'serious', expressionIntensity: 0.7, accessories: ['headphones', 'gloves', 'belt'], lighting: 'studio', backdrop: '#4b3f63' } },
   { id: 'fantasy-warrior', name: 'Fantasy Warrior', blurb: 'Armoured hero with cloak and sword.', params: { height: 1.86, build: 4, muscle: 0.5, hairStyle: 'short', hairColor: '#4a3220', outfitTop: 'armor', outfitBottom: 'trousers', outfitColor: '#5a4632', accentColor: '#c9a45c', shoeStyle: 'boots', pose: 'heroic', expression: 'serious', accessories: ['cloak', 'sword', 'belt'], lighting: 'warm' } },
   { id: 'cyberpunk', name: 'Cyberpunk Character', blurb: 'Neon-streaked hair, jacket, metallic accents.', params: { height: 1.74, build: 2, hairStyle: 'short', hairColor: '#23202e', hairHighlight: '#35e0d0', outfitTop: 'jacket', outfitBottom: 'jeans', outfitColor: '#1d2440', bottomColor: '#1a2033', accentColor: '#35e0d0', shoeStyle: 'sneakers', shoeColor: '#2a2f45', materialFinish: 'glossy', expression: 'serious', accessories: ['glasses'], lighting: 'noir' } },
@@ -76,13 +92,112 @@ const EYE_COLORS = ['#4a3521', '#2e4a3a', '#33506b', '#6b4a2f', '#555b66', '#7a4
 
 /** Release Three.js GPU allocations before replacing generated or imported models. */
 
-const LIGHT_SETUPS: Record<string, { bg: string; key: number; fill: number; rim: number }> = {
-  studio: { bg: '#232733', key: 1.7, fill: 0.7, rim: 0.9 },
-  warm: { bg: '#33241d', key: 1.5, fill: 0.55, rim: 0.7 },
-  noir: { bg: '#0c0e14', key: 2.1, fill: 0.12, rim: 1.1 },
-  daylight: { bg: '#7fa8c9', key: 1.9, fill: 1.0, rim: 0.5 },
-  moonlit: { bg: '#101a33', key: 1.1, fill: 0.3, rim: 1.2 },
+type LightSetup = {
+  bg: string; key: number; fill: number; rim: number;
+  keyColor: string; fillColor: string; rimColor: string;
+  keyPos: [number, number, number]; fillPos: [number, number, number]; rimPos: [number, number, number];
+  hemiSky: string; hemiGround: string; hemi: number; exposure: number; env: number;
+  /** CC0 Poly Haven HDRI used for image-based lighting (`public/assets/hdri`). */
+  hdri: string;
+  /** Y rotation (radians) applied to the environment so the key side reads right. */
+  envRotation: number;
 };
+const LIGHT_SETUPS: Record<string, LightSetup> = {
+  studio: {
+    bg: '#232733', key: 1.55, fill: 0.42, rim: 0.95,
+    keyColor: '#fff2e2', fillColor: '#bcd4ff', rimColor: '#c9a6ff',
+    keyPos: [4.3, 4.5, 2.9], fillPos: [-4.2, 2.4, 3.2], rimPos: [-2.4, 3.4, -4.6],
+    hemiSky: '#dfe8ff', hemiGround: '#2c2620', hemi: 0.16, exposure: 0.98, env: 0.62,
+    hdri: 'monochrome_studio_02_1k.hdr', envRotation: 0.6,
+  },
+  cinematic: {
+    bg: '#12141b', key: 1.85, fill: 0.24, rim: 1.3,
+    keyColor: '#ffe1bf', fillColor: '#7f9dff', rimColor: '#ff9b6b',
+    keyPos: [3.8, 4.6, 3.4], fillPos: [-4.5, 2.0, 2.4], rimPos: [-2.8, 3.6, -4.8],
+    hemiSky: '#8fa3c8', hemiGround: '#1b1714', hemi: 0.1, exposure: 1.0, env: 0.42,
+    hdri: 'ferndale_studio_04_1k.hdr', envRotation: 2.4,
+  },
+  daylight: {
+    bg: '#9bb8cf', key: 1.6, fill: 0.6, rim: 0.45,
+    keyColor: '#fffaf0', fillColor: '#d8e9ff', rimColor: '#ffe8cf',
+    keyPos: [3.5, 5.8, 3.6], fillPos: [-3.8, 3.0, 2.8], rimPos: [-1.8, 3.8, -4.2],
+    hemiSky: '#e8f3ff', hemiGround: '#66705c', hemi: 0.22, exposure: 0.92, env: 0.72,
+    hdri: 'blouberg_sunrise_2_1k.hdr', envRotation: 0.4,
+  },
+  sunset: {
+    bg: '#4b2d2b', key: 1.7, fill: 0.32, rim: 1.15,
+    keyColor: '#ffb46d', fillColor: '#627cff', rimColor: '#ff6f47',
+    keyPos: [4.2, 3.2, 2.6], fillPos: [-4.0, 2.2, 3.0], rimPos: [-2.2, 3.2, -4.4],
+    hemiSky: '#ffb77c', hemiGround: '#24182a', hemi: 0.18, exposure: 1.0, env: 0.6,
+    hdri: 'venice_sunset_1k.hdr', envRotation: -0.6,
+  },
+  night: {
+    bg: '#0b1020', key: 1.15, fill: 0.28, rim: 1.4,
+    keyColor: '#9db6ff', fillColor: '#435a9e', rimColor: '#65c4ff',
+    keyPos: [3.2, 4.4, 3.8], fillPos: [-4.0, 2.0, 2.6], rimPos: [-2.4, 3.0, -4.8],
+    hemiSky: '#6d86c8', hemiGround: '#080b16', hemi: 0.12, exposure: 1.16, env: 0.55,
+    hdri: 'moonless_golf_1k.hdr', envRotation: 0.9,
+  },
+  anime: {
+    bg: '#3b2c4f', key: 1.45, fill: 0.55, rim: 0.85,
+    keyColor: '#fff1dc', fillColor: '#b9d8ff', rimColor: '#ff9ad5',
+    keyPos: [3.0, 5.0, 4.0], fillPos: [-3.8, 2.6, 3.2], rimPos: [-2.2, 3.6, -4.2],
+    hemiSky: '#f0e6ff', hemiGround: '#35283f', hemi: 0.16, exposure: 0.95, env: 0.55,
+    hdri: 'monochrome_studio_02_1k.hdr', envRotation: 3.1,
+  },
+};
+LIGHT_SETUPS.warm = LIGHT_SETUPS.sunset;
+LIGHT_SETUPS.noir = LIGHT_SETUPS.night;
+LIGHT_SETUPS.moonlit = LIGHT_SETUPS.night;
+
+/** Height (radians) the realistic lid shell swings through to shut the eye. */
+const LID_CLOSE_X = 0.9;
+
+/**
+ * Applies a blink to one upper-lid pivot. Two lid constructions exist:
+ * the anime figure slides a shutter down over the aperture (`userData.openY`
+ * is the open height), the realistic figure rotates a lid shell on a pivot
+ * (`userData.blinkMode === 'rotate'`, rest tilt in `userData.restX`).
+ */
+function blinkLid(lid: any, closed: number) {
+  if (!lid) return;
+  if (lid.userData?.blinkMode === 'rotate') {
+    lid.rotation.x = (Number(lid.userData?.restX) || 0) + closed * LID_CLOSE_X;
+    lid.position.y = 0;
+    return;
+  }
+  lid.rotation.x = 0;
+  lid.position.y = (Number(lid.userData?.openY) || 0) * (1 - closed);
+}
+
+/**
+ * CC0 Poly Haven HDRIs from `public/assets/hdri`, baked to PMREM once per file and
+ * cached for the life of the page. Real image-based lighting gives the PBR
+ * materials actual reflections instead of the procedural room probe; the
+ * procedural probe stays as the offline fallback.
+ */
+const HDRI_ENV_CACHE = new Map<string, any>();
+const HDRI_ENV_PENDING = new Map<string, Promise<any>>();
+async function loadHdriEnvironment(THREE: any, renderer: any, file: string) {
+  const url = `/assets/hdri/${file}`;
+  const cached = HDRI_ENV_CACHE.get(url);
+  if (cached) return cached;
+  const pending = HDRI_ENV_PENDING.get(url);
+  if (pending) return pending;
+  const promise = (async () => {
+    const { HDRLoader } = await import('three/addons/loaders/HDRLoader.js');
+    const texture = await new HDRLoader().loadAsync(url);
+    texture.mapping = THREE.EquirectangularReflectionMapping;
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const env = pmrem.fromEquirectangular(texture).texture;
+    pmrem.dispose();
+    texture.dispose();
+    HDRI_ENV_CACHE.set(url, env);
+    return env;
+  })().catch(error => { HDRI_ENV_PENDING.delete(url); throw error; });
+  HDRI_ENV_PENDING.set(url, promise);
+  return promise;
+}
 
 export default function CharacterStudioPage() {
   const { story, toast, mutate } = useApp();
@@ -357,17 +472,32 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
   const rebuildFigure = useCallback(() => {
     const refs = sceneRef.current;
     if (!refs) return;
-    const setup = LIGHT_SETUPS[paramsRef.current.lighting] || LIGHT_SETUPS.studio;
+    const lightingKey = LIGHTING_ALIASES[paramsRef.current.lighting] || paramsRef.current.lighting;
+    const setup = LIGHT_SETUPS[lightingKey] || LIGHT_SETUPS.studio;
+    const lightBoost = Math.max(0.4, Math.min(1.8, Number(paramsRef.current.lightingIntensity) || 1));
     refs.scene.background = new refs.THREE.Color(paramsRef.current.backdrop || setup.bg);
-    if (paramsRef.current.backdrop && refs.ground) { refs.ground.material.color.set(paramsRef.current.backdrop); refs.ground.material.color.offsetHSL(0, 0, -0.05); }
-    refs.key.intensity = setup.key;
-    refs.fill.intensity = setup.fill;
-    refs.rim.intensity = setup.rim;
+    if (refs.ground) {
+      refs.ground.material.color.set(paramsRef.current.backdrop || setup.bg);
+      refs.ground.material.color.offsetHSL(0, 0, paramsRef.current.backdrop ? -0.05 : -0.12);
+    }
+    refs.key.color.set(setup.keyColor); refs.fill.color.set(setup.fillColor); refs.rim.color.set(setup.rimColor);
+    refs.key.intensity = setup.key * lightBoost;
+    refs.fill.intensity = setup.fill * lightBoost;
+    refs.rim.intensity = setup.rim * lightBoost;
+    refs.key.position.set(...setup.keyPos); refs.fill.position.set(...setup.fillPos); refs.rim.position.set(...setup.rimPos);
+    if (refs.hemi) {
+      refs.hemi.color.set(setup.hemiSky); refs.hemi.groundColor.set(setup.hemiGround);
+      refs.hemi.intensity = setup.hemi * lightBoost;
+    }
+    if (refs.renderer) refs.renderer.toneMappingExposure = setup.exposure * (0.92 + lightBoost * 0.08);
+    if (refs.scene) refs.scene.environmentIntensity = setup.env * (0.8 + lightBoost * 0.2);
+    if (refs.setEnvironment) refs.setEnvironment(setup);
     if (modelImportedRef.current) return; // an imported GLB stays until explicitly cleared
     disposeObjectTree(refs.figureGroup);
     const figure = buildFigure(refs.THREE, paramsRef.current);
     refs.figureGroup.add(figure);
     figureRef.current = figure;
+    (window as any).__INKVERSE_STUDIO_FIGURE__ = figure;
     setFigureTick(t => t + 1);
     const joints = figure.userData?.joints || {};
     const base = new Map<string, { x: number; y: number; z: number }>();
@@ -380,7 +510,18 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
     refs.renderOnce?.();
   }, []);
 
-  useEffect(() => { rebuildFigure(); }, [params, rebuildFigure]);
+  // Every slider pushes a new params object per input event; rebuilding the
+  // procedural figure (190 hair cards + SSS materials) on each one janks the
+  // drag. Coalesce to at most one rebuild per frame — rebuildFigure reads
+  // paramsRef, so the newest values always win.
+  const rebuildRafRef = useRef(0);
+  useEffect(() => {
+    if (rebuildRafRef.current) return;
+    rebuildRafRef.current = requestAnimationFrame(() => {
+      rebuildRafRef.current = 0;
+      rebuildFigure();
+    });
+  }, [params, rebuildFigure]);
 
   useEffect(() => {
     let disposed = false;
@@ -412,8 +553,19 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
       const bgTex = new THREE.CanvasTexture(bgCanvas);
       bgTex.colorSpace = THREE.SRGBColorSpace;
       scene.background = bgTex;
-      // Image-based lighting from a procedural room environment (no HDRI assets):
-      // believable PBR reflections/ambient separation for skin, fabric, metal.
+      // Image-based lighting. A procedural room probe is set immediately so the
+      // first frame is never unlit, then replaced by the CC0 HDRI of the active
+      // preset (public/assets/hdri, Poly Haven CC0).
+      const setEnvironment = (setup: LightSetup) => {
+        const apply = (env: any) => {
+          if (disposed) return;
+          scene.environment = env;
+          scene.environmentIntensity = setup.env * (0.8 + Math.max(0.4, Math.min(1.8, Number(paramsRef.current.lightingIntensity) || 1)) * 0.2);
+          scene.environmentRotation.set(0, setup.envRotation, 0);
+          renderer.render(scene, camera);
+        };
+        loadHdriEnvironment(THREE, renderer, setup.hdri).then(apply).catch(() => undefined);
+      };
       try {
         const { RoomEnvironment } = await import('three/addons/environments/RoomEnvironment.js');
         const pmrem = new THREE.PMREMGenerator(renderer);
@@ -438,7 +590,8 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
       fill.position.set(-4, 2, 3);
       const rim = new THREE.DirectionalLight(0xc084fc, 1.15);
       rim.position.set(-2.5, 3.2, -4.5);
-      scene.add(key, fill, rim, new THREE.HemisphereLight(0xdfe8ff, 0x2c2620, 0.25));
+      const hemi = new THREE.HemisphereLight(0xdfe8ff, 0x2c2620, 0.25);
+      scene.add(key, fill, rim, hemi);
       const floorCanvas = document.createElement('canvas');
       floorCanvas.width = 256; floorCanvas.height = 256;
       const floorCtx = floorCanvas.getContext('2d')!;
@@ -459,7 +612,7 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
       let composer: any = null;
       let postEnabled = false;
       const renderFrame = () => { if (postEnabled && composer) composer.render(); else renderer.render(scene, camera); };
-      sceneRef.current = { THREE, scene, camera, renderer, controls, key, fill, rim, figureGroup, ground, renderFrame,
+      sceneRef.current = { THREE, scene, camera, renderer, controls, key, fill, rim, hemi, figureGroup, ground, renderFrame, setEnvironment,
         renderOnce: () => { controls.update(); renderer.render(scene, camera); },
         setRenderQuality: (profile: string) => {
           const b = profileBudget(profile as any);
@@ -477,7 +630,10 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
       setSceneReady(true);
       rebuildFigure();
       let raf = 0;
-      const clock = new THREE.Clock();
+      // three 0.188 deprecates Clock in favour of Timer; connect() keeps deltas
+      // small when the tab was hidden, and reset() replaces Clock#start().
+      const clock = new THREE.Timer();
+      clock.connect(document);
       let viewportVisible = true;
       const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       // Post-processing: composer created once, enabled on High/Ultra profiles:
@@ -498,12 +654,21 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
           composer.setSize(mount.clientWidth, mount.clientHeight);
           postEnabled = ['high', 'ultra'].includes(effectiveProfile());
         } catch { composer = null; postEnabled = false; }
-      const renderOnce = () => { controls.update(); renderFrame(); };
+      // controls.update() re-dispatches 'change', so on the reduced-motion path
+      // (where this is the 'change' handler) the nested call recursed until the
+      // stack blew and the frame was never drawn. Guard re-entrancy.
+      let renderingOnChange = false;
+      const renderOnce = () => {
+        if (renderingOnChange) return;
+        renderingOnChange = true;
+        try { controls.update(); renderFrame(); } finally { renderingOnChange = false; }
+      };
       let elapsed = 0;
       const loop = () => {
         if (!viewportVisible) { raf = 0; return; }
         raf = requestAnimationFrame(loop);
         perfFramesRef.current++;
+        clock.update(performance.now());
         const delta = Math.min(clock.getDelta(), 0.05);
         elapsed += delta;
         modelMixerRef.current?.update(delta);
@@ -524,9 +689,13 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
           }
           if (figureRef.current) { figureRef.current.position.y = baseFigureRef.current.y; figureRef.current.rotation.x = baseFigureRef.current.rx; figureRef.current.rotation.z = baseFigureRef.current.rz ?? 0; }
           if (faceParts) {
-            faceParts.eyes?.forEach((eye: any, i: number) => { if (eye) eye.scale.y = faceParts.eyeBaseY?.[i] ?? eye.scale.y; });
+            faceParts.eyes?.forEach((eye: any, i: number) => {
+              if (!eye) return;
+              eye.scale.y = faceParts.realisticEyes ? 1 : (faceParts.eyeBaseY?.[i] ?? eye.scale.y);
+              eye.rotation.y = 0; eye.rotation.x = 0;
+            });
             if (faceParts.mouth) faceParts.mouth.scale.set(1, 1, 1);
-            faceParts.eyelids?.forEach((lid: any) => { if (lid) lid.rotation.x = -0.09; });
+            faceParts.eyelids?.forEach((lid: any) => blinkLid(lid, 0));
           }
           if (motion !== 'none') {
             motionTimeRef.current += delta * animSpeedRef.current;
@@ -541,9 +710,15 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
                 joints.head.rotation.x += breath * 0.015;
                 joints.head.rotation.z += Math.sin(t * 0.45) * 0.02;
               }
+              if (joints.handL) joints.handL.rotation.z = Math.sin(t * 0.9 + 0.6) * 0.035;
+              if (joints.handR) joints.handR.rotation.z = Math.sin(t * 0.9) * 0.03;
               if (figureRef.current) {
                 figureRef.current.position.y = baseFigureRef.current.y + breath * 0.0035 * H;
                 figureRef.current.rotation.z = (baseFigureRef.current.rz ?? 0) + Math.sin(t * 0.5) * 0.008;
+              }
+              if (faceParts?.eyes) {
+                const saccade = Math.sin(t * 0.43) * 0.035 + Math.sin(t * 1.7) * 0.008;
+                faceParts.eyes.forEach((eye: any) => { if (eye) { eye.rotation.y = saccade; eye.rotation.x = Math.sin(t * 0.31) * 0.018; } });
               }
             } else if (motion === 'wave') {
               if (joints.shoulderR) joints.shoulderR.rotation.z += 2.05 + Math.sin(t * 5) * 0.16;
@@ -597,8 +772,18 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
             }
             // Blinking overlays calm clips (eye base scale captured at build).
             if (faceParts?.eyes && ['idle', 'talk', 'think', 'look', 'sit'].includes(motion)) {
-              const blinkScale = (t % 3.4) < 0.12 ? 0.12 : 1;
-              if (faceParts.eyelids) { faceParts.eyelids.forEach((lid: any) => { if (lid) lid.rotation.x = -0.09 + (1 - blinkScale) * 1.05; }); faceParts.eyes?.forEach((eye: any, i: number) => { if (eye) eye.scale.y = (faceParts.eyeBaseY?.[i] ?? 1) * (0.8 + 0.2 * blinkScale); }); } else { faceParts.eyes.forEach((eye: any, i: number) => { if (eye) eye.scale.y = (faceParts.eyeBaseY?.[i] ?? 1) * blinkScale; }); }
+              // Double-blink timing with a short, smooth close rather than a
+              // hard 12-fps scale step. A second quick blink every few cycles
+              // keeps the idle from looking mechanical.
+              const cycle = (t + 0.8) % 4.6;
+              const second = (t + 2.7) % 9.4 < 0.13;
+              const raw = cycle < 0.13 ? cycle / 0.13 : 1;
+              const blinkScale = second ? 0.15 : (cycle < 0.13 ? 1 - Math.sin(raw * Math.PI) * 0.88 : 1);
+              const closed = 1 - blinkScale;
+              faceParts.eyelids?.forEach((lid: any) => blinkLid(lid, closed));
+              faceParts.eyes.forEach((eye: any, i: number) => {
+                if (eye) eye.scale.y = (faceParts.eyeBaseY?.[i] ?? 1) * blinkScale;
+              });
             }
             // Hair sway: ponytail/twintails/braid/long falls follow the body motion.
             const hairPivots = (figureRef.current as any)?.userData?.hairMotion as any[] | undefined;
@@ -625,7 +810,7 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
       const unwatchReducedMotion = () => controls.removeEventListener('change', renderOnce);
       const unwatchVisibility = watchVisibility(mount, visible => {
         viewportVisible = visible;
-        if (visible && !reducedMotion && !raf) { clock.start(); loop(); }
+        if (visible && !reducedMotion && !raf) { clock.reset(); loop(); }
         else if (reducedMotion && visible) renderOnce();
       });
       const resize = () => {
@@ -646,6 +831,7 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
         if (sceneRef.current?.scene) disposeObjectTree(sceneRef.current.scene);
         observer.disconnect();
         controls.dispose();
+        clock.dispose();
         renderer.dispose();
         mount.removeChild(renderer.domElement);
         sceneRef.current = null;
@@ -727,7 +913,6 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
       const { DRACOLoader } = await import('three/addons/loaders/DRACOLoader.js');
       const draco = new DRACOLoader();
       draco.setDecoderPath('/draco/');
-      draco.setDecoderConfig({ type: 'wasm' });
       loader.setDRACOLoader(draco);
     } catch { /* Draco optional — Meshopt/uncompressed models still load */ }
     return loader;
@@ -1670,7 +1855,7 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
 
         <aside className="studio3d-side">
           <div className="studio3d-tabs" role="group" aria-label="Character creator sections">
-            {[['char-sec-presets', 'Presets'], ['char-sec-face', 'Face'], ['char-sec-body', 'Body'], ['char-sec-hair', 'Hair'], ['char-sec-clothing', 'Clothing'], ['char-sec-accessories', 'Accessories'], ['char-sec-expressions', 'Expressions'], ['char-sec-topology', 'Topology'], ['char-sec-animation', 'Animation'], ['char-sec-turnaround', 'Turnaround'], ['char-sec-sheet', 'Reference Sheet'], ['char-sec-ai', 'AI Generator']].map(([id, label]) => (
+            {[['char-sec-presets', 'Presets'], ['char-sec-face', 'Face'], ['char-sec-realism', 'Realism'], ['char-sec-body', 'Body'], ['char-sec-hair', 'Hair'], ['char-sec-clothing', 'Clothing'], ['char-sec-accessories', 'Accessories'], ['char-sec-expressions', 'Expressions'], ['char-sec-topology', 'Topology'], ['char-sec-animation', 'Animation'], ['char-sec-turnaround', 'Turnaround'], ['char-sec-sheet', 'Reference Sheet'], ['char-sec-ai', 'AI Generator']].map(([id, label]) => (
               <button key={id} type="button" className="chip" onClick={() => scrollToSection(id)}>{label}</button>
             ))}
           </div>
@@ -1736,7 +1921,7 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
             <Field label={`Ear position · ${Number(params.earPosition ?? 0).toFixed(2)}`}><input type="range" min={-0.12} max={0.12} step={0.01} value={params.earPosition ?? 0} aria-label="Ear position" onChange={e => set({ earPosition: Number(e.target.value) })} /></Field>
             <Field label="Ear shape"><select value={params.earShape || 'round'} onChange={e => set({ earShape: e.target.value })} aria-label="Ear shape"><option value="round">Round</option><option value="pointed">Pointed (fantasy)</option></select></Field>
             <Field label={`Blush · ${Math.round(Number(params.blush || 0) * 100)}%`}><input type="range" min={0} max={1} step={0.01} value={params.blush || 0} aria-label="Blush" onChange={e => set({ blush: Number(e.target.value) })} /></Field>
-            <Field label="Figure style"><span className="chip-row" role="group" aria-label="Figure style">{['realistic', 'anime', 'blocky'].map(x => <button key={x} type="button" className={`chip ${(params.figureStyle || 'realistic') === x ? 'chip-active' : ''}`} aria-pressed={(params.figureStyle || 'realistic') === x} onClick={() => set({ figureStyle: x, ...(x === 'anime' ? { styleShader: 'toon', styleOutline: true, hairStyle: params.hairStyle === 'buzz' ? 'layered' : params.hairStyle } : {}) })}>{x === 'realistic' ? 'Realistic' : x === 'anime' ? 'Anime cel' : 'Blocky (legacy)'}</button>)}</span></Field>
+            <Field label="Figure style"><span className="chip-row" role="group" aria-label="Figure style">{['realistic', 'anime', 'blocky'].map(x => <button key={x} type="button" className={`chip ${(params.figureStyle || 'realistic') === x ? 'chip-active' : ''}`} aria-pressed={(params.figureStyle || 'realistic') === x} onClick={() => set({ figureStyle: x, ...(x === 'anime' ? { styleShader: 'toon', styleOutline: true, realismPreset: params.realismPreset || 'semi-realistic', hairStyle: params.hairStyle === 'buzz' ? 'layered' : params.hairStyle } : {}) })}>{x === 'realistic' ? 'Realistic' : x === 'anime' ? 'Anime cel' : 'Blocky (legacy)'}</button>)}</span></Field>
             {params.figureStyle !== 'anime' && (<>
               <Field label="Head construction"><select value={params.construction || 'sphere'} onChange={e => set({ construction: e.target.value })} aria-label="Head construction"><option value="sphere">Sphere base</option><option value="box">Box-subdivision base</option></select></Field>
               <Field label="Mouth topology"><select value={params.mouthTopology || 'a'} onChange={e => set({ mouthTopology: e.target.value })} aria-label="Mouth topology">{TOPOLOGY_OPTIONS.map(x => <option key={x.id} value={x.id}>{x.label}</option>)}</select></Field>
@@ -1746,6 +1931,27 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
             {params.figureStyle === 'anime' && <p className="muted small">Anime cel engine active: the head, eyes, lashes, brows, nose, mouth and ears are built from the sliders above. Legacy sphere/box topology presets are hidden because they do not apply to this mesh.</p>}
             <Field label="Skin tone"><span className="swatch-row">{SKIN_TONES.map(tone => <button key={tone} type="button" className={`swatch ${params.skinTone === tone ? 'swatch-active' : ''}`} style={{ background: tone }} aria-label={`Skin tone ${tone}`} aria-pressed={params.skinTone === tone} onClick={() => set({ skinTone: tone })} />)}<input type="color" value={params.skinTone} onChange={e => set({ skinTone: e.target.value })} aria-label="Custom skin tone" /></span></Field>
             <Field label="Eye colour"><span className="swatch-row">{EYE_COLORS.map(c => <button key={c} type="button" className={`swatch ${params.eyeColor === c ? 'swatch-active' : ''}`} style={{ background: c }} aria-label={`Eye colour ${c}`} aria-pressed={params.eyeColor === c} onClick={() => set({ eyeColor: c })} />)}<input type="color" value={params.eyeColor} onChange={e => set({ eyeColor: e.target.value })} aria-label="Custom eye colour" /></span></Field>
+          </section>
+
+          <section className="card char-sec-scroll" id="char-sec-realism">
+            <h3><Sparkles size={15} /> Realism &amp; materials</h3>
+            <p className="muted small">These presets change the generated geometry, PBR materials, eye and hair construction, outline and light rig. They are not cosmetic labels: switch to Classic Anime for cel bands, or Realistic 3D for the densest mesh and no outline.</p>
+            <Field label="Style preset">
+              <span className="chip-row" role="group" aria-label="Realism preset">
+                {REALISM_PRESETS.map(p => (
+                  <button key={p.id} type="button" className={`chip ${(params.realismPreset || 'semi-realistic') === p.id ? 'chip-active' : ''}`} aria-pressed={(params.realismPreset || 'semi-realistic') === p.id} onClick={() => set({ realismPreset: p.id, styleOutline: p.id !== 'realistic-3d', outlineStrength: p.id === 'classic-anime' ? 0.9 : p.id === 'realistic-3d' ? 0 : p.id === 'cinematic-anime' ? 0.28 : 0.35 })}>{p.label}</button>
+                ))}
+              </span>
+            </Field>
+            <p className="muted small">{REALISM_PRESETS.find(p => p.id === (params.realismPreset || 'semi-realistic'))?.note || REALISM_PRESETS[1].note}</p>
+            {params.figureStyle !== 'anime' && <p className="muted small">These five presets rebuild the anime-cel engine — cel bands, hair cards, densest face and eye detail. The Realistic figure keeps its own PBR head, eyes and hair, so selecting a preset here mainly changes the outline; switch Figure style to Anime cel to see the full preset.</p>}
+            <Field label={`Skin detail · ${Math.round(Number(params.skinDetail ?? 0.7) * 100)}%`}><input type="range" min={0} max={1} step={0.01} value={params.skinDetail ?? 0.7} aria-label="Skin detail" onChange={e => set({ skinDetail: Number(e.target.value) })} /></Field>
+            <Field label={`Eye realism · ${Math.round(Number(params.eyeRealism ?? 0.8) * 100)}%`}><input type="range" min={0} max={1} step={0.01} value={params.eyeRealism ?? 0.8} aria-label="Eye realism" onChange={e => set({ eyeRealism: Number(e.target.value) })} /></Field>
+            <Field label={`Hair realism · ${Math.round(Number(params.hairRealism ?? 0.72) * 100)}%`}><input type="range" min={0} max={1} step={0.01} value={params.hairRealism ?? 0.72} aria-label="Hair realism" onChange={e => set({ hairRealism: Number(e.target.value) })} /></Field>
+            <Field label={`Facial detail · ${Math.round(Number(params.facialDetail ?? 0.8) * 100)}%`}><input type="range" min={0} max={1} step={0.01} value={params.facialDetail ?? 0.8} aria-label="Facial detail" onChange={e => set({ facialDetail: Number(e.target.value) })} /></Field>
+            <Field label={`Material roughness · ${Number(params.materialRoughness ?? 0.58).toFixed(2)}`}><input type="range" min={0.2} max={0.95} step={0.01} value={params.materialRoughness ?? 0.58} aria-label="Material roughness" onChange={e => set({ materialRoughness: Number(e.target.value) })} /></Field>
+            <Field label={`Lighting intensity · ${Number(params.lightingIntensity ?? 1).toFixed(2)}×`}><input type="range" min={0.4} max={1.8} step={0.01} value={params.lightingIntensity ?? 1} aria-label="Lighting intensity" onChange={e => set({ lightingIntensity: Number(e.target.value) })} /></Field>
+            <Field label={`Outline strength · ${Math.round(Number(params.outlineStrength ?? 0.35) * 100)}%`}><input type="range" min={0} max={1} step={0.01} value={params.outlineStrength ?? 0.35} aria-label="Outline strength" onChange={e => set({ outlineStrength: Number(e.target.value), styleOutline: Number(e.target.value) > 0 })} /></Field>
           </section>
 
           <section className="card char-sec-scroll" id="char-sec-body">
@@ -1814,7 +2020,7 @@ const [charAiPrompt, setCharAiPrompt] = useState('');
               ))}
               {(design?.outfits || []).length === 0 && <p className="muted small">No saved outfits yet. Set the outfit fields, name it, and save.</p>}
             </div>
-            <Field label="Preview lighting"><select value={params.lighting} onChange={e => set({ lighting: e.target.value })}>{LIGHTINGS.map(x => <option key={x} value={x}>{titleCase(x)}</option>)}</select></Field>
+            <Field label="Preview lighting"><select value={LIGHTING_ALIASES[params.lighting] || params.lighting} onChange={e => set({ lighting: e.target.value })} aria-label="Preview lighting">{LIGHTING_OPTIONS.map(x => <option key={x.id} value={x.id}>{x.label}</option>)}</select></Field>
             <Field label="Render quality"><select value={renderQuality} onChange={e => applyRenderQuality(e.target.value)} aria-label="Render quality"><option value="auto">Auto</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option></select></Field>
           </section>
 
