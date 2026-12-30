@@ -15,7 +15,7 @@ import {
 import { listMigrations, runMigrations, PostgresBackend } from '../server/postgres.js';
 import { buildStoryboard, regeneratePanel, MANGA_STYLES } from '../server/manga.js';
 import { buildFamilyTree, buildReferenceSheet } from '../server/characters.js';
-import { computeJournalStats } from '../server/journal.js';
+import { clientToday, computeJournalStats } from '../server/journal.js';
 
 process.env.OPENAI_API_KEY = '';
 process.env.INKVERSE_TEXT_PROVIDER = 'local';
@@ -197,6 +197,22 @@ test('journal stats compute streaks, weeks, moods, and tags', () => {
   assert.equal(stats.thisWeek, 4);
   assert.equal(stats.byMood.calm, 2);
   assert.deepEqual(stats.topTags[0], { tag: 'day', count: 2 });
+});
+
+test('calendar-day windows follow the reader time zone, not the server UTC date', () => {
+  const utcToday = new Date().toISOString().slice(0, 10);
+  // A browser east of UTC sends its own day; invalid input falls back to UTC
+  // instead of throwing or producing an anchor that silently disables streaks.
+  assert.equal(clientToday('2026-12-26'), '2026-12-26');
+  assert.equal(clientToday(' 2026-12-26 '), '2026-12-26');
+  for (const value of [undefined, '', 'junk', '2026-13-01', '2026-02-31', '2026-12-26T00:00:00Z', 42]) {
+    assert.equal(clientToday(value), utcToday, `unexpected fallback for ${String(value)}`);
+  }
+  // The same entries read as a 2-day streak on the reader's day and as no streak
+  // once the anchor drifts, which is what the client-supplied day fixes.
+  const entries = [{ date: '2026-12-25' }, { date: '2026-12-26' }];
+  assert.equal(computeJournalStats(entries, clientToday('2026-12-26')).currentStreak, 2);
+  assert.equal(computeJournalStats(entries, clientToday('2026-12-28')).currentStreak, 0);
 });
 
 /* ---------------- Writing modes (local engine) ---------------- */

@@ -23,7 +23,7 @@
  */
 import crypto from 'node:crypto';
 import { fail } from './security.js';
-import { computeJournalStats, journalSummary } from './journal.js';
+import { clientToday, computeJournalStats, journalSummary } from './journal.js';
 
 const uid = prefix => `${prefix}-${crypto.randomUUID()}`;
 const nowIso = () => new Date().toISOString();
@@ -168,9 +168,9 @@ export function attachFoundation(app, store) {
 
   const profileOf = user => ({ name: user.name, penName: user.penName || '', bio: user.bio || '', pronouns: user.pronouns || '', website: user.website || '', avatarUrl: user.avatarUrl || '' });
 
-  const journalSection = (userId, preferences) => {
+  const journalSection = (userId, preferences, today) => {
     const entries = (store.data.journals || []).filter(entry => entry.ownerId === userId).map(entry => journalSummary(entry, store.file));
-    const stats = computeJournalStats(entries);
+    const stats = computeJournalStats(entries, today);
     const latest = entries.slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))[0] || null;
     return {
       enabled: preferences.dashboard.journal !== false,
@@ -249,7 +249,7 @@ export function attachFoundation(app, store) {
     return { enabled: preferences.dashboard.worlds !== false, count: entities.length, recent: preferences.dashboard.worlds === false ? [] : [...recent, ...fallback] };
   };
 
-  const continueWriting = (userId, novels, activity, preferences) => {
+  const continueWriting = (userId, novels, activity, preferences, today) => {
     if (preferences.dashboard.continueWriting === false) return null;
     const candidates = [];
     for (const event of activity) {
@@ -268,7 +268,7 @@ export function attachFoundation(app, store) {
     const chapters = chaptersOf(first.novel).slice().sort((a, b) => Number(a.number || 0) - Number(b.number || 0));
     const chapter = (first.event?.chapterId && chapters.find(item => item.id === first.event.chapterId)) || chapters.at(-1) || null;
     const summary = novelSummary(first.novel);
-    const remaining = Math.max(0, (preferences.writing.dailyGoal || 0) - (chaptersToday(chapters) || 0));
+    const remaining = Math.max(0, (preferences.writing.dailyGoal || 0) - (chaptersToday(chapters, today) || 0));
     return {
       novelId: first.novel.id,
       novelTitle: first.novel.title,
@@ -284,13 +284,13 @@ export function attachFoundation(app, store) {
     };
   };
 
-  const chaptersToday = chapters => {
-    const today = new Date().toISOString().slice(0, 10);
-    return chapters.reduce((sum, chapter) => String(chapter.updatedAt || chapter.updated || '').slice(0, 10) === today ? sum + chapterWords(chapter) : sum, 0);
-  };
+  const chaptersToday = (chapters, today) => chapters.reduce((sum, chapter) => String(chapter.updatedAt || chapter.updated || '').slice(0, 10) === today ? sum + chapterWords(chapter) : sum, 0);
 
   const dashboard = (req, userId) => {
     const user = account(req);
+    // Calendar-day windows (daily goal, journal streak) follow the reader's
+    // time zone, not the server's UTC date.
+    const today = clientToday(req.query.today);
     const preferences = resolvePreferences(user?.preferences);
     const novels = ownedNovels(store, userId);
     const activity = (store.data.activity || []).filter(event => event.userId === userId).sort((a, b) => String(b.created || '').localeCompare(String(a.created || '')));
@@ -299,7 +299,7 @@ export function attachFoundation(app, store) {
     const notifications = (store.data.notifications || []).filter(item => item.userId === userId);
     const characters = characterSection(userId, novels, activity, preferences);
     const worlds = worldSection(userId, novels, activity, preferences);
-    const journal = journalSection(userId, preferences);
+    const journal = journalSection(userId, preferences, today);
     const manga = novels.flatMap(novel => mangaOf(novel));
     const totals = {
       stories: novels.length,
@@ -317,7 +317,7 @@ export function attachFoundation(app, store) {
       accountMode: ACCOUNTS_MODE(),
       preferences,
       greeting: greetingFor(),
-      continueWriting: continueWriting(userId, novels, activity, preferences),
+      continueWriting: continueWriting(userId, novels, activity, preferences, today),
       recentStories: summaries.slice(0, 5),
       characters,
       worlds,

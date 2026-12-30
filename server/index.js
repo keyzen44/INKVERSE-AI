@@ -270,5 +270,25 @@ if (!serverless) {
   const shutdown = async () => { if (shuttingDown) return; shuttingDown = true; await store.flushPostgres().catch(() => {}); server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 3000).unref?.(); };
   process.on('SIGTERM', shutdown);
   process.on('SIGINT', shutdown);
-  server.listen(port, '0.0.0.0', () => log.info(`Inkverse AI is ready at http://0.0.0.0:${port}`, { port }));
+  // A restart can overlap with the instance it replaces: the old process still
+  // holds the port for a moment, and the new one used to die instantly with
+  // EADDRINUSE. Retry briefly (up to ~10s) before giving up, and report the
+  // port that was actually bound.
+  const maxPortRetries = 20;
+  let portRetries = 0;
+  server.on('listening', () => {
+    const bound = server.address()?.port || port;
+    log.info(`Inkverse AI is ready at http://0.0.0.0:${bound}`, { port: bound });
+  });
+  server.on('error', (error) => {
+    if (error?.code === 'EADDRINUSE' && portRetries < maxPortRetries) {
+      portRetries += 1;
+      if (portRetries === 1) log.warn(`Port ${port} is already in use; retrying for up to ${(maxPortRetries * 500) / 1000}s in case a previous instance is still shutting down.`);
+      setTimeout(() => server.listen(port, '0.0.0.0'), 500);
+      return;
+    }
+    log.error(`Could not start the Inkverse AI server: ${error?.message || error}`);
+    process.exit(1);
+  });
+  server.listen(port, '0.0.0.0');
 }

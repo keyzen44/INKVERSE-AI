@@ -1,4 +1,4 @@
-import { api } from '../../api';
+import { api, localDate } from '../../api';
 import type { Preferences, ProfileUser } from '../profile/types';
 
 /** Domain: the personalised dashboard ("home") and its recent-activity feed. */
@@ -39,7 +39,7 @@ export interface DashboardPayload {
 export type ActivityKind = 'story' | 'chapter' | 'character' | 'world' | 'journal' | 'reader' | 'manga';
 
 export const homeApi = {
-  dashboard: () => api<DashboardPayload>('/dashboard'),
+  dashboard: () => api<DashboardPayload>(`/dashboard?today=${localDate()}`),
   activity: (limit = 8) => api<{ events: { id: string; kind: ActivityKind; refId: string | null; novelId: string | null; label: string; created: string }[] }>(`/activity?limit=${limit}`),
   record: (event: { kind: ActivityKind; refId?: string | null; novelId?: string | null; chapterId?: string | null; label?: string }) => api<{ ok: true }>('/activity', { method: 'POST', body: JSON.stringify(event) }),
   clear: () => api<{ ok: true }>('/activity', { method: 'DELETE' }),

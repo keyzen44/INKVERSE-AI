@@ -139,5 +139,29 @@ export const storyApi = (id: string, branchId?: string) => ({
   mutate: (path: string, method = 'POST', body: Record<string, any> = {}) => api<Story>(`/novels/${encodeURIComponent(id)}${path}`, { method, body: JSON.stringify({ ...body, ...(branchId ? { branchId } : {}) }) }),
 });
 
-export const dateLabel = (date: string) => new Date(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-export const relativeDate = (date: string) => { const days = Math.round((Date.now() - new Date(date).getTime()) / 86400000); if (days <= 0) return 'Just now'; if (days === 1) return 'Yesterday'; if (days < 7) return `${days} days ago`; return dateLabel(date); };
+/**
+ * The browser's local calendar day (YYYY-MM-DD). Journal entries, streaks and
+ * the dashboard's "words today" are calendar-day concepts: deriving them from
+ * UTC (the naive `toISOString().slice(0, 10)`) dates an entry written at 08:00
+ * in Tokyo to the previous day, and an evening entry in New York to tomorrow.
+ */
+export const localDate = (date = new Date()) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+const dayOnly = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value);
+export const dateLabel = (date: string) => new Date(dayOnly(date) ? `${date}T00:00:00` : date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+export const relativeDate = (date: string) => {
+  if (dayOnly(date)) {
+    // Compare calendar days, not elapsed hours: a day-only value has no time
+    // zone, so parsing it as UTC midnight made "today" read as "Yesterday"
+    // for everyone east of UTC.
+    const days = Math.round((Date.parse(`${localDate()}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / 86400000);
+    if (days <= 0) return 'Today';
+    if (days === 1) return 'Yesterday';
+    if (days < 7) return `${days} days ago`;
+    return dateLabel(date);
+  }
+  const days = Math.round((Date.now() - new Date(date).getTime()) / 86400000);
+  if (days <= 0) return 'Just now';
+  if (days === 1) return 'Yesterday';
+  if (days < 7) return `${days} days ago`;
+  return dateLabel(date);
+};

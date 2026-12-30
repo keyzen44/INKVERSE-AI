@@ -102,6 +102,20 @@ function normalizeClientCipher(value) {
 
 const cleanFilename = value => String(value || 'journal').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80) || 'journal';
 
+const CALENDAR_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * A caller-supplied local calendar day (YYYY-MM-DD), otherwise today's UTC date.
+ * Journal streak, "this week" and the dashboard's "words today" are calendar-day
+ * concepts owned by the reader's time zone, so the browser sends its own day.
+ */
+export function clientToday(value) {
+  const candidate = typeof value === 'string' ? value.trim() : '';
+  if (!CALENDAR_DAY.test(candidate)) return new Date().toISOString().slice(0, 10);
+  const parsed = new Date(`${candidate}T00:00:00Z`);
+  return Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== candidate ? new Date().toISOString().slice(0, 10) : candidate;
+}
+
 export function computeJournalStats(entries, today = new Date().toISOString().slice(0, 10)) {
   const day = value => String(value || '').slice(0, 10);
   const days = [...new Set(entries.map(e => day(e.date)).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)))].sort();
@@ -270,13 +284,13 @@ export function attachJournal(app, store) {
     setPrivateHeaders(res);
     const owner = requireOwner(req);
     const entries = (store.data.journals || []).filter(entry => entry.ownerId === owner).map(entry => journalSummary(entry, dataFile));
-    res.json({ ...computeJournalStats(entries), locked: entries.filter(entry => entry.clientEncrypted).length });
+    res.json({ ...computeJournalStats(entries, clientToday(req.query.today)), locked: entries.filter(entry => entry.clientEncrypted).length });
   }));
 
   app.get('/api/journal/calendar', route((req, res) => {
     setPrivateHeaders(res);
     const owner = requireOwner(req);
-    const month = String(req.query.month || new Date().toISOString().slice(0, 7));
+    const month = String(req.query.month || clientToday(req.query.today).slice(0, 7));
     if (!/^\d{4}-\d{2}$/.test(month) || Number.isNaN(Date.parse(`${month}-01T00:00:00Z`))) throw fail(400, 'Choose a valid calendar month.');
     const entries = (store.data.journals || []).filter(entry => entry.ownerId === owner && String(entry.date || '').startsWith(month)).map(entry => journalSummary(entry, dataFile));
     const counts = {};
