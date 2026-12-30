@@ -445,6 +445,25 @@ try {
   await mobilePage.waitForFunction(() => document.querySelector('nav[aria-label="Landing navigation"]')?.classList.contains('open'), null, { timeout: 10000 });
   check('mobile landing menu opens', true);
   check('mobile landing has no horizontal overflow', await mobilePage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+  // 320px-class phones: the topbar cluster, the memory preview row and the
+  // sentence-length side-panel badges each used to push the layout 13-44px wide.
+  const tinyContext = await browser.newContext({ viewport: { width: 320, height: 720 }, hasTouch: true, isMobile: true });
+  const tinyPage = await tinyContext.newPage();
+  await tinyPage.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'domcontentloaded' });
+  await tinyPage.getByRole('button', { name: 'Explore Stories', exact: true }).click();
+  await tinyPage.waitForTimeout(600);
+  await tinyPage.getByRole('button', { name: 'Workspace', exact: true }).click();
+  await tinyPage.locator('.studio3d-bottombar, #workspace-main').first().waitFor({ timeout: 20000 });
+  await tinyPage.waitForTimeout(1500);
+  const tinyOverflow = [];
+  for (const view of ['overview', 'memory', 'assets3d', 'lock', 'characters3d', 'writing']) {
+    await tinyPage.evaluate(hash => { window.location.hash = hash; }, view);
+    await tinyPage.waitForTimeout(1200);
+    const overflow = await tinyPage.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    if (overflow > 1) tinyOverflow.push(`${view}:${overflow}`);
+  }
+  check('mobile 320px workspace views have no horizontal overflow', tinyOverflow.length === 0, tinyOverflow.join(', '));
+  await tinyContext.close();
   await mobilePage.evaluate(() => { window.location.hash = 'writing'; });
   await mobilePage.getByRole('heading', { name: 'Writing studio', exact: true }).waitFor({ timeout: 20000 });
   check('mobile writing studio loads and is usable', true);
