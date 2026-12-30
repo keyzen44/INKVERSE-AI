@@ -5,6 +5,7 @@ import { useApp } from './context';
 import { Badge, Button, Field, PageHeading } from './ui';
 import { makeLabel } from './figure3d';
 import { profileBudget, watchContextLoss, watchVisibility } from './perf3d';
+import { createLabelManager, fitCameraToPoints } from './sceneMetrics';
 
 interface NetCharacter { id: string; name: string; color?: string; role?: string; avatar?: string; }
 interface NetRelationship {
@@ -67,10 +68,13 @@ export default function RelationshipNetPage() {
     if (!refs) return;
     const { THREE, group } = refs;
     group.clear();
+    refs.labels?.clear();
     const current = dataRef.current;
     const chars = current.characters;
     const radius = Math.max(3.2, chars.length * 0.85);
+    const nodeRadius = Math.max(0.34, radius * 0.075);
     const positions = new Map<string, any>();
+    const fitPoints: any[] = [];
     chars.forEach((c, i) => {
       const angle = (i / Math.max(1, chars.length)) * Math.PI * 2;
       const pos = new THREE.Vector3(Math.cos(angle) * radius, Math.sin((i % 3) - 1) * 0.7, Math.sin(angle) * radius);
@@ -79,19 +83,28 @@ export default function RelationshipNetPage() {
       const nodeQ = filterRef.current.search.trim().toLowerCase();
       const isMatch = !nodeQ || c.name.toLowerCase().includes(nodeQ);
       const sphere = new THREE.Mesh(
-        new THREE.SphereGeometry(isSel ? 0.42 : 0.34, 24, 18),
+        new THREE.SphereGeometry(isSel ? nodeRadius * 1.3 : nodeRadius, 24, 18),
         new THREE.MeshStandardMaterial({ color: c.color || '#60dfbd', roughness: 0.35, metalness: 0.15, emissive: isSel ? 0x2a6b57 : 0x000000, transparent: !isMatch, opacity: isMatch ? 1 : 0.18 }),
       );
       sphere.position.copy(pos);
       sphere.userData.characterId = c.id;
       group.add(sphere);
+      fitPoints.push(pos);
       if (filterRef.current.labels) {
-        const label = makeLabel(THREE, c.name, '#ffffff', 0.9);
-        label.position.copy(pos).add(new THREE.Vector3(0, 0.85, 0));
+        const label = makeLabel(THREE, c.name, '#ffffff', 0.9, { maxChars: 20 });
+        label.position.copy(pos).add(new THREE.Vector3(0, nodeRadius + 0.55, 0));
         label.userData.characterId = c.id;
         group.add(label);
+        refs.labels?.register(label, { priority: isSel ? 5 : isMatch ? 3 : 1, pixels: 15 });
+        fitPoints.push(label.position);
       }
     });
+    refs.fitPoints = fitPoints;
+    const layoutKey = `${chars.map(c => c.id).join(',')}|${filterRef.current.labels}`;
+    if (refs.layoutKey !== layoutKey) {
+      refs.layoutKey = layoutKey;
+      refs.needsFit = true;
+    }
     for (const rel of current.relationships) {
       if (filterRef.current.status !== 'all' && (rel.status || 'active') !== filterRef.current.status) continue;
       const a = positions.get(rel.from);
@@ -130,7 +143,7 @@ export default function RelationshipNetPage() {
       const scene = new THREE.Scene();
       scene.background = new THREE.Color('#141926');
       scene.fog = new THREE.Fog('#141926', 18, 34);
-      const camera = new THREE.PerspectiveCamera(50, mount.clientWidth / mount.clientHeight, 0.1, 120);
+      const camera = new THREE.PerspectiveCamera(40, mount.clientWidth / mount.clientHeight, 0.1, 120);
       camera.position.set(7.5, 5.5, 9);
       const controls = new OrbitControls(camera, renderer.domElement);
       controls.enableDamping = true;
@@ -140,7 +153,9 @@ export default function RelationshipNetPage() {
       scene.add(key);
       const group = new THREE.Group();
       scene.add(group);
-      sceneRef.current = { THREE, scene, camera, renderer, controls, group };
+      const labels = createLabelManager(camera);
+      const sceneRefs: any = { THREE, scene, camera, renderer, controls, group, labels, fitPoints: [], layoutKey: '', needsFit: true };
+      sceneRef.current = sceneRefs;
 
       const raycaster = new THREE.Raycaster();
       const pointer = new THREE.Vector2();
@@ -159,12 +174,35 @@ export default function RelationshipNetPage() {
       let raf = 0;
       let viewportVisible = true;
       const unwatchVisibility = watchVisibility(mount, v => { viewportVisible = v; });
-      const loop = () => { raf = requestAnimationFrame(loop); if (!viewportVisible) return; controls.update(); renderer.render(scene, camera); };
+      // Frame the ring once the viewport is measurable, and again when the cast
+      // changes: a fixed camera left small casts as a speck in the middle of the
+      // panel and large casts spilling past its edges.
+      const fit = () => {
+        if (!sceneRefs.needsFit || !sceneRefs.fitPoints.length) return false;
+        const settled = fitCameraToPoints(THREE, camera, controls, sceneRefs.fitPoints, { direction: [0.42, 0.52, 1], fill: 0.78 });
+        if (!settled) return false;
+        sceneRefs.needsFit = false;
+        const fog = scene.fog as any;
+        if (fog) { fog.near = settled.distance * 1.15; fog.far = settled.distance * 3.2; }
+        camera.far = Math.max(120, settled.distance * 8);
+        camera.updateProjectionMatrix();
+        return true;
+      };
+      const paint = () => {
+        fit();
+        controls.update();
+        labels.update(renderer.domElement.clientWidth || mount.clientWidth, renderer.domElement.clientHeight || mount.clientHeight);
+        renderer.render(scene, camera);
+      };
+      const renderOnce = () => { paint(); };
+      sceneRefs.renderOnce = renderOnce;
+      const loop = () => { raf = requestAnimationFrame(loop); if (!viewportVisible) return; paint(); };
       loop();
       const resize = () => {
         renderer.setSize(mount.clientWidth, mount.clientHeight);
         camera.aspect = mount.clientWidth / mount.clientHeight;
         camera.updateProjectionMatrix();
+        if (fit()) renderOnce();
       };
       const observer = new ResizeObserver(resize);
       observer.observe(mount);

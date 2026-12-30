@@ -4,6 +4,7 @@ import { api, apiUrl, getApiToken } from './api';
 import { useApp } from './context';
 import { Badge, Button, Field, PageHeading } from './ui';
 import { FALLBACK_DESIGN, buildFigure, buildKindMesh, makeLabel, type DesignParams } from './figure3d';
+import { createLabelManager } from './sceneMetrics';
 import { profileBudget, watchContextLoss, watchVisibility } from './perf3d';
 import { createStudioRenderer, disposeObjectTree } from './sceneKit';
 import PerfHud, { usePerfHudSetting } from './PerfHud';
@@ -377,9 +378,10 @@ export default function SceneComposerPage() {
         holder.add(figure);
         figure.traverse((node: any) => { if (node.isMesh) { node.castShadow = profileBudget().shadows; node.receiveShadow = profileBudget().shadows; } });
         holder.userData.entityId = entry.entityId;
-        const label = makeLabel(THREE, nameOf(entry.entityId), '#ffffff', 0.85);
+        const label = makeLabel(THREE, nameOf(entry.entityId), '#ffffff', 0.85, { maxChars: 20 });
         label.position.y = Number(design.height || 1.75) + 0.45;
         holder.add(label);
+        refs.labels?.register(label, { priority: 3, pixels: 15 });
         figureSigs.current.set(entry.entityId, sig);
       }
       holder.position.set(entry.x, 0, entry.z);
@@ -401,9 +403,10 @@ export default function SceneComposerPage() {
         mesh.position.set(obj.x, 0, obj.z);
         mesh.rotation.y = ((obj.rotY || 0) * Math.PI) / 180;
         mesh.traverse((node: any) => { if (node.isMesh) { node.castShadow = profileBudget().shadows; node.receiveShadow = profileBudget().shadows; } });
-        const label = makeLabel(THREE, `${obj.label}`, '#d8e2f0', 0.7);
+        const label = makeLabel(THREE, `${obj.label}`, '#d8e2f0', 0.7, { maxChars: 20 });
         label.position.y = 2.2 * (obj.scale || 1);
         mesh.add(label);
+        refs.labels?.register(label, { priority: 2, pixels: 14 });
         mesh.userData.index = index;
         refs.propGroup.add(mesh);
       });
@@ -626,13 +629,19 @@ export default function SceneComposerPage() {
         }
       });
       const currentCamera = () => (draftRef.current?.camera?.mode === 'orthographic' ? ortho : camera);
-      sceneRef.current = { THREE, scene, camera, ortho, renderer, controls, key, fill, hemi, rim, spot, plc, propGizmo, attachPropGizmo, applyCamera, group, propGroup, figures: new Map(), objSig: '', renderOnce: () => { controls.update(); renderer.render(scene, currentCamera()); } };
+      const labels = createLabelManager(camera);
+      const paint = () => {
+        controls.update();
+        labels.update(renderer.domElement.clientWidth || mount.clientWidth, renderer.domElement.clientHeight || mount.clientHeight, currentCamera());
+        renderer.render(scene, currentCamera());
+      };
+      sceneRef.current = { THREE, scene, camera, ortho, renderer, controls, key, fill, hemi, rim, spot, plc, propGizmo, attachPropGizmo, applyCamera, group, propGroup, figures: new Map(), objSig: '', labels, renderOnce: paint };
       syncViewport();
       applyCamera();
       let raf = 0;
       let viewportVisible = true;
       const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      const renderOnce = () => { controls.update(); renderer.render(scene, currentCamera()); };
+      const renderOnce = () => { paint(); };
       let lastNow = performance.now();
       const loop = () => {
         if (!viewportVisible) { raf = 0; return; }
@@ -658,7 +667,7 @@ export default function SceneComposerPage() {
           if (fpKeys.has('KeyA')) plc.moveRight(-speed);
         }
         if (mode === 'orbit' || mode === 'orthographic') controls.update();
-        renderer.render(scene, currentCamera());
+        paint();
       };
       const unwatchVisibility = watchVisibility(mount, visible => {
         viewportVisible = visible;

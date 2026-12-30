@@ -91,3 +91,13 @@ export function tweenCameraTo(
   raf = requestAnimationFrame(step);
   return () => { if (camera.userData.__cameraTween === token) camera.userData.__cameraTween = null; cancelAnimationFrame(raf); };
 }
+
+export {
+  fitDistanceForSphere,
+  pixelsPerWorldUnit,
+  boxesOverlap,
+  fitCameraToPoints,
+  fitCameraToBounds,
+  createLabelManager,
+} from './sceneMetrics';
+export type { ScreenBox, LabelEntryOptions, LabelManagerStats } from './sceneMetrics';

@@ -4,6 +4,7 @@ import { api } from './api';
 import { useApp } from './context';
 import { Badge, Button, Field, PageHeading } from './ui';
 import { buildFigure, buildKindMesh, FALLBACK_DESIGN, makeLabel, shade } from './figure3d';
+import { createLabelManager } from './sceneMetrics';
 import { profileBudget, watchContextLoss, watchVisibility } from './perf3d';
 import { createStudioRenderer, disposeObjectTree, tweenCameraTo } from './sceneKit';
 import PerfHud, { usePerfHudSetting } from './PerfHud';
@@ -555,10 +556,11 @@ export default function WorldBuilderPage() {
       mesh.position.set(obj.x, sampleTerrainHeight(heightsRef.current, obj.x, obj.z) - 0.05, obj.z);
       mesh.rotation.y = ((obj.rotY || 0) * Math.PI) / 180;
       mesh.traverse((child: any) => { child.userData.objectId = obj.id; if (child.isMesh) { child.castShadow = profileBudget().shadows; child.receiveShadow = profileBudget().shadows; } });
-      const label = makeLabel(THREE, obj.name);
+      const label = makeLabel(THREE, obj.name, '#ffffff', 0.85, { maxChars: 20 });
       label.position.y = 2.6 * (obj.scale || 1);
       label.traverse((child: any) => { child.userData.objectId = obj.id; });
       mesh.add(label);
+      refs.labels?.register(label, { priority: 2, pixels: 14 });
       refs.objectGroup.add(mesh);
     }
     const lineMat = new THREE.LineBasicMaterial({ color: 0x60dfbd, transparent: true, opacity: 0.75 });
@@ -777,14 +779,19 @@ export default function WorldBuilderPage() {
           if ((scene.fog as any)?.color) (scene.fog as any).color.set(info.bg);
         }
       };
-      const renderOnce = () => { controls.update(); renderer.render(scene, camera); };
+      const labels = createLabelManager(camera);
+      const paint = () => {
+        controls.update();
+        labels.update(renderer.domElement.clientWidth || mount.clientWidth, renderer.domElement.clientHeight || mount.clientHeight, camera);
+        renderer.render(scene, camera);
+      };
+      const renderOnce = () => { paint(); };
       const loop = () => {
         if (!viewportVisible) { raf = 0; return; }
         raf = requestAnimationFrame(loop);
         perfFramesRef.current++;
         stepEnvironment();
-        controls.update();
-        renderer.render(scene, camera);
+        paint();
       };
       const unwatchVisibility = watchVisibility(mount, visible => {
         viewportVisible = visible;
@@ -803,7 +810,7 @@ export default function WorldBuilderPage() {
         dir.normalize().multiplyScalar(14);
         tweenCameraTo(camera, controls, [x + dir.x, y + 2 + dir.y, z + dir.z], [x, y + 0.5, z], 700, window.matchMedia('(prefers-reduced-motion: reduce)').matches);
       };
-      sceneRef.current = { THREE, scene, camera, renderer, controls, envGroup, objectGroup, applySelection, sun, hemi, renderOnce, gizmo, attachGizmo, focusObject, getCameraState, applyCameraState, focusPoint };
+      sceneRef.current = { THREE, scene, camera, renderer, controls, envGroup, objectGroup, applySelection, sun, hemi, renderOnce, gizmo, attachGizmo, focusObject, getCameraState, applyCameraState, focusPoint, labels };
 
       const raycaster = new THREE.Raycaster();
       const pointer = new THREE.Vector2();

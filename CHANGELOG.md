@@ -5,6 +5,46 @@ The platform has shipped in successive phases on top of the original writing
 studio; each phase landed behind the full test suite (server tests, typecheck,
 production build, Playwright UI checks).
 
+## 2026-12-26 — 3D studios: readable labels and cameras that frame the story
+
+The five Three.js studios (character, world, scene, timeline, network) were
+reviewed with screenshots at every route plus a frame-rate probe. Labels and
+camera framing were the weakest parts of all of them, and both came from the
+same two problems, so both were fixed in shared code.
+
+- **Sprite labels were a stretched 512×128 canvas on a fixed quad.** Text
+  squashed, lost its tail at 26 characters, had no backdrop, and was ignored by
+  `texture.colorSpace`. `makeLabel` (`src/figure3d.ts`) now measures the text,
+  allocates a matching power-of-two canvas, draws a dark pill with a hairline
+  border, marks the texture `SRGBColorSpace`, keeps the sprite aspect-correct,
+  and reports its world size as `userData.labelWorld`. Long names ellipsise only
+  when they genuinely exceed `maxChars`.
+- **Labels shrank to nothing when you zoomed out, and piled up when you zoomed
+  in.** A new `createLabelManager` (`src/sceneMetrics.ts`) rescales every label
+  to a fixed on-screen height each frame, then hides labels whose screen boxes
+  collide — highest priority wins, nearest breaks ties — and forgets sprites
+  that left the scene. All five studios now render through it, so a label stays
+  legible at any distance and never covers a more important one.
+- **Cameras framed bounding boxes instead of content.** The story timeline
+  opened from a fixed `(10, 9, 14)` camera that foreshortened the whole
+  chronology into a thin band, and the relationship network's fixed camera left
+  small casts as a speck and large casts overflowing the panel. `fitCameraToPoints`
+  / `fitCameraToBounds` solve the distance by projecting the real content and
+  iterating until it fills ~86–94% of the viewport, and run again when the cast,
+  lanes or canvas size change. The timeline's Front/Side/Top/Overview presets now
+  keep that fitted distance instead of guessing absolute positions.
+- Smaller fixes: relationship-net nodes scale with the ring and the lens was
+  narrowed to 40° so near and far nodes read at similar sizes; scene-composer
+  figure/prop labels sit in the managed set; the graph minimap is translucent
+  until hovered so it stops hiding nodes underneath it.
+
+Verified with a headless-Chromium pass over all eight 3D routes (0 page errors),
+before/after screenshots of each, and new unit tests for the projection maths and
+the label manager (`tests/scene-metrics.test.js`, 11 cases). Frame rates in the
+software-rendered probe (SwiftShader, 2 cores) are 25–61 fps for scenes, timeline,
+network, graph, assets and animatic; the character studio's heavy first paint
+(warm visits ~10 fps against a real GPU) is unchanged.
+
 ## 2026-12-26 — Review pass 2: calendar-day correctness and a graceful port takeover
 
 A second, deeper review pass (server modules, client data flow, 3D resource

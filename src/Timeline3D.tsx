@@ -5,6 +5,7 @@ import { useApp } from './context';
 import { Badge, Button, PageHeading } from './ui';
 import { makeLabel } from './figure3d';
 import { detectCapabilities, profileBudget, watchContextLoss, watchVisibility } from './perf3d';
+import { createLabelManager, fitCameraToPoints } from './sceneMetrics';
 
 interface TimelineEvent {
   id: string; title: string; chapter: number; date?: string; description?: string;
@@ -25,6 +26,31 @@ const colorForType = (type?: string) => {
   for (const ch of type || 'Event') h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return TYPE_PALETTE[h % TYPE_PALETTE.length];
 };
+
+/*
+ * The ribbon reads best from a shallow three-quarter view: chapters run left to
+ * right and the branch lanes recede as parallel rows. Opening the studio from a
+ * steep angle (the old fixed camera sat at y=9) foreshortened the whole
+ * chronology into a thin band in the middle of the viewport.
+ */
+const OVERVIEW_DIRECTION: [number, number, number] = [0.16, 0.46, 1];
+const FRONT_DIRECTION: [number, number, number] = [0, 0.14, 1];
+const SIDE_DIRECTION: [number, number, number] = [1, 0.2, 0.02];
+const TOP_DIRECTION: [number, number, number] = [0.02, 1, 0.14];
+
+function frame(refs: any, direction: [number, number, number]) {
+  if (!refs?.fitPoints?.length) return false;
+  const settled = fitCameraToPoints(refs.THREE, refs.camera, refs.controls, refs.fitPoints, { direction, fill: 0.86 });
+  if (settled) refs.needsFit = false;
+  return Boolean(settled);
+}
+
+/** Apply the pending opening view as soon as the viewport has a measurable size. */
+function ensureFit(refs: any) {
+  if (!refs?.needsFit) return false;
+  if (!refs.width || !refs.height) return false;
+  return frame(refs, OVERVIEW_DIRECTION);
+}
 
 export default function Timeline3DPage() {
   const { story } = useApp();
@@ -70,6 +96,8 @@ export default function Timeline3DPage() {
     if (!refs) return;
     const { THREE, group } = refs;
     group.clear();
+    refs.labels?.clear();
+    const fitPoints: any[] = [];
     const current = dataRef.current;
     const lanes = current.lanes.length ? current.lanes : [{ id: '', name: story.branchName || 'Main line' }];
     const scaleX = 2.2;
@@ -86,9 +114,12 @@ export default function Timeline3DPage() {
       const z = zFor(lane.id);
       const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, z), new THREE.Vector3(totalWidth, 0, z)]);
       group.add(new THREE.Line(geo, railMat));
-      const label = makeLabel(THREE, lane.name, '#9fb4c8', 0.85);
-      label.position.set(-2.4, 0.5, z);
+      const label = makeLabel(THREE, lane.name, '#c3d2e4', 0.85, { maxChars: 22 });
+      label.position.set(-2.6, 0.55, z);
       group.add(label);
+      refs.labels?.register(label, { priority: 4, pixels: 14 });
+      // half a label width to keep the pill inside the frame
+      fitPoints.push(label.position.clone().add(new THREE.Vector3(-1.4, 0, 0)), label.position);
     }
     const tickMat = new THREE.LineBasicMaterial({ color: 0x3d4a5a });
     for (let ch = 0; ch <= Math.max(0, current.maxChapter); ch++) {
@@ -97,9 +128,11 @@ export default function Timeline3DPage() {
         new THREE.Vector3(ch * scaleX, 0, zFor(lanes[lanes.length - 1]?.id) + laneGap * 0.3),
       ]);
       group.add(new THREE.Line(geo, tickMat));
-      const tickLabel = makeLabel(THREE, `Ch ${ch}`, '#7d8aa0', 0.55);
-      tickLabel.position.set(ch * scaleX, -0.55, zFor(lanes[lanes.length - 1]?.id) + laneGap * 0.75);
+      const tickLabel = makeLabel(THREE, `Ch ${ch}`, '#9aa8bd', 0.55, { maxChars: 8 });
+      tickLabel.position.set(ch * scaleX, -0.7, zFor(lanes[lanes.length - 1]?.id) + laneGap * 0.8);
       group.add(tickLabel);
+      refs.labels?.register(tickLabel, { priority: 1, pixels: 12 });
+      fitPoints.push(tickLabel.position);
     }
 
     // Events
@@ -118,11 +151,24 @@ export default function Timeline3DPage() {
       );
       mesh.position.set(x, 0.35, z);
       mesh.userData.eventId = event.id;
-      const label = makeLabel(THREE, event.title, isConflict ? '#ffb3ab' : '#ffffff', isSel ? 1 : 0.8);
-      label.position.set(x, 1.25, z);
+      const label = makeLabel(THREE, event.title, isConflict ? '#ffb3ab' : '#ffffff', isSel ? 1 : 0.86, { maxChars: 24 });
+      label.position.set(x, 1.35, z);
       label.userData.eventId = event.id;
       group.add(mesh, label);
+      refs.labels?.register(label, { priority: isSel ? 5 : isConflict ? 3 : 2, pixels: isSel ? 16 : 14 });
+      fitPoints.push(mesh.position);
     }
+
+    // Remember the extent of the ribbon and re-frame once per content revision
+    // (not on every selection). The actual fit waits until the canvas has a real
+    // size, otherwise a 0×0 first measure would leave the default wide camera.
+    const fitKey = `${story.branchId}|${current.lanes.length}|${current.events.length}|${current.maxChapter}`;
+    refs.fitPoints = fitPoints;
+    if (refs.fitKey !== fitKey) {
+      refs.fitKey = fitKey;
+      refs.needsFit = true;
+    }
+    refs.renderOnce?.();
   }, [story.branchName]);
 
   useEffect(() => { syncScene(); }, [data, selectedId, syncScene]);
@@ -155,7 +201,9 @@ export default function Timeline3DPage() {
       scene.add(key);
       const group = new THREE.Group();
       scene.add(group);
-      sceneRef.current = { THREE, scene, camera, renderer, controls, group };
+      const labels = createLabelManager(camera);
+      const sceneRefs: any = { THREE, scene, camera, renderer, controls, group, labels, width: mount.clientWidth, height: mount.clientHeight, fitKey: '' };
+      sceneRef.current = sceneRefs;
 
       const raycaster = new THREE.Raycaster();
       const pointer = new THREE.Vector2();
@@ -175,14 +223,21 @@ export default function Timeline3DPage() {
       const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       let viewportVisible = true;
       const unwatchVisibility = watchVisibility(mount, v => { viewportVisible = v; });
-      const renderOnce = () => { controls.update(); renderer.render(scene, camera); };
+      const paint = () => {
+        ensureFit(sceneRefs);
+        controls.update();
+        labels.update(renderer.domElement.clientWidth || mount.clientWidth, renderer.domElement.clientHeight || mount.clientHeight);
+        renderer.render(scene, camera);
+      };
+      const renderOnce = () => { paint(); };
+      sceneRefs.renderOnce = renderOnce;
       if (reducedMotion) {
         // prefers-reduced-motion: no continuous loop — redraw only on interaction or resize.
         controls.enableDamping = false;
         renderOnce();
         controls.addEventListener('change', renderOnce);
       } else {
-        const loop = () => { raf = requestAnimationFrame(loop); if (!viewportVisible) return; controls.update(); renderer.render(scene, camera); };
+        const loop = () => { raf = requestAnimationFrame(loop); if (!viewportVisible) return; paint(); };
         loop();
       }
       const resize = () => {
@@ -190,6 +245,7 @@ export default function Timeline3DPage() {
         renderer.setSize(mount.clientWidth, mount.clientHeight);
         camera.aspect = mount.clientWidth / mount.clientHeight;
         camera.updateProjectionMatrix();
+        if (sceneRefs) { sceneRefs.width = mount.clientWidth; sceneRefs.height = mount.clientHeight; ensureFit(sceneRefs); }
         if (reducedMotion) renderOnce();
       };
       const observer = new ResizeObserver(resize);
@@ -209,18 +265,12 @@ export default function Timeline3DPage() {
     return () => { disposed = true; cleanup?.(); };
   }, [syncScene, effectiveMode]);
 
+  /** Frame the ribbon from a named direction, keeping the fitted distance. */
   const cameraPreset = (name: string) => {
     const refs = sceneRef.current;
-    if (!refs) return;
-    const { THREE, camera, controls } = refs;
-    const width = Math.max(8, dataRef.current.maxChapter * 2.2);
-    const center = new THREE.Vector3(width / 2, 0.4, 0);
-    if (name === 'front') camera.position.set(width / 2, 2.5, Math.max(12, width * 0.9));
-    else if (name === 'side') camera.position.set(width + 7, 3, 0);
-    else if (name === 'top') camera.position.set(width / 2, Math.max(16, width * 1.1), 0.01);
-    else camera.position.set(width / 2 + 8, 9, 13);
-    controls.target.copy(center);
-    controls.update();
+    if (!refs?.bounds) return;
+    frame(refs, name === 'front' ? FRONT_DIRECTION : name === 'side' ? SIDE_DIRECTION : name === 'top' ? TOP_DIRECTION : OVERVIEW_DIRECTION);
+    refs.renderOnce?.();
   };
 
   const selected = data.events.find(e => e.id === selectedId) || null;

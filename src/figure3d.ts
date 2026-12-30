@@ -1554,20 +1554,78 @@ export function buildKindMesh(THREE: any, kind: string, color?: string | null, s
   return group;
 }
 
-/** Canvas-texture sprite label used above figures and objects. */
-export function makeLabel(THREE: any, text: string, color = '#ffffff', scale = 1): any {
+/**
+ * Canvas-texture sprite label used above figures and objects.
+ *
+ * The texture is sized to the measured text instead of a fixed 512x128 sheet,
+ * so short names are not stretched and long titles are not clipped, and the
+ * sprite keeps the texture's aspect ratio (the old fixed 2.4 x 0.6 quad
+ * squashed every label horizontally). A soft pill sits behind the text so a
+ * name stays readable over a bright sky, fog or a glowing node; the texture is
+ * tagged sRGB so colours match the rest of the scene.
+ *
+ * `scale` still means "relative label height" (1 ≈ 0.62 world units tall), and
+ * `sprite.userData.labelWorld` reports the world-space size so scene helpers
+ * can keep labels at a constant on-screen size and drop overlapping ones.
+ */
+let labelMetricsContext: CanvasRenderingContext2D | null = null;
+const LABEL_FONT = '600 56px system-ui, -apple-system, "Segoe UI", sans-serif';
+const LABEL_HEIGHT = 96;
+
+function measureLabelText(text: string) {
+  if (!labelMetricsContext) {
+    const canvas = document.createElement('canvas');
+    labelMetricsContext = canvas.getContext('2d');
+  }
+  if (!labelMetricsContext) return text.length * 28;
+  labelMetricsContext.font = LABEL_FONT;
+  return labelMetricsContext.measureText(text).width;
+}
+
+function roundRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number, radius: number) {
+  const r = Math.max(0, Math.min(radius, Math.min(width, height) / 2));
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + width - r, y);
+  ctx.quadraticCurveTo(x + width, y, x + width, y + r);
+  ctx.lineTo(x + width, y + height - r);
+  ctx.quadraticCurveTo(x + width, y + height, x + width - r, y + height);
+  ctx.lineTo(x + r, y + height);
+  ctx.quadraticCurveTo(x, y + height, x, y + height - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+export function makeLabel(THREE: any, text: string, color = '#ffffff', scale = 1, options: { maxChars?: number; background?: boolean } = {}): any {
+  const content = String(text ?? '').trim() || ' ';
+  const maxChars = Math.max(4, options.maxChars ?? 26);
+  const label = content.length > maxChars ? `${content.slice(0, maxChars - 1)}…` : content;
+  const textWidth = measureLabelText(label);
+  const canvasWidth = Math.max(72, Math.min(1024, Math.ceil(textWidth + 44)));
   const canvas = document.createElement('canvas');
-  canvas.width = 512; canvas.height = 128;
+  canvas.width = canvasWidth; canvas.height = LABEL_HEIGHT;
   const ctx = canvas.getContext('2d')!;
-  ctx.font = '600 52px system-ui, sans-serif';
+  if (options.background !== false) {
+    ctx.fillStyle = 'rgba(9, 12, 20, 0.72)';
+    roundRectPath(ctx, 3, 9, canvasWidth - 6, LABEL_HEIGHT - 18, 26);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+  ctx.font = LABEL_FONT;
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.shadowColor = 'rgba(0,0,0,0.85)'; ctx.shadowBlur = 14;
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.9)'; ctx.shadowBlur = 10;
   ctx.fillStyle = color;
-  const label = text.length > 26 ? `${text.slice(0, 25)}…` : text;
-  ctx.fillText(label, 256, 64);
+  ctx.fillText(label, canvasWidth / 2, LABEL_HEIGHT / 2);
   const texture = new THREE.CanvasTexture(canvas);
   texture.anisotropy = 4;
+  if (THREE.SRGBColorSpace) texture.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false }));
-  sprite.scale.set(2.4 * scale, 0.6 * scale, 1);
+  const worldHeight = 0.62 * scale;
+  const worldWidth = worldHeight * (canvasWidth / LABEL_HEIGHT);
+  sprite.scale.set(worldWidth, worldHeight, 1);
+  sprite.userData.labelWorld = { width: worldWidth, height: worldHeight };
   return sprite;
 }
